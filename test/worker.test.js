@@ -26,7 +26,7 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   ];
   assert.equal(manifest.catalogs.length, 19);
   assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
-  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 10);
+  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 19);
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
