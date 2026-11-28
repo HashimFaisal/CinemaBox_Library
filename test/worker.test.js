@@ -15,9 +15,11 @@ test("manifest declares Nuvio movie and series catalogs", async () => {
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.catalogs.length, 12);
-  assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-movies-new"));
-  assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-series-new"));
+  assert.equal(manifest.catalogs.length, 14);
+  assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-movies-new" && c.name.includes("أحدث الأفلام")));
+  assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-series-new" && c.name.includes("أحدث المسلسلات")));
+  assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-horror-movies"));
+  assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-horror-series"));
   assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-trending-series"));
   assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-anime"));
   assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "skip")));
