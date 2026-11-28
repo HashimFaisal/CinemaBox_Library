@@ -100,21 +100,24 @@ function catalogDisplayName(name, type) {
   const mediaWord = type === "movie"
     ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
     : "(?:المسلسلات|مسلسلات|مسلسل)";
-  const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
+  const canonicalMediaWord = type === "movie" ? "أفلام" : "مسلسلات";
   const original = String(name || "").trim();
-  const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
+  const prefix = (original.match(/^[^\\p{L}\\p{N}]+/u) || [""])[0];
   const body = original.slice(prefix.length).trim();
-  let cleaned = body.replace(mediaWords, " ")
-    .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
+  const trailingMedia = new RegExp("(?:\\\\s*[-–—|]\\\\s*|\\\\s+)(" + mediaWord + ")\\\\s*$");
+  const match = body.match(trailingMedia);
+  let cleaned = body;
+  if (match && !new RegExp("^" + mediaWord + "(?:\\\\s|$)").test(body)) {
+    cleaned = canonicalMediaWord + " " + body.slice(0, match.index).trim();
+  }
+  cleaned = cleaned.replace(/\\s*[-–—|]\\s*/g, " ").replace(/\\s+/g, " ").trim();
   if (/^(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = "الأحدث";
   if (/^كل$/.test(cleaned)) cleaned = "الكل";
-  // Nuvio appends the catalog media type to displayed names; keep it out
-  // of the manifest title to prevent repeated media labels.
   return prefix + (cleaned || body);
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.1",
+  version: "1.4.2",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
