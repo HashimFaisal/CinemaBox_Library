@@ -25,6 +25,23 @@ test("manifest exposes the curated movie and series catalogs", async () => {
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-movies" && catalog.type === "movie"));
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-series" && catalog.type === "series"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
+
+  const catalogResource = manifest.resources.find(resource => resource.name === "catalog");
+  const metaResource = manifest.resources.find(resource => resource.name === "meta");
+  assert.deepEqual(catalogResource.types, ["movie", "series"]);
+  assert.equal(Object.hasOwn(catalogResource, "idPrefixes"), false);
+  assert.deepEqual(metaResource.idPrefixes, ["tt"]);
+  assert.ok(manifest.catalogs.every(catalog =>
+    catalog.extra?.some(extra => extra.name === "skip") && catalog.pageSize === 20
+  ));
+  assert.ok(manifest.catalogs.filter(catalog =>
+    ["netflix-series", "hbo-series", "marvel-movies", "disney-movies"].includes(catalog.id)
+  ).every(catalog => catalog.extra.length === 1));
+  assert.ok(manifest.catalogs.filter(catalog =>
+    !["netflix-series", "hbo-series", "marvel-movies", "disney-movies",
+      "apple-tv-movies", "apple-tv-series", "netflix-movies", "hbo-movies",
+      "marvel-series", "disney-series"].includes(catalog.id)
+  ).every(catalog => catalog.extra.some(extra => extra.name === "search")));
 });
 
 test("legacy catalog identifiers remain disabled", async () => {
