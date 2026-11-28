@@ -58,10 +58,38 @@ const CURATED_CATALOGS = [
   ])
 ];
 const VERIFIED_SOURCE_CATALOGS = [
-  { id: "cinemabox-category-movies", type: "movie", name: "🎬 كل الأفلام", source: "category", categoryId: 18 },
-  { id: "cinemabox-category-series", type: "series", name: "📺 كل المسلسلات", source: "category", categoryId: 20 },
-  { id: "cinemabox-category-arabic-movies", type: "movie", name: "🎞️ أفلام عربية", source: "category", categoryId: 24 },
-  { id: "cinemabox-category-foreign-series", type: "series", name: "🌍 مسلسلات أجنبية", source: "category", categoryId: 33 },
+  ...[
+    { id: 18, slug: "movies", name: "كل الأفلام", types: ["movie"] },
+    { id: 20, slug: "series", name: "كل المسلسلات", types: ["series"] },
+    { id: 24, slug: "arabic-movies", name: "أفلام عربية", types: ["movie"] },
+    { id: 25, slug: "foreign-movies", name: "أفلام أجنبية", types: ["movie"] },
+    { id: 26, slug: "turkish-movies", name: "أفلام تركية", types: ["movie"] },
+    { id: 27, slug: "indian-movies", name: "أفلام هندية", types: ["movie"] },
+    { id: 28, slug: "asian-movies", name: "أفلام آسيوية", types: ["movie"] },
+    { id: 31, slug: "anime-movies", name: "أفلام أنمي", types: ["movie"] },
+    { id: 32, slug: "animation-movies", name: "أفلام أنيميشن", types: ["movie"] },
+    { id: 33, slug: "foreign-series", name: "مسلسلات أجنبية", types: ["series"] },
+    { id: 34, slug: "arabic-series", name: "مسلسلات عربية", types: ["series"] },
+    { id: 35, slug: "turkish-series", name: "مسلسلات تركية", types: ["series"] },
+    { id: 36, slug: "indian-series", name: "مسلسلات هندية", types: ["series"] },
+    { id: 37, slug: "asian-series", name: "مسلسلات آسيوية", types: ["series"] },
+    { id: 8, slug: "anime", name: "الأنمي", types: ["series"] },
+    { id: 9, slug: "tv-shows", name: "برامج التلفزيون", types: ["series"] },
+    { id: 39, slug: "cartoon", name: "الكارتون", types: ["movie", "series"] },
+    { id: 40, slug: "entertainment", name: "الترفيه", types: ["series"] },
+    { id: 41, slug: "talk-shows", name: "برامج حوارية", types: ["movie", "series"] },
+    { id: 42, slug: "game-shows", name: "برامج مسابقات", types: ["movie", "series"] },
+    { id: 43, slug: "biography", name: "السيرة الشخصية", types: ["movie", "series"] },
+    { id: 44, slug: "documentary", name: "وثائقي", types: ["movie", "series"] },
+    { id: 45, slug: "wwe", name: "عروض المصارعة", types: ["movie", "series"] },
+    { id: 46, slug: "plays", name: "مسرحيات", types: ["movie", "series"] },
+    { id: 47, slug: "dubbed-animation-movies", name: "أفلام أنمي مدبلجة", types: ["movie"] },
+    { id: 50, slug: "ramadan", name: "رمضان", types: ["series"] }
+  ].flatMap(({ id, slug, name, types }) => types.map(type => ({
+    id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + type + "s" : ""),
+    type, name: name + (types.length > 1 ? (type === "movie" ? " - أفلام" : " - مسلسلات") : ""),
+    source: "category", categoryId: id
+  }))),
   { id: "cinemabox-genre-action-series", type: "series", name: "⚡ مسلسلات أكشن", source: "genre", genreId: 3 },
   { id: "cinemabox-genre-horror-movies", type: "movie", name: "👻 أفلام رعب", source: "genre", genreId: 16 },
   { id: "cinemabox-genre-horror-series", type: "series", name: "👻 مسلسلات رعب", source: "genre", genreId: 16 },
@@ -70,7 +98,7 @@ const VERIFIED_SOURCE_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.7",
+  version: "1.3.8",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
