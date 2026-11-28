@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.4");
+  assert.equal(body.version, "1.4.5");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.4");
+  assert.equal(manifest.version, "1.4.5");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -100,7 +100,7 @@ test("all ten native CinemaBox home sections are restored and return mapped cata
       assert.equal(response.status, 200, id);
       const body = await response.json();
       assert.equal(body.metas.length, 1, id);
-      assert.ok(/^cbx_\d+$/.test(body.metas[0].id), id);
+      assert.ok(/^(?:tt\d{7,10}|tmdb:\d+)$/.test(body.metas[0].id), id);
     }
   } finally {
     globalThis.fetch = originalFetch;
@@ -175,7 +175,7 @@ test("native shelves keep source items when detail lookup fails and accept close
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["cbx_12", "tt1234567"]);
+    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["tt1234567", "tt7654321"]);
     assert.equal(body.metas.find(meta => meta.id === "tt1234567").poster, "https://img.test/one.jpg");
   } finally {
     globalThis.fetch = originalFetch;
@@ -433,16 +433,8 @@ test("curated feeds stay callable without becoming extra Nuvio home shelves", as
   }
 });
 
-test("valid source items survive missing details and missing Cinemeta matches", async () => {
+test("unmatched source items are omitted instead of emitting IDs Nuvio cannot resolve", async () => {
   const originalFetch = globalThis.fetch;
-  const originalCaches = globalThis.caches;
-  const cache = new Map();
-  globalThis.caches = {
-    default: {
-      match: async request => cache.get(request.url)?.clone() || null,
-      put: async (request, response) => { cache.set(request.url, response.clone()); }
-    }
-  };
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
@@ -459,30 +451,34 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.metas.length, 1);
-    assert.equal(body.metas[0].id, "cbx_777");
-    assert.equal(body.metas[0].name, "Source Only Film");
-    assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
-
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.4/movie/777";
-    assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
-    const cachedSource = await cache.get(sourceCacheKey).clone().json();
-    assert.equal(cachedSource.type, "MOVIE");
-    assert.equal(cachedSource._cinemaboxDetails, false,
-      "catalog preview must be marked as incomplete metadata");
-    const metaResponse = await worker.fetch(new Request(
-      "https://example.test/meta/movie/cbx_777.json"
-    ));
-    assert.equal(metaResponse.status, 200);
-    const metaBody = await metaResponse.json();
-    assert.ok(metaBody.meta, "meta response: " + JSON.stringify(metaBody) + "; cache keys: " + [...cache.keys()].join(" | "));
-    assert.equal(metaBody.meta.id, "cbx_777");
-    assert.equal(metaBody.meta.name, "Source Only Film");
-    assert.equal(metaBody.meta.type, "movie");
+    assert.deepEqual(body.metas, [],
+      "unmapped CinemaBox source IDs must not be exposed as cbx_ IDs to Nuvio playback");
   } finally {
     globalThis.fetch = originalFetch;
-    if (originalCaches === undefined) delete globalThis.caches;
-    else globalThis.caches = originalCaches;
+  }
+});
+
+test("native catalogs preserve direct TMDB IDs in Nuvio-compatible format", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "movies-section", title: "Movies", pagination: { total_pages: 1 },
+      data: [{ id: "778", type: "MOVIE", title: "TMDB Film", tmdb_id: 603 }]
+    }] }});
+    if (url.pathname.includes("/shows/shows/dynamic/")) return new Response("details unavailable", { status: 503 });
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 1);
+    assert.equal(body.metas[0].id, "tmdb:603");
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
