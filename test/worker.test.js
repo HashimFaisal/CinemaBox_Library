@@ -464,7 +464,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.0/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.1/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
