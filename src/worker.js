@@ -549,7 +549,8 @@ export default {
       if (!["movie", "series"].includes(type)) return json({ metas: [] });
       const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
       if (!enabledCatalog) return json({ metas: [] });
-      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);\n      const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
+      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
+      const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
@@ -557,7 +558,7 @@ export default {
           const result = homeCatalog
             ? await buildHomeCatalog(request.url, homeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
-          return json(result);
+          return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=60, s-maxage=600" : "no-store" });
         } catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
       });
     }
