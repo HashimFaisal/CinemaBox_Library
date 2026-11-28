@@ -134,7 +134,7 @@ test("verified platform shelves use native CinemaBox collection IDs and actual c
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     requested.push(url);
-    const match = url.pathname.match(/\\/api\\/v4\\/shows\\/collections\\/(\\d+)\\/more$/);
+    const match = url.pathname.match(/\/api\/v4\/shows\/collections\/(\d+)\/more$/);
     if (url.hostname === "pucinema.albox.co" && match) {
       const item = fixtures[Number(match[1])];
       if (!item) throw new Error("Unknown collection " + match[1]);
@@ -150,7 +150,7 @@ test("verified platform shelves use native CinemaBox collection IDs and actual c
       } });
     }
     if (url.hostname === "v3-cinemeta.strem.io") {
-      const title = decodeURIComponent((url.pathname.split("search=")[1] || "").replace(/\\.json$/i, ""));
+      const title = decodeURIComponent((url.pathname.split("search=")[1] || "").replace(/\.json$/i, ""));
       return Response.json({ metas: [{
         id: "tt" + String(1000000 + Object.values(fixtures).findIndex(item => item.title === title)),
         type: url.pathname.includes("/series/") ? "series" : "movie",
