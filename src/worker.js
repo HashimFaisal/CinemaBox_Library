@@ -100,16 +100,16 @@ function catalogDisplayName(name, type) {
   const mediaWord = type === "movie"
     ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
     : "(?:المسلسلات|مسلسلات|مسلسل)";
-  const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
+  const mediaWords = new RegExp("(?:^|\s)" + mediaWord + "(?=\s|$)", "g");
   const original = String(name || "").trim();
-  const prefix = (original.match(/^[^\\p{L}\\p{N}]+/u) || [""])[0];
+  const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
   const body = original.slice(prefix.length).trim();
   let cleaned = body.replace(mediaWords, " ")
-    .replace(/\\s*[-–—|]\\s*/g, " ").replace(/\\s+/g, " ").trim();
+    .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
   if (/^(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = "الأحدث";
   if (/^كل$/.test(cleaned)) cleaned = "الكل";
   // Nuvio appends the catalog media type to displayed names; keep it out
-  // of the manifest title to prevent labels such as "أفلام ... - أفلام".
+  // of the manifest title to prevent repeated media labels.
   return prefix + (cleaned || body);
 }
 const MANIFEST = {
