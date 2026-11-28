@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.8");
+  assert.equal(body.version, "1.4.9");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.8");
+  assert.equal(manifest.version, "1.4.9");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -44,7 +44,7 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   assert.ok(manifest.resources.some(resource => resource.name === "catalog"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
 });
-test("all ten native CinemaBox home sections are restored and return mapped catalog items", async () => {
+test("all ten native CinemaBox home sections return items without bulk IMDb title searches", async () => {
   const originalFetch = globalThis.fetch;
   const sections = [
     ["Movies", "1001", "MOVIE", "Latest Film"],
@@ -101,7 +101,7 @@ test("all ten native CinemaBox home sections are restored and return mapped cata
       assert.equal(response.status, 200, id);
       const body = await response.json();
       assert.equal(body.metas.length, 1, id);
-      assert.ok(/^(?:tt\d{7,10}|tmdb:\d+)$/.test(body.metas[0].id), id);
+      assert.ok(/^(?:tt\d{7,10}|tmdb:\d+|cbx_\w+)$/.test(body.metas[0].id), id);
     }
   } finally {
     globalThis.fetch = originalFetch;
@@ -146,7 +146,7 @@ test("native home shelves fill the requested page from paginated CinemaBox resul
     globalThis.fetch = originalFetch;
   }
 });
-test("native shelves keep source items when detail lookup fails and accept close title matches", async () => {
+test("native shelves keep source items and skip expensive fallback title matching", async () => {
   const originalFetch = globalThis.fetch;
   const section = {
     id: "movies-section",
@@ -176,7 +176,7 @@ test("native shelves keep source items when detail lookup fails and accept close
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["tt1234567", "tt7654321"]);
+    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["cbx_12", "tt1234567"]);
     assert.equal(body.metas.find(meta => meta.id === "tt1234567").poster, "https://img.test/one.jpg");
   } finally {
     globalThis.fetch = originalFetch;
@@ -615,7 +615,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   };
   try {
     for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
-      const key = new Request("https://example.test/__internal/external-meta/1.4.8/" + type + "/tmdb%3A" + record.tmdb_id);
+      const key = new Request("https://example.test/__internal/external-meta/1.4.9/" + type + "/tmdb%3A" + record.tmdb_id);
       await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);
