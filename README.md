@@ -10,7 +10,7 @@ The feature branch exposes separate Nuvio catalog feeds for movies and series wh
 - Movies 2026 and series 2026 (exact year checked from CinemaBox detail release dates; not the API's relative year filter).
 - Most-viewed movies and most-viewed series (CinemaBox `sort=views`).
 - Horror movies and horror series (CinemaBox genre filter plus detail genre verification).
-- Apple TV, Netflix, HBO, Marvel, and Disney, each split into movies and series. These shelves match only explicit provider/company metadata returned by CinemaBox detail records; they remain empty rather than guessing when the source does not expose a matching company field.
+- Apple TV, Netflix, HBO, Marvel, and Disney, each split into movies and series. These feeds read the corresponding native CinemaBox `/home` section rather than guessing production-company or streaming-provider fields. Items are separated using the content `type` from the native section and verified again against the CinemaBox detail record. The native section's `linker.id` is retained for its see-more pagination route, with the section ID as a fallback.
 - Thriller, adventure, sci-fi, fantasy, crime, war, mystery, suspense, and magic, each split into movie and series feeds. Genre membership is verified against `post_info.genres`. For Magic, CinemaBox's search genre filter is bypassed and the Cartoon category is scanned because the confirmed example "انا وميا" is categorized as Cartoon while its detail genres include `Magic`. Suspense is also verified from detail metadata rather than assumed to be a supported search filter.
 
 ## Data and ordering
@@ -19,7 +19,7 @@ The feature branch exposes separate Nuvio catalog feeds for movies and series wh
 - Release-year labels come from CinemaBox `post_info.release_date` (falling back to source year / matched metadata).
 - Release shelves request CinemaBox `sort=release_date`; most-viewed shelves request `sort=views`.
 - Every curated result is checked against its CinemaBox detail record before being mapped to IMDb metadata.
-- Search pagination state is isolated per shelf, so one catalog cannot reuse another shelf's cursor.
+- Search and native-section pagination state is isolated per shelf.
 - No playback URLs are published; playback remains the responsibility of the separate CinemaBox2 add-on.
 
 ## Deployment and validation
@@ -28,4 +28,4 @@ The deployed manifest is:
 
 `https://cinemabox-library.pages.dev/manifest.json`
 
-The CI workflow runs JavaScript syntax checks and the repository's Node test suite before deployment. Live API metadata coverage, provider-company field availability, and visibility in Nuvio still require post-deploy checks; the code intentionally does not invent missing company classifications.
+The CI workflow runs JavaScript syntax checks and the repository's Node test suite before deployment. Native provider section names and live API coverage still require confirmation against the live CinemaBox response and Nuvio after deployment. No production deploy or merge is performed by this feature branch.
