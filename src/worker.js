@@ -64,7 +64,7 @@ const MANIFEST = {
     { type: "movie", id: "cinemabox-movies", name: "All CinemaBox Movies", pageSize: PAGE_SIZE,
       extra: [{ name: "search" }, { name: "genre", options: GENRE_OPTIONS }, { name: "skip" }] },
     { type: "series", id: "cinemabox-series", name: "All CinemaBox Series", pageSize: PAGE_SIZE,
-      extra: [{ name: "search" }, { name: "skip" }] }
+      extra: [{ name: "search" }, { name: "genre", options: GENRE_OPTIONS }, { name: "skip" }] }
   ]
 };
 
