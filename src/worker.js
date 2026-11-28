@@ -622,7 +622,8 @@ export default {
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts[0] === "catalog" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
-      const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
+      const rawId = decodeURIComponent(parts[2]);
+      const id = rawId.toLowerCase().endsWith(".json") ? rawId.slice(0, -5) : rawId;
       if (!["movie", "series"].includes(type)) return json({ error: "Unsupported catalog type" }, 404);
       const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
         CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
