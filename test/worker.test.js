@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.6");
+  assert.equal(body.version, "1.4.7");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.6");
+  assert.equal(manifest.version, "1.4.7");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -434,7 +434,7 @@ test("curated feeds stay callable without becoming extra Nuvio home shelves", as
   }
 });
 
-test("unmatched source items are omitted instead of emitting IDs Nuvio cannot resolve", async () => {
+test("unmatched source items remain visible with CinemaBox source IDs", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
@@ -452,8 +452,9 @@ test("unmatched source items are omitted instead of emitting IDs Nuvio cannot re
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.metas, [],
-      "unmapped CinemaBox source IDs must not be exposed as cbx_ IDs to Nuvio playback");
+    assert.equal(body.metas.length, 1, "the home shelf item must remain visible");
+    assert.equal(body.metas[0].id, "cbx_777");
+    assert.equal(body.metas[0].name, "Source Only Film");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -614,7 +615,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   };
   try {
     for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
-      const key = new Request("https://example.test/__internal/external-meta/1.4.6/" + type + "/tmdb%3A" + record.tmdb_id);
+      const key = new Request("https://example.test/__internal/external-meta/1.4.7/" + type + "/tmdb%3A" + record.tmdb_id);
       await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);

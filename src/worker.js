@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.6",
+  version: "1.4.7",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -455,9 +455,10 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
     : /^\d+$/.test(directTmdb)
       ? { id: "tmdb:" + directTmdb, name: title }
       : resolveImdb ? await findImdbMeta(catalog.type, title, year) : null;
-  // Only publish IDs Nuvio can convert to TMDB for plugin playback.
-  // CinemaBox's private cbx_ IDs are not valid inputs to Nuvio's plugin bridge.
-  const outputId = matched?.id || "";
+  // Prefer public IMDb/TMDB IDs, but never drop a valid CinemaBox shelf item
+  // just because external title matching failed. The cbx_ prefix is declared
+  // by this catalog's meta resource and resolves through the source-meta route.
+  const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
   if (!outputId) return null;
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
