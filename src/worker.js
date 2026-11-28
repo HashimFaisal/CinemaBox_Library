@@ -119,13 +119,13 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.5",
+  version: "1.4.6",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
   resources: [
     { name: "catalog", types: ["movie", "series"] },
-    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "cbx_"] }
+    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "cbx_"] }
   ],
   // Only the ten shelves sourced from CinemaBox's own home screen are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
@@ -402,9 +402,15 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
   if (typeof caches === "undefined" || !caches.default || sourceId == null || !info) return;
   const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
     encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
-  // Catalog previews are useful as a fallback, but must never masquerade as full metadata.
-  await caches.default.put(key, json({ ...info, _cinemaboxDetails: isFullDetails }, 200,
-    { "cache-control": "public, max-age=3600" }));
+  // Keep private source-ID records and index them by the public TMDB ID for Nuvio meta requests.
+  const record = { ...info, _cinemaboxDetails: isFullDetails, _cinemaboxSourceId: String(sourceId) };
+  await caches.default.put(key, json(record, 200, { "cache-control": "public, max-age=3600" }));
+  const directTmdb = String(info.tmdb_id || info.tmdbId || info.tmdb?.id || "");
+  if (/^\d+$/.test(directTmdb)) {
+    const externalKey = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
+      encodeURIComponent(type) + "/tmdb%3A" + encodeURIComponent(directTmdb), requestUrl).toString());
+    await caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
+  }
 }
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
   // Nuvio clients differ: some advance skip by returned items, others by pageSize.
@@ -456,7 +462,8 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
-  await writeSourceMeta(catalog.type, item.id, info, requestUrl, info !== item);
+  const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
+  await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, info !== item);
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: matched?.poster || image || undefined,
@@ -770,6 +777,26 @@ export default {
             genres: genreNames(info, info),
             imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
           }});
+        } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
+      }
+      if (/^tmdb:\d+$/i.test(id)) {
+        const externalKey = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
+          encodeURIComponent(type) + "/" + encodeURIComponent(id.toLowerCase()), request.url).toString());
+        try {
+          const cached = await caches?.default?.match(externalKey);
+          if (!cached) return json({ meta: null, error: "tmdb_meta_missing" });
+          let info = await cached.json();
+          if (!info?._cinemaboxDetails && info?._cinemaboxSourceId) {
+            const details = await getDetails({ id: info._cinemaboxSourceId }, type).catch(() => null);
+            if (details) {
+              info = { ...details, _cinemaboxDetails: true, _cinemaboxSourceId: info._cinemaboxSourceId };
+              await caches.default.put(externalKey, json(info, 200, { "cache-control": "public, max-age=3600" }));
+            }
+          }
+          const kind = String(info?.type || "").toUpperCase();
+          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) : ["TV", "SERIES", "SHOW"].includes(kind);
+          if (!valid) return json({ meta: null, error: "source_type_mismatch" });
+          return json({ meta: { id, type, name: String(info.title || ""), poster: info.image || info.poster || undefined, background: info.background_image || undefined, description: info.description || undefined, releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined, genres: genreNames(info, info), imdbRating: info.rating?.value == null ? undefined : String(info.rating.value) }});
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });
