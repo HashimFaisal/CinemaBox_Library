@@ -7,7 +7,7 @@ const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "D
 const HOME_CATALOGS = [
   { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
   { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured Movies", "مميز", "مميزة", "مختارات"] },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
   { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
   { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
   { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
@@ -23,8 +23,6 @@ const CURATED_CATALOGS = [
   { id: "series-2026", type: "series", name: "مسلسلات 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "20" },
   { id: "most-viewed-movies", type: "movie", name: "الأكثر مشاهدة - أفلام", sort: "views", categoryId: "18" },
   { id: "most-viewed-series", type: "series", name: "الأكثر مشاهدة - مسلسلات", sort: "views", categoryId: "20" },
-  { id: "horror-movies", type: "movie", name: "الرعب - أفلام", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "18" },
-  { id: "horror-series", type: "series", name: "الرعب - مسلسلات", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "20" },
   ...[
     { brand: "Apple TV", movieId: null, seriesId: null },
     { brand: "Netflix", movieId: null, seriesId: 27 },
@@ -36,35 +34,103 @@ const CURATED_CATALOGS = [
     { id: brand === "Apple TV" ? "apple-tv-series" : brand.toLowerCase() + "-series", type: "series", name: brand + " مسلسلات", source: "collection", collectionId: seriesId }
   ]),
   ...[
-    ["thriller", "الإثارة", "Thriller"],
-    ["adventure", "المغامرة", "Adventure"],
-    ["sci-fi", "خيال علمي", "Sci-Fi"],
-    ["fantasy", "خيالي", "Fantasy"],
-    ["crime", "جريمة", "Crime"],
-    ["war", "الحرب", "War"],
-    ["mystery", "غموض", "Mystery"],
-    ["suspense", "تشويق", "Suspense"],
-    ["magic", "سحر", "Magic"]
-  ].flatMap(([id, name, genre]) => [
-    { id: id + "-movies", type: "movie", name: name + " - أفلام", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: "18" },
-    { id: id + "-series", type: "series", name: name + " - مسلسلات", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: genre === "Magic" ? "39" : "20" }
+    { id: "action", name: "أكشن", genreId: 3 },
+    { id: "adventure", name: "مغامرة", genreId: 4 },
+    { id: "fantasy", name: "فانتازيا", genreId: 5 },
+    { id: "sci-fi", name: "خيال علمي", genreId: 6 },
+    { id: "drama", name: "دراما", genreId: 7 },
+    { id: "romance", name: "رومانسي", genreId: 8 },
+    { id: "crime", name: "جريمة", genreId: 13 },
+    { id: "mystery", name: "غموض", genreId: 15 },
+    { id: "horror", name: "رعب", genreId: 16 },
+    { id: "war", name: "حرب", genreId: 18 },
+    { id: "magic", name: "سحر", genreId: 39 },
+    { id: "suspense", name: "تشويق", genreId: 118 }
+  ].flatMap(({ id, name, genreId }) => [
+    {
+      id: id === "horror" ? "horror-movies" : id + "-movies",
+      type: "movie", name: name + " - أفلام", source: "genre", genreId
+    },
+    {
+      id: id === "horror" ? "horror-series" : id + "-series",
+      type: "series", name: name + " - مسلسلات", source: "genre", genreId
+    }
   ])
 ];
+const VERIFIED_SOURCE_CATALOGS = [
+  ...[
+    { id: 18, slug: "movies", name: "كل الأفلام", types: ["movie"] },
+    { id: 20, slug: "series", name: "كل المسلسلات", types: ["series"] },
+    { id: 24, slug: "arabic-movies", name: "أفلام عربية", types: ["movie"] },
+    { id: 25, slug: "foreign-movies", name: "أفلام أجنبية", types: ["movie"] },
+    { id: 26, slug: "turkish-movies", name: "أفلام تركية", types: ["movie"] },
+    { id: 27, slug: "indian-movies", name: "أفلام هندية", types: ["movie"] },
+    { id: 28, slug: "asian-movies", name: "أفلام آسيوية", types: ["movie"] },
+    { id: 31, slug: "anime-movies", name: "أفلام أنمي", types: ["movie"] },
+    { id: 32, slug: "animation-movies", name: "أفلام أنيميشن", types: ["movie"] },
+    { id: 33, slug: "foreign-series", name: "مسلسلات أجنبية", types: ["series"] },
+    { id: 34, slug: "arabic-series", name: "مسلسلات عربية", types: ["series"] },
+    { id: 35, slug: "turkish-series", name: "مسلسلات تركية", types: ["series"] },
+    { id: 36, slug: "indian-series", name: "مسلسلات هندية", types: ["series"] },
+    { id: 37, slug: "asian-series", name: "مسلسلات آسيوية", types: ["series"] },
+    { id: 8, slug: "anime", name: "الأنمي", types: ["series"] },
+    { id: 9, slug: "tv-shows", name: "برامج التلفزيون", types: ["series"] },
+    { id: 39, slug: "cartoon", name: "الكارتون", types: ["movie", "series"] },
+    { id: 40, slug: "entertainment", name: "الترفيه", types: ["series"] },
+    { id: 41, slug: "talk-shows", name: "برامج حوارية", types: ["movie", "series"] },
+    { id: 42, slug: "game-shows", name: "برامج مسابقات", types: ["movie", "series"] },
+    { id: 43, slug: "biography", name: "السيرة الشخصية", types: ["movie", "series"] },
+    { id: 44, slug: "documentary", name: "وثائقي", types: ["movie", "series"] },
+    { id: 45, slug: "wwe", name: "عروض المصارعة", types: ["movie", "series"] },
+    { id: 46, slug: "plays", name: "مسرحيات", types: ["movie", "series"] },
+    { id: 47, slug: "dubbed-animation-movies", name: "أفلام أنمي مدبلجة", types: ["movie"] },
+    { id: 50, slug: "ramadan", name: "رمضان", types: ["series"] }
+  ].flatMap(({ id, slug, name, types }) => types.map(type => ({
+    id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + (type === "movie" ? "movies" : "series") : ""),
+    type, name: name + (types.length > 1 ? (type === "movie" ? " - أفلام" : " - مسلسلات") : ""),
+    source: "category", categoryId: id
+  }))),
+  { id: "cinemabox-genre-action-series", type: "series", name: "⚡ مسلسلات أكشن", source: "genre", genreId: 3 },
+  { id: "cinemabox-genre-horror-movies", type: "movie", name: "👻 أفلام رعب", source: "genre", genreId: 16 },
+  { id: "cinemabox-genre-horror-series", type: "series", name: "👻 مسلسلات رعب", source: "genre", genreId: 16 },
+  { id: "cinemabox-collection-marvel-movies", type: "movie", name: "🦸 Marvel Studios", source: "collection", collectionId: 6 },
+  { id: "cinemabox-collection-top-250-movies", type: "movie", name: "🏆 أفضل 250 فيلماً", source: "collection", collectionId: 19 }
+];
+function catalogDisplayName(name, type) {
+  const mediaWord = type === "movie"
+    ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
+    : "(?:المسلسلات|مسلسلات|مسلسل)";
+  const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
+  const original = String(name || "").trim();
+  const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
+  const body = original.slice(prefix.length).trim();
+  const hasMediaWord = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)").test(body);
+  let cleaned = body.replace(mediaWords, " ")
+    .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
+  if (!hasMediaWord) return prefix + (cleaned || body);
+  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) return prefix + "الأحدث";
+  if (/^كل$/.test(cleaned)) return prefix + "الكل";
+  const mediaLabel = type === "movie" ? "أفلام" : "مسلسلات";
+  return prefix + mediaLabel + (cleaned ? " " + cleaned : "");
+}
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.3",
+  version: "1.4.1",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
   resources: [
     { name: "catalog", types: ["movie", "series"] },
-    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
+    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "cbx_"] }
   ],
   // Only the ten shelves sourced from CinemaBox's own home screen are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
-  catalogs: HOME_CATALOGS.map(({ id, type, name }) => ({
-    id, type, name, pageSize: PAGE_SIZE,
-    extra: [{ name: "skip", isRequired: false }]
+  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
+    id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
+    extra: [
+      { name: "skip", isRequired: false },
+      { name: "search", isRequired: false }
+    ]
   }))
 };
 
@@ -172,7 +238,7 @@ async function findImdbMeta(type, title, year) {
     let data;
     try { data = await fetchJson(url); } catch (_) { continue; }
     const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta =>
-      meta && meta.type === type && /^tt\d+$/i.test(String(meta.id || "")));
+      meta && meta.type === type && /^tt\d{7,10}$/i.test(String(meta.id || "")));
     for (const meta of matches) {
       const score = titleSimilarity(title, meta.name);
       const yearMatch = Boolean(year && yearOf(meta.releaseInfo) === year);
@@ -267,14 +333,24 @@ function metadataGenres(info, item) {
   }
   return values.map(normalizeTitle).filter(Boolean);
 }
+function canonicalGenre(value) {
+  const normalized = normalizeTitle(value);
+  const aliases = {
+    "sci fi": "science fiction", "scifi": "science fiction",
+    "science fiction": "science fiction", "suspense": "thriller",
+    "cartoon": "animation", "cartoons": "animation",
+    "tv show": "television", "tv shows": "television", "television": "television"
+  };
+  return aliases[normalized] || normalized;
+}
 function matchesCuratedCatalog(catalog, info, item) {
   if (catalog.filter === "year") {
     const year = yearOf(info?.release_date || info?.releaseDate || info?.year || item?.release_date || item?.releaseDate || item?.year);
     return year === catalog.year;
   }
   if (catalog.filter === "genre" || catalog.filter === "genre-scan") {
-    const wanted = normalizeTitle(catalog.genre);
-    return metadataGenres(info, item).some(genre => genre === wanted);
+    const wanted = canonicalGenre(catalog.genre);
+    return metadataGenres(info, item).some(genre => canonicalGenre(genre) === wanted);
   }
   return true;
 }
@@ -310,6 +386,20 @@ async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
     encodeURIComponent(catalogId) + "/" + nextSkip);
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
+async function readSourceMeta(type, sourceId, requestUrl) {
+  if (typeof caches === "undefined" || !caches.default) return null;
+  const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
+  const response = await caches.default.match(key);
+  if (!response) return null;
+  try { return await response.json(); } catch (_) { return null; }
+}
+async function writeSourceMeta(type, sourceId, info, requestUrl) {
+  if (typeof caches === "undefined" || !caches.default || sourceId == null || !info) return;
+  const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
+  await caches.default.put(key, json(info, 200, { "cache-control": "public, max-age=3600" }));
+}
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
   // Nuvio clients differ: some advance skip by returned items, others by pageSize.
   // Save the continuation cursor for both offsets so pagination never restarts at page one.
@@ -334,29 +424,32 @@ function genreNames(info, item) {
 }
 function matchesGenre(info, item, selectedGenre) {
   if (!selectedGenre) return true;
-  const wanted = normalizeTitle(selectedGenre);
-  return genreNames(info, item).some(value => normalizeTitle(value) === wanted);
+  const wanted = canonicalGenre(selectedGenre);
+  return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = true) {
   const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
   const year = yearOf(info.release_date || info.releaseDate || info.year || item.release_date || item.releaseDate || item.year);
   const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
-  const matched = /^tt\d+$/i.test(directImdb)
+  const matched = /^tt\d{7,10}$/i.test(directImdb)
     ? { id: directImdb, name: title }
-    : await findImdbMeta(catalog.type, title, year);
-  if (!matched) return null;
-  const image = info.image || item.image || item.poster || item.style?.image;
+    : resolveImdb ? await findImdbMeta(catalog.type, title, year) : null;
+  // Preserve valid source records even when Cinemeta cannot verify an IMDb match.
+  const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
+  if (!outputId) return null;
+  const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
+  await writeSourceMeta(catalog.type, item.id, info, requestUrl);
   return {
-    id: matched.id, type: catalog.type, name: matched.name || title,
-    poster: matched.poster || image || undefined,
-    background: matched.background || background || undefined,
+    id: outputId, type: catalog.type, name: matched?.name || title,
+    poster: matched?.poster || image || undefined,
+    background: matched?.background || background || undefined,
     description: info.description || item.description || undefined,
-    releaseInfo: year || yearOf(matched.releaseInfo) || undefined,
+    releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
     genres: genreNames(info, item),
     imdbRating: rating == null ? undefined : String(rating)
   };
@@ -374,9 +467,18 @@ function matchesHomeSection(section, catalog) {
   if (seriesLabel && catalog.type !== "series") return false;
   return true;
 }
-async function fetchCollectionPage(collectionId, pageNumber) {
-  const path = "/shows/collections/" + encodeURIComponent(collectionId) +
-    "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+async function fetchPagedSourcePage(catalog, pageNumber) {
+  let path;
+  if (catalog.source === "category") {
+    path = "/categories/" + encodeURIComponent(catalog.categoryId) +
+      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  } else if (catalog.source === "genre") {
+    path = "/shows/genres/" + encodeURIComponent(catalog.genreId) +
+      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  } else {
+    path = "/shows/collections/" + encodeURIComponent(catalog.collectionId) +
+      "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  }
   let lastError;
   for (const base of API_BASES) {
     try {
@@ -384,42 +486,46 @@ async function fetchCollectionPage(collectionId, pageNumber) {
       return {
         items: Array.isArray(data.results) ? data.results : [],
         currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0
+        totalPages: Number(data.pagination?.total_pages) || 0,
+        info: data.info || null
       };
     } catch (error) { lastError = error; }
   }
-  throw lastError || new Error("CinemaBox collection pagination unavailable");
+  throw lastError || new Error("CinemaBox source catalog unavailable");
 }
-async function buildCollectionCatalog(requestUrl, catalog, extras) {
-  if (catalog.collectionId == null) return { metas: [] };
+async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   let state = await readShelfState(requestUrl, catalog.id, skip);
-  if (!state || state.collectionId !== String(catalog.collectionId)) {
-    state = { collectionId: String(catalog.collectionId), nextPage: 1, buffer: [], seenSourceIds: [], done: false };
+  const sourceKey = catalog.source + ":" + String(
+    catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
+  );
+  if (!state || state.sourceKey !== sourceKey) {
+    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], done: false };
   }
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
   state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
   const seen = new Set(state.seenSourceIds.map(String));
   let scannedPages = 0;
   while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
-    const page = await fetchCollectionPage(catalog.collectionId, state.nextPage);
-    const currentPage = state.nextPage++;
+    const page = await fetchPagedSourcePage(catalog, state.nextPage);
+    state.nextPage++;
     scannedPages++;
     if (!page.items.length) { state.done = true; break; }
     const candidates = page.items.filter(item => {
       if (!item || item.id == null || seen.has(String(item.id))) return false;
-      const kind = String(item.type || "").toUpperCase();
-      const valid = catalog.type === "movie" ? kind === "MOVIE" : kind === "SERIES";
+      const kind = String(item.type || item.show_type || "").toUpperCase();
+      const valid = catalog.type === "movie"
+        ? ["MOVIE", "FILM"].includes(kind)
+        : ["SERIES", "TV", "SHOW"].includes(kind);
       if (valid) seen.add(String(item.id));
       return valid;
     });
-    const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, "", null));
+    const mapped = await mapLimit(candidates, 6, item =>
+      mapHomeItem(item, catalog, "", item, requestUrl, false));
     state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
     if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
       state.done = true;
     }
-    if (state.buffer.length > 0) break;
-    if (currentPage >= 100) state.done = true;
   }
   const metas = state.buffer.splice(0, PAGE_SIZE);
   state.seenSourceIds = [...seen].slice(-1000);
@@ -428,6 +534,7 @@ async function buildCollectionCatalog(requestUrl, catalog, extras) {
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
+  if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
   const isNativeSection = catalog.source === "home" || (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0);
@@ -442,7 +549,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       if (!section || section.id == null) return { metas: [] };
       state = {
         sectionId: String(section.id),
-        pageId: String(section.linker?.id ?? section.id),
+        pageId: String(section.id),
         nextPage: 1, buffer: [], seenSourceIds: [], done: false
       };
     }
@@ -479,21 +586,21 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         if (validType) seen.add(String(item.id));
         return validType;
       });
-      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre));
+      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl, false));
       state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
-      } else if (sourceItems.length < PAGE_SIZE) {
+      } else if (currentPage > 1 && sourceItems.length < PAGE_SIZE) {
+        // The first home response is only a preview shelf (often 3–12 items),
+        // not proof that the paginated section has ended. Only infer the end
+        // from a short response after requesting the section pagination route.
         state.done = true;
       }
-      // Return a short page when it has valid results. Nuvio advances skip
-      // by that exact count, and the saved cursor resumes at the next source page.
-      if (state.buffer.length > 0) break;
       if (currentPage >= 100) { state.done = true; break; }
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
-    await writeShelfState(requestUrl, catalog.id, skip + metas.length, state);
+    await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
     return { metas };
   }
 
@@ -541,20 +648,14 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
     const rows = sourcePage.rows;
     if (!rows.length) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
-      const info = await getDetails(item, type);
-      if (!info || !matchesCuratedCatalog(catalog, info, item) || !matchesGenre(info, item, extras.genre)) return null;
-      const matched = await findImdbMeta(type, String(info.title || item.title || "").trim(),
-        yearOf(info.release_date || item.year));
-      if (!matched) return null;
-      return {
-        id: matched.id, type, name: matched.name,
-        poster: matched.poster || info.image || item.style?.image || undefined,
-        background: matched.background || info.background_image || undefined,
-        description: info.description || undefined,
-        releaseInfo: yearOf(info.release_date || info.releaseDate || info.year || item.year) || yearOf(matched.releaseInfo) || undefined,
-        genres: genreNames(info, item),
-        imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
-      };
+      const info = await getDetails(item, type).catch(() => null) || item;
+      const kind = String(info.type || item.type || "").toUpperCase();
+      const validType = type === "movie"
+        ? ["MOVIE", "FILM"].includes(kind)
+        : ["TV", "SERIES", "SHOW"].includes(kind);
+      if (!validType || !matchesCuratedCatalog(catalog, info, item) ||
+          !matchesGenre(info, item, extras.genre)) return null;
+      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
     });
     for (const meta of pageMetas) {
       if (!meta || seen.has(meta.id)) continue;
@@ -597,20 +698,22 @@ export default {
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts[0] === "catalog" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
-      const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
+      const rawId = decodeURIComponent(parts[2]);
+      const id = rawId.toLowerCase().endsWith(".json") ? rawId.slice(0, -5) : rawId;
       if (!["movie", "series"].includes(type)) return json({ error: "Unsupported catalog type" }, 404);
       const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
-        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
+        VERIFIED_SOURCE_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
+        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection", "genre"].includes(catalog.source));
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       // Curated feeds remain callable by catalog URL, but are not advertised in the manifest.
       // This keeps them available without adding extra shelves to Nuvio home.
       if (!nativeCatalog && !curatedCatalog) return json({ error: "Catalog not found" }, 404);
-      const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
+      const extras = { ...parseExtras(parts.slice(3).join("/").replace(/\.json$/i, "")), ...Object.fromEntries(url.searchParams.entries()) };
       return cachedResponse(request, async () => {
         try {
           const result = nativeCatalog
-            ? nativeCatalog.source === "collection"
-              ? await buildCollectionCatalog(request.url, nativeCatalog, extras)
+            ? ["collection", "category", "genre"].includes(nativeCatalog.source)
+              ? await buildPagedSourceCatalog(request.url, nativeCatalog, extras)
               : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
           return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=60, s-maxage=600" : "no-store" });
@@ -624,8 +727,31 @@ export default {
     }
     if (parts[0] === "meta" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
-      const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
-      if (!["movie", "series"].includes(type) || !/^tt\d+$/i.test(id)) return json({ meta: null });
+      const rawId = decodeURIComponent(parts[2]);
+      const id = rawId.toLowerCase().endsWith(".json") ? rawId.slice(0, -5) : rawId;
+      if (!["movie", "series"].includes(type)) return json({ meta: null });
+      if (/^cbx_/.test(id)) {
+        const sourceId = id.slice(4);
+        try {
+          const info = await readSourceMeta(type, sourceId, request.url) ||
+            await getDetails({ id: sourceId }, type).catch(() => null);
+          if (!info) return json({ meta: null, error: "source_meta_missing", sourceId });
+          const kind = String(info.type || "").toUpperCase();
+          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
+            ["TV", "SERIES", "SHOW"].includes(kind);
+          if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
+          return json({ meta: {
+            id, type, name: String(info.title || ""),
+            poster: info.image || info.poster || undefined,
+            background: info.background_image || undefined,
+            description: info.description || undefined,
+            releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined,
+            genres: genreNames(info, info),
+            imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
+          }});
+        } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
+      }
+      if (!/^tt\\d{7,10}$/i.test(id)) return json({ meta: null });
       try { return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json")); }
       catch (_) { return json({ meta: null }); }
     }
