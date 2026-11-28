@@ -251,6 +251,7 @@ async function getSeriesDetails(item) {
       if (!seasons.length) continue;
       const collected = [];
       const seen = new Set();
+      let allSeasonsResolved = true;
       for (let index = 0; index < seasons.length; index++) {
         const season = seasons[index];
         const seasonId = String(season.id);
@@ -262,6 +263,7 @@ async function getSeriesDetails(item) {
           const rows = Array.isArray(player?.episodes) ? player.episodes :
             Array.isArray(player?.data?.episodes) ? player.data.episodes :
             Array.isArray(player?.data) ? player.data : [];
+          if (!rows.length) allSeasonsResolved = false;
           for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
             const episode = rows[episodeIndex];
             const episodeNumber = Number(
@@ -279,10 +281,13 @@ async function getSeriesDetails(item) {
               released: episode?.release_date || episode?.released || undefined
             });
           }
-        } catch (error) { lastError = error; }
+        } catch (error) {
+          lastError = error;
+          allSeasonsResolved = false;
+        }
       }
       collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
-      if (collected.length) return { info, episodes: collected };
+      if (allSeasonsResolved && collected.length) return { info, episodes: collected };
     } catch (error) { lastError = error; }
   }
   if (lastError) throw lastError;
