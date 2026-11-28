@@ -657,11 +657,11 @@ export default {
         try {
           const info = await readSourceMeta(type, sourceId, request.url) ||
             await getDetails({ id: sourceId }, type).catch(() => null);
-          if (!info) return json({ meta: null });
+          if (!info) return json({ meta: null, error: "source_meta_missing", sourceId });
           const kind = String(info.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
             ["TV", "SERIES", "SHOW"].includes(kind);
-          if (!valid) return json({ meta: null });
+          if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
           return json({ meta: {
             id, type, name: String(info.title || ""),
             poster: info.image || info.poster || undefined,
@@ -671,7 +671,7 @@ export default {
             genres: genreNames(info, info),
             imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
           }});
-        } catch (_) { return json({ meta: null }); }
+        } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (!/^tt\\d{7,10}$/i.test(id)) return json({ meta: null });
       try { return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json")); }
