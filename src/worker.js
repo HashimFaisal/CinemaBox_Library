@@ -23,7 +23,7 @@ const CURATED_CATALOGS = [
   { id: "crime", type: "movie", name: "جريمة", filter: "genre", genre: "Crime", sort: "release_date", categoryId: "18" },
   { id: "war", type: "movie", name: "الحرب", filter: "genre", genre: "War", sort: "release_date", categoryId: "18" },
   { id: "mystery", type: "movie", name: "غموض", filter: "genre", genre: "Mystery", sort: "release_date", categoryId: "18" },
-  { id: "suspense", type: "movie", name: "تشويق", filter: "genre", genre: "Suspense", sort: "release_date", categoryId: "18" },
+  { id: "suspense", type: "movie", name: "تشويق", filter: "genre-scan", genre: "Suspense", sort: "release_date", categoryId: "18" },
   { id: "magic", type: "series", name: "سحر", filter: "genre-scan", genre: "Magic", sort: "release_date", categoryId: "39" }
 ];
 const MANIFEST = {
@@ -468,7 +468,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
-  const genre = String(extras.genre || "").trim();
+  const genre = catalog.id;
   const state = await readCatalogState(requestUrl, type, term, genre);
   const collected = Array.isArray(state.metas) ? state.metas : [];
   const seen = new Set(collected.map(meta => meta.id));
