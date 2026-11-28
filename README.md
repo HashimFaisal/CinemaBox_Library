@@ -5,6 +5,7 @@ Independent Nuvio catalog backed by the public CinemaBox API.
 ## Curated catalogs
 
 - 2026 movies and series, plus separate 2026 horror catalogs.
+- Arabic-language series, filtered by upstream language/original-language metadata.
 - Streaming-platform productions: Netflix, Apple TV+, Amazon Prime Video, Disney+, HBO, Paramount+ and Hulu. Movie and series feeds are separate internally because Nuvio catalogs are typed.
 - Major studio movie catalogs: Warner Bros., Universal Pictures, Sony Pictures, Lionsgate, 20th Century Studios and MGM.
 - **الأكثر رواجاً في العراق 🇮🇶** is reserved for a genuinely Iraq-specific popularity feed. The current CinemaBox API home response exposes global collections, not regional viewing counts, so this catalog intentionally returns an empty list rather than mislabel global popularity as Iraqi.
