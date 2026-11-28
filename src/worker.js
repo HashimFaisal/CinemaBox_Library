@@ -45,12 +45,19 @@ const MANIFEST = {
   name: "CinemaBox Library",
   description: "CinemaBox Library: latest releases, years, popularity, native CinemaBox platform shelves and genres.",
   types: ["movie", "series"],
-  idPrefixes: ["tt"],
   resources: [
-    { name: "catalog", types: ["movie", "series"], idPrefixes: ["tt"] },
+    { name: "catalog", types: ["movie", "series"] },
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
   ],
-  catalogs: CURATED_CATALOGS.map(({ id, type, name }) => ({ id, type, name }))
+  catalogs: CURATED_CATALOGS.map(({ id, type, name, source }) => ({
+    id,
+    type,
+    name,
+    pageSize: PAGE_SIZE,
+    extra: source === "collection"
+      ? [{ name: "skip" }]
+      : [{ name: "search" }, { name: "skip" }]
+  }))
 };
 
 function json(data, status = 200, headers = {}) {
