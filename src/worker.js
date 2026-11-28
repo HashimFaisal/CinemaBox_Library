@@ -37,7 +37,7 @@ const MANIFEST = {
     { name: "catalog", types: ["movie", "series"], idPrefixes: ["tt"] },
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
   ],
-  catalogs: []
+  catalogs: CURATED_CATALOGS.map(({ id, type, name }) => ({ id, type, name }))
 };
 
 function json(data, status = 200, headers = {}) {
@@ -272,27 +272,26 @@ function hasArabicLanguageMetadata(info, item) {
   return visit(info) || visit(item);
 }
 function matchesCuratedCatalog(catalog, info, item) {
-  if (catalog.filter === "arabic-series") return hasArabicLanguageMetadata(info, item);
-  if (catalog.filter === "year" || catalog.filter === "horror-2026") {
-    const year = yearOf(info?.release_date || info?.releaseDate || info?.year ||
-      item?.release_date || item?.releaseDate || item?.year);
-    if (year !== "2026") return false;
-    if (catalog.filter === "horror-2026") {
-      return metadataGenres(info, item).some(genre => genre === "horror" || genre.includes("horror"));
-    }
-    return true;
+  if (catalog.filter === "year") {
+    const year = yearOf(info?.release_date || info?.releaseDate || info?.year || item?.release_date || item?.releaseDate || item?.year);
+    return year === catalog.year;
   }
-  if (catalog.filter === "platform" || catalog.filter === "company") {
+  if (catalog.filter === "genre" || catalog.filter === "genre-scan") {
+    const wanted = normalizeTitle(catalog.genre);
+    return metadataGenres(info, item).some(genre => genre === wanted);
+  }
+  if (catalog.filter === "company") {
     const keys = new Set([
       "production_companies", "productioncompanies", "production_company", "productioncompany",
       "networks", "network", "studios", "studio", "production_house", "productionhouse",
-      "distributors", "distributor"
+      "distributors", "distributor", "provider", "providers", "streaming_platform",
+      "streamingplatform", "watch_providers", "watchproviders", "brand", "company", "companies"
     ]);
     const needle = normalizeTitle(catalog.match);
     return collectMetadataValues(info, keys).concat(collectMetadataValues(item, keys))
       .some(value => normalizeTitle(value).includes(needle));
   }
-  return false;
+  return true;
 }
 async function fetchHomeSectionPage(sectionId, pageNumber) {
   const path = "/home/section/" + encodeURIComponent(sectionId) +
@@ -465,7 +464,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const metas = mapped.filter(meta => meta && !unique.has(meta.id) && unique.add(meta.id));
   return { metas: metas.slice(skip, skip + PAGE_SIZE) };
 }
-async function buildCatalog(requestUrl, type, extras) {
+async function buildCatalog(requestUrl, type, extras, catalog) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
