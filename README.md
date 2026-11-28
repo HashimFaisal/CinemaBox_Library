@@ -10,6 +10,7 @@ Independent Nuvio catalog backed by the public CinemaBox API.
 - Only IMDb IDs (tt...) are published; CinemaBox numeric IDs are never exposed as Nuvio IDs.
 - No playback URLs are published. Playback remains the responsibility of the separate CinemaBox2 add-on.
 - Movie and series catalogs support Nuvio search and pagination extras.
+- Verified IMDb matches are accumulated in edge cache so Nuvio skip values count returned catalog entries, not raw CinemaBox rows.
 - CORS, JSON responses, and edge caching are included.
 
 ## Deployment
@@ -19,7 +20,8 @@ Dynamic Nuvio search and paging require a request handler; GitHub Pages alone ca
 1. Install dependencies with npm install.
 2. Authenticate with npx wrangler login.
 3. Deploy with npm run deploy.
-4. Install the deployed /manifest.json URL in Nuvio.
+4. Alternatively, add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository Actions secrets, then run the Deploy CinemaBox Library Worker workflow manually.
+5. Install the deployed /manifest.json URL in Nuvio.
 
 ## Validation limits
 
