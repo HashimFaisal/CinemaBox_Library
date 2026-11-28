@@ -323,6 +323,20 @@ async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
     encodeURIComponent(catalogId) + "/" + nextSkip);
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
+async function readSourceMeta(type, sourceId) {
+  if (typeof caches === "undefined" || !caches.default) return null;
+  const key = new Request("https://cinemabox-library.internal/__source-meta/" +
+    MANIFEST.version + "/" + encodeURIComponent(type) + "/" + encodeURIComponent(sourceId));
+  const response = await caches.default.match(key);
+  if (!response) return null;
+  try { return await response.json(); } catch (_) { return null; }
+}
+async function writeSourceMeta(type, sourceId, info) {
+  if (typeof caches === "undefined" || !caches.default || sourceId == null || !info) return;
+  const key = new Request("https://cinemabox-library.internal/__source-meta/" +
+    MANIFEST.version + "/" + encodeURIComponent(type) + "/" + encodeURIComponent(sourceId));
+  await caches.default.put(key, json(info, 200, { "cache-control": "public, max-age=3600" }));
+}
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
   // Nuvio clients differ: some advance skip by returned items, others by pageSize.
   // Save the continuation cursor for both offsets so pagination never restarts at page one.
@@ -366,6 +380,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
+  await writeSourceMeta(catalog.type, item.id, info);
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: matched?.poster || image || undefined,
@@ -639,7 +654,8 @@ export default {
       if (/^cbx_/.test(id)) {
         const sourceId = id.slice(4);
         try {
-          const info = await getDetails({ id: sourceId }, type);
+          const info = await getDetails({ id: sourceId }, type).catch(() => null) ||
+            await readSourceMeta(type, sourceId);
           if (!info) return json({ meta: null });
           const kind = String(info.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
