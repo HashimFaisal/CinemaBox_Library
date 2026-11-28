@@ -509,7 +509,6 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
     if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
       state.done = true;
     }
-    if (state.buffer.length > 0) break;
   }
   const metas = state.buffer.splice(0, PAGE_SIZE);
   state.seenSourceIds = [...seen].slice(-1000);
