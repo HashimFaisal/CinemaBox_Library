@@ -193,9 +193,10 @@ test("curated genre catalogs use verified CinemaBox genre IDs and split mixed so
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     calls.push(url.pathname);
-    const genre = url.pathname.match(/\\/shows\\/genres\\/(\\d+)\\/shows\\/more$/);
-    if (genre) {
-      const id = genre[1];
+    const pathParts = url.pathname.split("/");
+    if (pathParts[3] === "shows" && pathParts[4] === "genres" &&
+        pathParts[6] === "shows" && pathParts[7] === "more") {
+      const id = pathParts[5];
       return Response.json({
         results: [
           { id: 801, type: "MOVIE", title: "Genre Movie " + id, imdb_id: "tt1234801" },
