@@ -449,7 +449,9 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       } else if (sourceItems.length < PAGE_SIZE) {
         state.done = true;
       }
-      if (state.buffer.length >= PAGE_SIZE) break;
+      // Return a short page when it has valid results. Nuvio advances skip
+      // by that exact count, and the saved cursor resumes at the next source page.
+      if (state.buffer.length > 0) break;
       if (currentPage >= 100) { state.done = true; break; }
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
