@@ -104,14 +104,13 @@ function catalogDisplayName(name, type) {
   const original = String(name || "").trim();
   const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
   const body = original.slice(prefix.length).trim();
-  const hasMediaWord = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)").test(body);
   let cleaned = body.replace(mediaWords, " ")
     .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (!hasMediaWord) return prefix + (cleaned || body);
-  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) return prefix + "الأحدث";
-  if (/^كل$/.test(cleaned)) return prefix + "الكل";
-  const mediaLabel = type === "movie" ? "أفلام" : "مسلسلات";
-  return prefix + mediaLabel + (cleaned ? " " + cleaned : "");
+  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = "الأحدث";
+  if (/^كل$/.test(cleaned)) cleaned = "الكل";
+  // Nuvio appends the catalog media type to displayed names; keep it out
+  // of the manifest title to prevent repeated media labels.
+  return prefix + (cleaned || body);
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
