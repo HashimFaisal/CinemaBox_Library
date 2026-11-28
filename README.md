@@ -2,30 +2,45 @@
 
 A Nuvio catalog backed by the CinemaBox API.
 
-## Curated shelves
+## Native CinemaBox home shelves
 
-The feature branch exposes separate Nuvio catalog feeds for movies and series where the Nuvio protocol requires a single content type per catalog:
+The manifest restores the ten native home sections that were previously removed:
 
-- Latest movies and latest series.
-- Movies 2026 and series 2026 (exact year checked from CinemaBox detail release dates; not the API's relative year filter).
-- Most-viewed movies and most-viewed series (CinemaBox `sort=views`).
-- Horror movies and horror series (CinemaBox genre filter plus detail genre verification).
-- Platform shelves use verified CinemaBox collection feeds rather than guessed company/provider metadata: Marvel movies (`collection_id=6`), HBO series (`32`), Disney movies (`25`), and Netflix series (`27`). The IDs and sample content were confirmed against the live `/home` response and `/shows/collections/{id}/more` endpoint. Each item is split using its actual `MOVIE` or `SERIES` type and verified again against its detail record. Apple TV, HBO movies, Netflix movies, Marvel series, and Disney series remain listed but intentionally return empty until a matching native collection is verified.
-- Thriller, adventure, sci-fi, fantasy, crime, war, mystery, suspense, and magic, each split into movie and series feeds. Genre membership is verified against `post_info.genres`. For Magic, CinemaBox's search genre filter is bypassed and the Cartoon category is scanned because the confirmed example "انا وميا" is categorized as Cartoon while its detail genres include `Magic`. Suspense is also verified from detail metadata rather than assumed to be a supported search filter.
+- Latest Movies — أحدث الأفلام
+- Latest Series — أحدث المسلسلات
+- Featured Movies — أفلام مميزة
+- Trending Series — مسلسلات رائجة
+- Movies Must See — أفلام ننصح بها
+- Shows You Must Watch — مسلسلات مختارة
+- Anime — الأنمي
+- Top Anime — أفضل الأنمي
+- TV Shows — برامج التلفزيون
+- Cartoon — الكرتون
 
-## Data and ordering
+These shelves are resolved against the current CinemaBox `/api/v4/home` response by section title rather than relying on hard-coded numeric section IDs. Each shelf follows CinemaBox's own section pagination endpoint and Nuvio's returned-item `skip` value.
 
-- Source category IDs: Movies `18`, Series `20`, Cartoon `39`.
-- Release-year labels come from CinemaBox `post_info.release_date` (falling back to source year / matched metadata).
-- Release shelves request CinemaBox `sort=release_date`; most-viewed shelves request `sort=views`.
-- Every curated result is checked against its CinemaBox detail record before being mapped to IMDb metadata.
-- Search and native-section pagination state is isolated per shelf.
+## Additional catalogs
+
+The manifest also retains 30 additional feeds:
+- Latest and 2026 movie/series releases.
+- Most-viewed movies and series.
+- Horror movies and series.
+- Verified native collection feeds: Netflix series, HBO series, Marvel movies and Disney movies.
+- Thriller, adventure, sci-fi, fantasy, crime, war, mystery, suspense and magic, each split into movie and series feeds.
+
+Six platform feeds that have no verified CinemaBox collection ID are no longer advertised as empty catalogs. Every extra parameter is optional so it does not prevent a shelf from appearing on the Nuvio home screen.
+
+## Metadata and paging
+
+- CinemaBox detail records are checked for title and media type.
+- IMDb IDs are matched by exact normalized title when CinemaBox does not supply a valid IMDb ID.
+- Release years prefer CinemaBox detail dates.
+- Shelf paging preserves the upstream cursor and tracks the number of valid results returned to Nuvio.
+- Upstream catalog failures return a non-cacheable HTTP error instead of a misleading successful empty catalog response.
 - No playback URLs are published; playback remains the responsibility of the separate CinemaBox2 add-on.
 
 ## Deployment and validation
 
-The deployed manifest is:
+Manifest: `https://cinemabox-library.pages.dev/manifest.json`
 
-`https://cinemabox-library.pages.dev/manifest.json`
-
-The CI workflow runs JavaScript syntax checks and the repository's Node test suite before deployment. Native provider section names and live API coverage still require confirmation against the live CinemaBox response and Nuvio after deployment. No production deploy or merge is performed by this feature branch.
+The repository CI runs JavaScript syntax checks and Node tests. The tests use controlled CinemaBox/Cinemeta fixtures; they validate routing and mapping behavior but do not substitute for a live API check or a final in-app Nuvio check.
