@@ -15,12 +15,16 @@ test("manifest declares the approved curated catalog set", async () => {
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.version, "0.6.0");
+  assert.equal(manifest.version, "0.7.0");
   assert.equal(manifest.catalogs.length, 38);
   for (const id of ["cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies", "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch", "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-movies-2026", "cinemabox-series-2026", "cinemabox-arabic-series", "cinemabox-horror-movies-2026", "cinemabox-horror-series-2026", "cinemabox-iraq-trending", "cinemabox-netflix-movies", "cinemabox-apple-tv-plus-series", "cinemabox-prime-video-movies", "cinemabox-disney-plus-series", "cinemabox-hbo-movies", "cinemabox-paramount-plus-series", "cinemabox-hulu-movies", "cinemabox-warner-bros", "cinemabox-universal-pictures", "cinemabox-sony-pictures", "cinemabox-lionsgate", "cinemabox-20th-century-studios", "cinemabox-mgm"]) {
     assert.ok(manifest.catalogs.some(c => c.id === id), "missing " + id);
   }
   assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "skip")));
+  assert.ok(manifest.catalogs.every(c => {
+    const genre = c.extra.find(e => e.name === "genre");
+    return genre && genre.options.includes("Drama") && genre.options.includes("Horror");
+  }), "every catalog should expose Nuvio genre filters");
   assert.ok(manifest.catalogs.find(c => c.id === "cinemabox-movies").extra.some(e => e.name === "search"));
   assert.ok(manifest.catalogs.find(c => c.id === "cinemabox-series").extra.some(e => e.name === "search"));
 });
@@ -101,14 +105,25 @@ test("home catalogs extract shelves from the official Discover.sections response
   }
 });
 
-test("native home shelves load later pages from the official section endpoint", async () => {
+test("native shelves continue from the source cursor using Nuvio's returned-item skip", async () => {
   const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const memory = new Map();
+  globalThis.caches = { default: {
+    async match(request) {
+      const response = memory.get(typeof request === "string" ? request : request.url);
+      return response ? response.clone() : undefined;
+    },
+    async put(request, response) {
+      memory.set(typeof request === "string" ? request : request.url, response.clone());
+    }
+  }};
   let requestedSectionPage = "";
   globalThis.fetch = async input => {
     const url = new URL(input);
     if (url.pathname.endsWith("/home")) {
       return new Response(JSON.stringify({ sections: [
-        { id: 77, title: "Movies", data: [
+        { id: 77, title: "Movies", pagination: { total_pages: 3 }, data: [
           { id: "cinema-first-page", type: "MOVIE", title: "First page movie" }
         ] }
       ] }), { status: 200, headers: { "content-type": "application/json" } });
@@ -121,6 +136,12 @@ test("native home shelves load later pages from the official section endpoint", 
         status: 200, headers: { "content-type": "application/json" }
       });
     }
+    if (url.pathname.includes("/shows/shows/dynamic/cinema-first-page")) {
+      return new Response(JSON.stringify({ post_info: {
+        id: "cinema-first-page", type: "MOVIE", title: "First page movie",
+        release_date: "2025-01-01"
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (url.pathname.includes("/shows/shows/dynamic/cinema-second-page")) {
       return new Response(JSON.stringify({ post_info: {
         id: "cinema-second-page", type: "MOVIE", title: "Second page movie",
@@ -128,23 +149,33 @@ test("native home shelves load later pages from the official section endpoint", 
       } }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.hostname === "v3-cinemeta.strem.io") {
+      const first = url.href.includes(encodeURIComponent("First page movie"));
       return new Response(JSON.stringify({ metas: [
-        { id: "tt9000002", type: "movie", name: "Second page movie", releaseInfo: "2025" }
+        { id: first ? "tt9000001" : "tt9000002", type: "movie",
+          name: first ? "First page movie" : "Second page movie", releaseInfo: "2025" }
       ] }), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response("not found", { status: 404 });
   };
   try {
-    const response = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=20"
+    const firstResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
     ));
-    assert.equal(response.status, 200);
-    const body = await response.json();
+    const firstBody = await firstResponse.json();
+    assert.equal(firstBody.metas.length, 1);
+    assert.equal(firstBody.metas[0].id, "tt9000001");
+
+    const nextResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=1"
+    ));
+    const nextBody = await nextResponse.json();
     assert.equal(requestedSectionPage, "?page_size=20&page_number=2");
-    assert.equal(body.metas.length, 1);
-    assert.equal(body.metas[0].id, "tt9000002");
+    assert.equal(nextBody.metas.length, 1);
+    assert.equal(nextBody.metas[0].id, "tt9000002");
   } finally {
     globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
   }
 });
 
@@ -185,6 +216,47 @@ test("search uses the official 25-item query without a forced type parameter", a
     assert.equal(requestedSearch.searchParams.has("type"), false);
     assert.equal(body.metas.length, 1);
     assert.equal(body.metas[0].id, "tt0133093");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("search catalogs apply Nuvio genre filters and return string genre names", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/search")) {
+      return new Response(JSON.stringify({
+        results: [{ id: "cinema-genre-1", type: "MOVIE", title: "Drama Example" }],
+        pagination: { current_page: 1, total_pages: 1 }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/cinema-genre-1")) {
+      return new Response(JSON.stringify({ post_info: {
+        id: "cinema-genre-1", type: "MOVIE", title: "Drama Example",
+        release_date: "2024-01-01", genres: [{ id: 18, name: "Drama" }]
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      return new Response(JSON.stringify({ metas: [
+        { id: "tt9000018", type: "movie", name: "Drama Example", releaseInfo: "2024" }
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies.json/search=drama&genre=Drama"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 1);
+    assert.deepEqual(body.metas[0].genres, ["Drama"]);
+    const filteredOut = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies.json/search=drama&genre=Action"
+    ));
+    assert.equal((await filteredOut.json()).metas.length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
