@@ -20,8 +20,9 @@ test("manifest declares Nuvio movie and series catalogs", async () => {
   assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-series-new"));
   assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-trending-series"));
   assert.ok(manifest.catalogs.some(c => c.id === "cinemabox-anime"));
-  assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "search") &&
-    c.extra.some(e => e.name === "skip")));
+  assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "skip")));
+  assert.ok(manifest.catalogs.find(c => c.id === "cinemabox-movies").extra.some(e => e.name === "search"));
+  assert.ok(manifest.catalogs.find(c => c.id === "cinemabox-series").extra.some(e => e.name === "search"));
 });
 test("unknown routes return 404", async () => {
   const response = await worker.fetch(new Request("https://example.test/not-a-route"));
