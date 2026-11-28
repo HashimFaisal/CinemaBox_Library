@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.1");
+  assert.equal(body.version, "1.3.2");
 });
 
 test("manifest exposes only the ten native CinemaBox home shelves", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.1");
+  assert.equal(manifest.version, "1.3.2");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -114,23 +114,28 @@ test("catalog upstream failures are visible as 502 and are not disguised as empt
   }
 });
 
-test("duplicate latest feeds are not advertised beside native home shelves", async () => {
-  const manifest = await (await worker.fetch(new Request("https://example.test/manifest.json"))).json();
-  assert.ok(manifest.catalogs.some(catalog => catalog.id === "cinemabox-movies-new"));
-  assert.ok(manifest.catalogs.some(catalog => catalog.id === "cinemabox-series-new"));
-  assert.ok(!manifest.catalogs.some(catalog => catalog.id === "latest-movies"));
-  assert.ok(!manifest.catalogs.some(catalog => catalog.id === "latest-series"));
-  for (const [type, id] of [
-    ["movie", "latest-movies"], ["series", "latest-series"],
-    ["movie", "marvel-movies"], ["series", "netflix-series"], ["series", "hbo-series"],
-    ["movie", "horror-movies"], ["series", "magic-series"]
-  ]) {
-    assert.ok(!manifest.catalogs.some(catalog => catalog.id === id),
-      id + " must not be a main-screen shelf");
-    const hiddenRoute = await worker.fetch(new Request(
-      `https://example.test/catalog/${type}/${id}.json`
-    ));
-    assert.equal(hiddenRoute.status, 404, id);
+test("curated feeds stay callable without becoming extra Nuvio home shelves", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("mock upstream offline"); };
+  try {
+    const manifest = await (await worker.fetch(new Request("https://example.test/manifest.json"))).json();
+    assert.ok(manifest.catalogs.some(catalog => catalog.id === "cinemabox-movies-new"));
+    assert.ok(manifest.catalogs.some(catalog => catalog.id === "cinemabox-series-new"));
+    for (const [type, id] of [
+      ["movie", "latest-movies"], ["series", "latest-series"],
+      ["movie", "marvel-movies"], ["series", "netflix-series"], ["series", "hbo-series"],
+      ["movie", "horror-movies"], ["series", "magic-series"]
+    ]) {
+      assert.ok(!manifest.catalogs.some(catalog => catalog.id === id),
+        id + " must not be a main-screen shelf");
+      const response = await worker.fetch(new Request(
+        `https://example.test/catalog/${type}/${id}.json`
+      ));
+      assert.equal(response.status, 502, id);
+      assert.equal((await response.json()).error, "upstream_unavailable");
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
