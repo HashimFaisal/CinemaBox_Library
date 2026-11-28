@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.2",
+  version: "1.4.3",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -720,7 +720,7 @@ export default {
               ? await buildPagedSourceCatalog(request.url, nativeCatalog, extras)
               : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
-          return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=60, s-maxage=600" : "no-store" });
+          return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=600, s-maxage=3600" : "no-store" });
         } catch (error) {
           return json({
             error: "upstream_unavailable",
@@ -755,7 +755,7 @@ export default {
           }});
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
-      if (!/^tt\\d{7,10}$/i.test(id)) return json({ meta: null });
+      if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });
       try { return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json")); }
       catch (_) { return json({ meta: null }); }
     }
