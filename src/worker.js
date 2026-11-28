@@ -122,25 +122,39 @@ function parseExtras(raw) {
 async function buildCatalog(type, extras) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
-  const page = Math.floor(skip / PAGE_SIZE) + 1;
-  const rows = (await cinemaBoxSearch(type, term, page)).slice(0, PAGE_SIZE);
-  const metas = await mapLimit(rows, 5, async item => {
-    const info = await getDetails(item, type);
-    if (!info) return null;
-    const matched = await findImdbMeta(type, String(info.title || item.title || "").trim(),
-      yearOf(info.release_date || item.year));
-    if (!matched) return null;
-    return {
-      id: matched.id, type, name: matched.name,
-      poster: matched.poster || info.image || item.style?.image || undefined,
-      background: matched.background || info.background_image || undefined,
-      description: info.description || undefined,
-      releaseInfo: matched.releaseInfo || yearOf(info.release_date) || undefined,
-      genres: Array.isArray(info.genres) ? info.genres : undefined,
-      imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
-    };
-  });
-  return { metas: metas.filter(Boolean) };
+  const wantedCount = skip + PAGE_SIZE;
+  const collected = [];
+  const seen = new Set();
+
+  // Nuvio's skip is based on returned metas, not CinemaBox's raw result count.
+  // Scan source pages until enough verified IMDb matches exist to honor that skip.
+  for (let sourcePage = 1; sourcePage <= 12 && collected.length < wantedCount; sourcePage++) {
+    const rows = await cinemaBoxSearch(type, term, sourcePage);
+    if (!rows.length) break;
+    const pageMetas = await mapLimit(rows, 8, async item => {
+      const info = await getDetails(item, type);
+      if (!info) return null;
+      const matched = await findImdbMeta(type, String(info.title || item.title || "").trim(),
+        yearOf(info.release_date || item.year));
+      if (!matched) return null;
+      return {
+        id: matched.id, type, name: matched.name,
+        poster: matched.poster || info.image || item.style?.image || undefined,
+        background: matched.background || info.background_image || undefined,
+        description: info.description || undefined,
+        releaseInfo: matched.releaseInfo || yearOf(info.release_date) || undefined,
+        genres: Array.isArray(info.genres) ? info.genres : undefined,
+        imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
+      };
+    });
+    for (const meta of pageMetas) {
+      if (!meta || seen.has(meta.id)) continue;
+      seen.add(meta.id);
+      collected.push(meta);
+    }
+    if (rows.length < 25) break;
+  }
+  return { metas: collected.slice(skip, skip + PAGE_SIZE) };
 }
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
