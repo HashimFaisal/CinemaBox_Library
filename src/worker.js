@@ -218,36 +218,6 @@ function extractSectionItems(section) {
   }
   return [];
 }
-function collectMetadataValues(value, acceptedKeys, out = []) {
-  if (!value || typeof value !== "object") return out;
-  if (Array.isArray(value)) {
-    for (const entry of value) collectMetadataValues(entry, acceptedKeys, out);
-    return out;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    if (acceptedKeys.has(key.toLowerCase())) {
-      if (typeof child === "string" || typeof child === "number") out.push(String(child));
-      else if (Array.isArray(child)) {
-        for (const entry of child) {
-          if (typeof entry === "string" || typeof entry === "number") out.push(String(entry));
-          else if (entry && typeof entry === "object") {
-            for (const [nestedKey, nestedValue] of Object.entries(entry)) {
-              if (["name", "title", "company", "provider"].includes(nestedKey.toLowerCase()) &&
-                  (typeof nestedValue === "string" || typeof nestedValue === "number")) out.push(String(nestedValue));
-            }
-          }
-        }
-      } else if (child && typeof child === "object") {
-        for (const [nestedKey, nestedValue] of Object.entries(child)) {
-          if (["name", "title", "company", "provider"].includes(nestedKey.toLowerCase()) &&
-              (typeof nestedValue === "string" || typeof nestedValue === "number")) out.push(String(nestedValue));
-        }
-      }
-    }
-    if (child && typeof child === "object") collectMetadataValues(child, acceptedKeys, out);
-  }
-  return out;
-}
 function metadataGenres(info, item) {
   const values = [];
   for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
@@ -256,27 +226,6 @@ function metadataGenres(info, item) {
     else if (typeof source === "string") values.push(...source.split(/[,|]/));
   }
   return values.map(normalizeTitle).filter(Boolean);
-}
-function hasArabicLanguageMetadata(info, item) {
-  const accepted = new Set(["ar", "ara", "arabic", "العربية", "عربي"]);
-  const languageKeys = new Set([
-    "original_language", "originallanguage", "language", "languages",
-    "spoken_languages", "spokenlanguages", "iso_639_1", "iso6391",
-    "lang", "country", "origin_country", "origincountry"
-  ]);
-  const visit = (value, key = "") => {
-    if (value == null) return false;
-    if (Array.isArray(value)) return value.some(entry => visit(entry, key));
-    if (typeof value === "string" || typeof value === "number") {
-      const normalized = normalizeTitle(value);
-      return languageKeys.has(key.toLowerCase()) && accepted.has(normalized);
-    }
-    if (typeof value === "object") {
-      return Object.entries(value).some(([childKey, child]) => visit(child, childKey));
-    }
-    return false;
-  };
-  return visit(info) || visit(item);
 }
 function matchesCuratedCatalog(catalog, info, item) {
   if (catalog.filter === "year") {
@@ -395,7 +344,6 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       state = {
         sectionId: String(section.id),
         pageId: String(section.linker?.id ?? section.id),
-        linkerType: String(section.linker?.type || ""),
         nextPage: 1, buffer: [], seenSourceIds: [], done: false
       };
     }
@@ -557,7 +505,6 @@ export default {
       const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
         CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && catalog.source === "home");
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
-      const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
         try {
