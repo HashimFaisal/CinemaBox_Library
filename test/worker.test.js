@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.3");
+  assert.equal(body.version, "1.3.4");
 });
 
 test("manifest exposes only the ten native CinemaBox home shelves", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.3");
+  assert.equal(manifest.version, "1.3.4");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -173,6 +173,52 @@ test("curated feeds stay callable without becoming extra Nuvio home shelves", as
     }
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("valid source items survive missing details and missing Cinemeta matches", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = {
+    default: {
+      match: async request => cache.get(request.url)?.clone() || null,
+      put: async (request, response) => { cache.set(request.url, response.clone()); }
+    }
+  };
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "movies-section", title: "Movies", pagination: { total_pages: 1 },
+      data: [{ id: "777", type: "MOVIE", title: "Source Only Film", image: "https://img.test/source-only.jpg" }]
+    }] }});
+    if (url.pathname.includes("/shows/shows/dynamic/")) return new Response("details unavailable", { status: 503 });
+    if (url.hostname === "v3-cinemeta.strem.io") return Response.json({ metas: [] });
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 1);
+    assert.equal(body.metas[0].id, "cbx_777");
+    assert.equal(body.metas[0].name, "Source Only Film");
+    assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
+
+    const metaResponse = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_777.json"
+    ));
+    assert.equal(metaResponse.status, 200);
+    const metaBody = await metaResponse.json();
+    assert.equal(metaBody.meta.id, "cbx_777");
+    assert.equal(metaBody.meta.name, "Source Only Film");
+    assert.equal(metaBody.meta.type, "movie");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
   }
 });
 
