@@ -175,7 +175,7 @@ async function findImdbMeta(type, title, year) {
     let data;
     try { data = await fetchJson(url); } catch (_) { continue; }
     const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta =>
-      meta && meta.type === type && /^tt\d+$/i.test(String(meta.id || "")));
+      meta && meta.type === type && /^tt\d{7,10}$/i.test(String(meta.id || "")));
     for (const meta of matches) {
       const score = titleSimilarity(title, meta.name);
       const yearMatch = Boolean(year && yearOf(meta.releaseInfo) === year);
@@ -357,7 +357,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
   if (!title) return null;
   const year = yearOf(info.release_date || info.releaseDate || info.year || item.release_date || item.releaseDate || item.year);
   const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
-  const matched = /^tt\d+$/i.test(directImdb)
+  const matched = /^tt\d{7,10}$/i.test(directImdb)
     ? { id: directImdb, name: title }
     : await findImdbMeta(catalog.type, title, year);
   // Preserve valid source records even when Cinemeta cannot verify an IMDb match.
@@ -634,8 +634,29 @@ export default {
     }
     if (parts[0] === "meta" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
-      const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
-      if (!["movie", "series"].includes(type) || !/^tt\d+$/i.test(id)) return json({ meta: null });
+      const id = decodeURIComponent(parts[2]).replace(/\\.json$/i, "");
+      if (!["movie", "series"].includes(type)) return json({ meta: null });
+      if (/^cbx_/.test(id)) {
+        const sourceId = id.slice(4);
+        try {
+          const info = await getDetails({ id: sourceId }, type);
+          if (!info) return json({ meta: null });
+          const kind = String(info.type || "").toUpperCase();
+          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
+            ["TV", "SERIES", "SHOW"].includes(kind);
+          if (!valid) return json({ meta: null });
+          return json({ meta: {
+            id, type, name: String(info.title || ""),
+            poster: info.image || info.poster || undefined,
+            background: info.background_image || undefined,
+            description: info.description || undefined,
+            releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined,
+            genres: genreNames(info, info),
+            imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
+          }});
+        } catch (_) { return json({ meta: null }); }
+      }
+      if (!/^tt\\d{7,10}$/i.test(id)) return json({ meta: null });
       try { return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json")); }
       catch (_) { return json({ meta: null }); }
     }
