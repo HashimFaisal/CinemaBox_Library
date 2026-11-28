@@ -338,8 +338,8 @@ function matchesGenre(info, item, selectedGenre) {
   return genreNames(info, item).some(value => normalizeTitle(value) === wanted);
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
-  const info = providedInfo || await getDetails(item, catalog.type).catch(() => null);
-  if (!info || !matchesGenre(info, item, selectedGenre)) return null;
+  const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
+  if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
   const year = yearOf(info.release_date || info.releaseDate || info.year || item.release_date || item.releaseDate || item.year);
