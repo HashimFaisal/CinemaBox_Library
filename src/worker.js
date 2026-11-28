@@ -184,17 +184,17 @@ function parseExtras(raw) {
   }
   return out;
 }
-async function readCatalogState(requestUrl, type, term) {
+async function readCatalogState(requestUrl, type, term, genre) {
   if (typeof caches === "undefined" || !caches.default) return { metas: [], nextPage: 1, done: false };
   const url = new URL(requestUrl);
   const key = new Request(url.origin + "/__internal/catalog-state/" + MANIFEST.version + "/" +
-    encodeURIComponent(type) + "/" + encodeURIComponent(term));
+    encodeURIComponent(type) + "/" + encodeURIComponent(term) + "/" + encodeURIComponent(genre || ""));
   const response = await caches.default.match(key);
   if (!response) return { metas: [], nextPage: 1, done: false };
   try { return await response.json(); }
   catch (_) { return { metas: [], nextPage: 1, done: false }; }
 }
-async function writeCatalogState(requestUrl, type, term, state) {
+async function writeCatalogState(requestUrl, type, term, genre, state) {
   if (typeof caches === "undefined" || !caches.default) return;
   const url = new URL(requestUrl);
   const key = new Request(url.origin + "/__internal/catalog-state/" + MANIFEST.version + "/" +
@@ -322,7 +322,11 @@ async function fetchHomeSectionPage(sectionId, pageNumber) {
   for (const base of API_BASES) {
     try {
       const data = await fetchJson(base + path);
-      return extractSectionItems(data);
+      return {
+        items: extractSectionItems(data),
+        currentPage: Number(data.pagination?.current_page) || pageNumber,
+        totalPages: Number(data.pagination?.total_pages) || 0
+      };
     } catch (error) { lastError = error; }
   }
   throw lastError || new Error("CinemaBox home section pagination unavailable");
@@ -363,8 +367,8 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = normalizeTitle(selectedGenre);
   return genreNames(info, item).some(value => normalizeTitle(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre) {
-  const info = await getDetails(item, catalog.type).catch(() => null);
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
+  const info = providedInfo || await getDetails(item, catalog.type).catch(() => null);
   if (!info || !matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
@@ -409,7 +413,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const seen = new Set(state.seenSourceIds.map(String));
     let scannedPages = 0;
     while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
-      let sourceItems = [];
+      let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
         const sections = extractHomeSections(home);
@@ -417,11 +421,16 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
           sections.find(entry => wantedNames.has(normalizeTitle(entry?.title || entry?.name || "")));
         if (!section) { state.done = true; break; }
-        sourceItems = extractSectionItems(section);
+        sourcePage = {
+          items: extractSectionItems(section),
+          currentPage: 1,
+          totalPages: Number(section.pagination?.total_pages) || 0
+        };
       } else {
-        sourceItems = await fetchHomeSectionPage(state.sectionId, state.nextPage);
+        sourcePage = await fetchHomeSectionPage(state.sectionId, state.nextPage);
       }
       const currentPage = state.nextPage++;
+      const sourceItems = sourcePage.items;
       scannedPages++;
       if (!sourceItems.length) { state.done = true; break; }
       const candidates = sourceItems.filter(item => {
@@ -435,7 +444,11 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       });
       const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre));
       for (const meta of mapped) if (meta) state.buffer.push(meta);
-      if (sourceItems.length < PAGE_SIZE) state.done = true;
+      if (sourcePage.totalPages > 0) {
+        if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
+      } else if (sourceItems.length < PAGE_SIZE) {
+        state.done = true;
+      }
       if (state.buffer.length >= PAGE_SIZE) break;
       if (currentPage >= 100) { state.done = true; break; }
     }
@@ -475,7 +488,8 @@ async function buildCatalog(requestUrl, type, extras) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
-  const state = await readCatalogState(requestUrl, type, term);
+  const genre = String(extras.genre || "").trim();
+  const state = await readCatalogState(requestUrl, type, term, genre);
   const collected = Array.isArray(state.metas) ? state.metas : [];
   const seen = new Set(collected.map(meta => meta.id));
   let nextPage = Math.max(1, Number(state.nextPage) || 1);
@@ -515,7 +529,7 @@ async function buildCatalog(requestUrl, type, extras) {
     }
   }
 
-  await writeCatalogState(requestUrl, type, term, { metas: collected, nextPage, done });
+  await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
   return { metas: collected.slice(skip, skip + PAGE_SIZE) };
 }
 async function cachedResponse(request, loader) {
