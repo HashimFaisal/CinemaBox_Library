@@ -189,7 +189,7 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
     const url = new URL(String(input));
     calls.push(url.pathname);
     if (url.pathname === "/api/v4/categories/24/shows/more") {
-      return Response.json({ results: [{ id: 501, type: "MOVIE", title: "Arabic Movie", year: 2026,
+      return Response.json({ results: [{ id: 501, show_type: "MOVIE", title: "Arabic Movie", year: 2026,
         style: { image: "https://img.test/arabic.jpg" }, imdb_id: "tt1234501" }],
         pagination: { current_page: 1, total_pages: 1 } });
     }
