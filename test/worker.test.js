@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.9");
+  assert.equal(body.version, "1.4.0");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.9");
+  assert.equal(manifest.version, "1.4.0");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -107,6 +107,44 @@ test("all ten native CinemaBox home sections are restored and return mapped cata
   }
 });
 
+test("native home shelves fill the requested page from paginated CinemaBox results", async () => {
+  const originalFetch = globalThis.fetch;
+  const initialItems = Array.from({ length: 4 }, (_, index) => ({
+    id: String(3000 + index), type: "MOVIE", title: "Preview Movie " + index,
+    imdb_id: "tt" + String(3000000 + index)
+  }));
+  const nextItems = Array.from({ length: 20 }, (_, index) => ({
+    id: String(4000 + index), type: "MOVIE", title: "Paged Movie " + index,
+    imdb_id: "tt" + String(4000100 + index)
+  }));
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "movies-section", title: "Movies", data: initialItems
+    }] } });
+    if (url.pathname === "/api/v4/home/section/movies-section/more") {
+      return Response.json({ results: nextItems, pagination: { current_page: 2, total_pages: 2 } });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("not found", { status: 404 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 20, "should fill a complete Nuvio page");
+    assert.ok(calls.includes("/api/v4/home/section/movies-section/more"),
+      "should fetch the next CinemaBox page instead of returning only the home preview");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 test("native shelves keep source items when detail lookup fails and accept close title matches", async () => {
   const originalFetch = globalThis.fetch;
   const section = {
@@ -426,7 +464,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.9/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.0/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
