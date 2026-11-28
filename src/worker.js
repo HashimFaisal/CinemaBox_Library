@@ -86,7 +86,7 @@ const VERIFIED_SOURCE_CATALOGS = [
     { id: 47, slug: "dubbed-animation-movies", name: "أفلام أنمي مدبلجة", types: ["movie"] },
     { id: 50, slug: "ramadan", name: "رمضان", types: ["series"] }
   ].flatMap(({ id, slug, name, types }) => types.map(type => ({
-    id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + type + "s" : ""),
+    id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + (type === "movie" ? "movies" : "series") : ""),
     type, name: name + (types.length > 1 ? (type === "movie" ? " - أفلام" : " - مسلسلات") : ""),
     source: "category", categoryId: id
   }))),
