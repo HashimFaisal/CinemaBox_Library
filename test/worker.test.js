@@ -39,7 +39,7 @@ test("all ten native CinemaBox home sections are restored and return mapped cata
   const sections = [
     ["Movies", "1001", "MOVIE", "Latest Film"],
     ["Series", "1002", "SERIES", "Latest Series"],
-    ["Featured Movies", "1003", "MOVIE", "Featured Film"],
+    ["Featured", "1003", "MOVIE", "Featured Film"],
     ["Trending Series", "1004", "SERIES", "Trending Series"],
     ["Movies Must See", "1005", "MOVIE", "Must See Film"],
     ["Shows You Must Watch", "1006", "SERIES", "Must Watch Series"],
@@ -240,4 +240,77 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
   assert.equal(manifest.catalogs.length, 10);
+});
+
+
+test("short home preview shelves continue through the section pagination endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = {
+    default: {
+      match: async request => cache.get(request.url)?.clone() || null,
+      put: async (request, response) => { cache.set(request.url, response.clone()); }
+    }
+  };
+
+  const makeItems = (start, count) => Array.from({ length: count }, (_, index) => {
+    const id = String(start + index);
+    return {
+      id, type: "MOVIE", title: "Pagination Film " + id,
+      imdb_id: "tt" + String(8000000 + Number(id)),
+      image: "https://img.test/" + id + ".jpg"
+    };
+  });
+  const firstPage = makeItems(100, 11);
+  const secondPage = makeItems(200, 20);
+  let moreCalls = 0;
+
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") {
+      return Response.json({ Discover: { sections: [{
+        id: 104, title: "Movies", linker: { type: "SUBCATEGORIES", id: 18 },
+        data: firstPage
+      }] } });
+    }
+    if (url.pathname === "/api/v4/home/section/18/more") {
+      moreCalls++;
+      return Response.json({
+        results: secondPage,
+        pagination: { current_page: 2, total_pages: 2 }
+      });
+    }
+    const detail = url.pathname.match(/\\/shows\\/shows\\/dynamic\\/(\\d+)$/);
+    if (detail) {
+      const item = [...firstPage, ...secondPage].find(row => row.id === detail[1]);
+      return Response.json({ post_info: {
+        id: item.id, type: item.type, title: item.title,
+        imdb_id: item.imdb_id, image: item.image
+      } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+
+  try {
+    const firstResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(firstResponse.status, 200);
+    const firstBody = await firstResponse.json();
+    assert.equal(firstBody.metas.length, 11);
+
+    const secondResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=11"
+    ));
+    assert.equal(secondResponse.status, 200);
+    const secondBody = await secondResponse.json();
+    assert.equal(secondBody.metas.length, 20);
+    assert.equal(moreCalls, 1);
+    assert.equal(secondBody.metas[0].id, "tt8000200");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
 });
