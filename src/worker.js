@@ -66,6 +66,8 @@ const MANIFEST = {
       extra: [{ name: "skip", isRequired: false }]
     })),
     ...CURATED_CATALOGS
+      // Native home shelves already provide these sections; hide their older copies.
+      .filter(catalog => !["latest-movies", "latest-series"].includes(catalog.id))
       .filter(catalog => catalog.source !== "collection" || catalog.collectionId != null)
       .map(({ id, type, name, source }) => ({
         id, type, name, pageSize: PAGE_SIZE,

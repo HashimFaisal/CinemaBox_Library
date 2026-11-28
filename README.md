@@ -21,8 +21,8 @@ These shelves are resolved against the current CinemaBox `/api/v4/home` response
 
 ## Additional catalogs
 
-The manifest also retains 30 additional feeds:
-- Latest and 2026 movie/series releases.
+The manifest also retains 28 additional feeds:
+- 2026 movie/series releases (latest feeds are already covered by the native shelves above).
 - Most-viewed movies and series.
 - Horror movies and series.
 - Verified native collection feeds: Netflix series, HBO series, Marvel movies and Disney movies.

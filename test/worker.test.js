@@ -19,7 +19,9 @@ test("manifest exposes the curated movie and series catalogs", async () => {
   assert.equal(manifest.version, "1.3.0");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.catalogs.length, 40);
+  assert.ok(!manifest.catalogs.some(catalog => ["latest-movies", "latest-series"].includes(catalog.id)));
+  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, manifest.catalogs.length);
+  assert.equal(manifest.catalogs.length, 38);
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "horror-movies" && catalog.type === "movie"));
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "magic-series" && catalog.type === "series"));
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-series" && catalog.type === "series"));
@@ -128,44 +130,14 @@ test("catalog upstream failures are visible as 502 and are not disguised as empt
   }
 });
 
-test("latest movie catalog sends source filters and preserves CinemaBox release year", async () => {
-  const originalFetch = globalThis.fetch;
-  const requested = [];
-  globalThis.fetch = async input => {
-    const url = new URL(String(input));
-    requested.push(url);
-    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/search") {
-      return Response.json({ results: [{ id: 111, type: "MOVIE", title: "Sample Film", year: 2026 }] });
-    }
-    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/111") {
-      return Response.json({ post_info: {
-        id: 111, type: "MOVIE", title: "Sample Film", release_date: 1767225600000,
-        genres: ["Adventure"], image: "https://images.example/poster.jpg"
-      } });
-    }
-    if (url.hostname === "v3-cinemeta.strem.io") {
-      return Response.json({ metas: [{
-        id: "tt1234567", type: "movie", name: "Sample Film", releaseInfo: "2026",
-        poster: "https://images.example/cinemeta-poster.jpg"
-      }] });
-    }
-    throw new Error("Unexpected mocked request: " + url.href);
-  };
-
-  try {
-    const response = await worker.fetch(new Request("https://example.test/catalog/movie/latest-movies.json"));
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    assert.equal(body.metas.length, 1);
-    assert.equal(body.metas[0].id, "tt1234567");
-    assert.equal(body.metas[0].releaseInfo, "2026");
-    const search = requested.find(url => url.pathname === "/api/v4/search");
-    assert.ok(search);
-    assert.equal(search.searchParams.get("category_id"), "18");
-    assert.equal(search.searchParams.get("sort"), "release_date");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test("duplicate latest feeds are not advertised beside native home shelves", async () => {
+  const manifest = await (await worker.fetch(new Request("https://example.test/manifest.json"))).json();
+  assert.ok(manifest.catalogs.some(catalog => catalog.id === "cinemabox-movies-new"));
+  assert.ok(manifest.catalogs.some(catalog => catalog.id === "cinemabox-series-new"));
+  assert.ok(!manifest.catalogs.some(catalog => catalog.id === "latest-movies"));
+  assert.ok(!manifest.catalogs.some(catalog => catalog.id === "latest-series"));
+  const hiddenRoute = await worker.fetch(new Request("https://example.test/catalog/movie/latest-movies.json"));
+  assert.equal(hiddenRoute.status, 404);
 });
 
 test("Magic series scan uses Cartoon category and verifies detail genres", async () => {
@@ -277,5 +249,5 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.equal(manifest.catalogs.length, 40);
+  assert.equal(manifest.catalogs.length, 38);
 });
