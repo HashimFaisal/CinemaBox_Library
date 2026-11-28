@@ -26,7 +26,7 @@ Curated genre, year, and platform catalog routes remain implemented and callable
 ## Metadata and paging
 
 - CinemaBox detail records are checked for title and media type.
-- IMDb IDs are matched by exact normalized title when CinemaBox does not supply a valid IMDb ID.
+- Catalog responses use direct IMDb/TMDB IDs when CinemaBox supplies them; otherwise they use a `cbx_` source ID. Full CinemaBox metadata is resolved on Nuvio's per-title meta request, avoiding bulk Cinemeta searches during shelf loading.
 - Release years prefer CinemaBox detail dates.
 - Shelf paging preserves the upstream cursor and tracks the number of valid results returned to Nuvio.
 - Upstream catalog failures return a non-cacheable HTTP error instead of a misleading successful empty catalog response.
