@@ -745,3 +745,39 @@ test("native home shelves keep preview items when the source rejects pagination"
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("CinemaBox series metadata preserves real episode videos for Nuvio", async () => {
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  const videos = [
+    { id: "cbx_123:1:1", title: "Episode 1", season: 1, episode: 1 },
+    { id: "cbx_123:1:2", title: "Episode 2", season: 1, episode: 2 }
+  ];
+  const sourceKey = new Request(
+    "https://example.test/__internal/source-meta/1.4.10/series/123"
+  );
+  await globalThis.caches.default.put(sourceKey, Response.json({
+    id: "123", type: "TV", title: "Test Series",
+    description: "Series description", videos, _cinemaboxDetails: true,
+    _cinemaboxSourceId: "123"
+  }));
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/series/cbx_123.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.meta.id, "cbx_123");
+    assert.equal(body.meta.type, "series");
+    assert.equal(body.meta.name, "Test Series");
+    assert.deepEqual(body.meta.videos, videos);
+  } finally {
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
