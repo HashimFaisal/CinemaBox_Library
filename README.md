@@ -21,6 +21,8 @@ No extra feeds created by this library are advertised as main-screen sections. P
 
 The shelves are resolved against the current CinemaBox `/api/v4/home` response by section title, then use CinemaBox's own pagination endpoint and Nuvio's returned-item `skip` value.
 
+Curated genre, year, and platform catalog routes remain implemented and callable by their direct catalog IDs, but are intentionally omitted from the manifest so they do not appear as extra home-screen shelves.
+
 ## Metadata and paging
 
 - CinemaBox detail records are checked for title and media type.

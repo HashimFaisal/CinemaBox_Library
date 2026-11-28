@@ -52,7 +52,7 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.1",
+  version: "1.3.2",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -573,11 +573,12 @@ export default {
       const type = decodeURIComponent(parts[1]);
       const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
       if (!["movie", "series"].includes(type)) return json({ error: "Unsupported catalog type" }, 404);
-      const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
-      if (!enabledCatalog) return json({ error: "Catalog not found" }, 404);
       const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
         CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
+      // Curated feeds remain callable by catalog URL, but are not advertised in the manifest.
+      // This keeps them available without adding extra shelves to Nuvio home.
+      if (!nativeCatalog && !curatedCatalog) return json({ error: "Catalog not found" }, 404);
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
         try {
