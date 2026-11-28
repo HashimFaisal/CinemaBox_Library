@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "check": "node --check src/worker.js", "test": "node --test", "deploy": "wrangler pages project create cinemabox-library --production-branch main || true; wrangler pages deploy public --project-name cinemabox-library --branch main" },
+  "scripts": { "check": "node --check src/worker.js && node --check \"functions/[[path]].js\"", "test": "node --test", "deploy": "wrangler pages project create cinemabox-library --production-branch main || true; wrangler pages deploy public --project-name cinemabox-library --branch main" },
   "devDependencies": { "wrangler": "^4.0.0" }
 }
