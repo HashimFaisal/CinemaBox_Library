@@ -144,7 +144,7 @@ async function readCatalogState(requestUrl, type, term) {
 async function writeCatalogState(requestUrl, type, term, state) {
   if (typeof caches === "undefined" || !caches.default) return;
   const url = new URL(requestUrl);
-  const key = new Request(url.origin + "/__internal/catalog-state/" +
+  const key = new Request(url.origin + "/__internal/catalog-state/" + MANIFEST.version + "/" +
     encodeURIComponent(type) + "/" + encodeURIComponent(term));
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
