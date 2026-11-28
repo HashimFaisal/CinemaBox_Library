@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.2");
+  assert.equal(body.version, "1.3.3");
 });
 
 test("manifest exposes only the ten native CinemaBox home shelves", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.2");
+  assert.equal(manifest.version, "1.3.3");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -92,6 +92,43 @@ test("all ten native CinemaBox home sections are restored and return mapped cata
       assert.equal(body.metas.length, 1, id);
       assert.ok(/^tt\d+$/.test(body.metas[0].id), id);
     }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("native shelves keep source items when detail lookup fails and accept close title matches", async () => {
+  const originalFetch = globalThis.fetch;
+  const section = {
+    id: "movies-section",
+    title: "Movies",
+    pagination: { total_pages: 1 },
+    data: [
+      { id: "11", type: "MOVIE", title: "Direct IMDb Film", imdb_id: "tt1234567", image: "https://img.test/one.jpg" },
+      { id: "12", type: "MOVIE", title: "The Example Movie" }
+    ]
+  };
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [section] } });
+    const detailId = url.pathname.includes("/shows/shows/dynamic/") ? url.pathname.split("/").pop() : "";
+    if (detailId === "11") return new Response("detail unavailable", { status: 503 });
+    if (detailId === "12") return Response.json({ post_info: {
+      id: "12", type: "MOVIE", title: "The Example Movie", release_date: "2024-01-01"
+    }});
+    if (url.hostname === "v3-cinemeta.strem.io") return Response.json({ metas: [{
+      id: "tt7654321", type: "movie", name: "Example Movie", releaseInfo: "2024"
+    }]});
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["tt1234567", "tt7654321"]);
+    assert.equal(body.metas.find(meta => meta.id === "tt1234567").poster, "https://img.test/one.jpg");
   } finally {
     globalThis.fetch = originalFetch;
   }

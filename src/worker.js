@@ -52,7 +52,7 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.2",
+  version: "1.3.3",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -150,23 +150,42 @@ function titleCandidates(value) {
   const parts = full.split(/\s+[-–—|/]\s+/).map(part => part.trim()).filter(part => part.length > 2);
   return [...new Set([full, ...parts])];
 }
+function titleSimilarity(left, right) {
+  const a = normalizeTitle(left);
+  const b = normalizeTitle(right);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const aWords = new Set(a.split(" "));
+  const bWords = new Set(b.split(" "));
+  const overlap = [...aWords].filter(word => bWords.has(word)).length;
+  const tokenScore = overlap / Math.max(aWords.size, bWords.size);
+  const containment = a.includes(b) || b.includes(a)
+    ? Math.min(a.length, b.length) / Math.max(a.length, b.length) : 0;
+  return Math.max(tokenScore, containment);
+}
 async function findImdbMeta(type, title, year) {
   if (!title) return null;
+  let best = null;
+  let bestScore = 0;
   for (const candidate of titleCandidates(title)) {
     const url = CINEMETA + "/catalog/" + type + "/top/search=" + encodeURIComponent(candidate) + ".json";
     let data;
     try { data = await fetchJson(url); } catch (_) { continue; }
-    const wanted = normalizeTitle(candidate);
     const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta =>
-      meta && meta.type === type && /^tt\d+$/i.test(String(meta.id || "")) &&
-      normalizeTitle(meta.name) === wanted);
-    if (!matches.length) continue;
-    // Prefer the supplied year, but keep exact-title matches when provider years differ.
-    matches.sort((a, b) => Number(year && yearOf(b.releaseInfo) === year) -
-      Number(year && yearOf(a.releaseInfo) === year));
-    return matches[0];
+      meta && meta.type === type && /^tt\d+$/i.test(String(meta.id || "")));
+    for (const meta of matches) {
+      const score = titleSimilarity(title, meta.name);
+      const yearMatch = Boolean(year && yearOf(meta.releaseInfo) === year);
+      const rankedScore = score + (yearMatch ? 0.08 : 0);
+      if (score === 1) return meta;
+      if (rankedScore > bestScore) {
+        best = meta;
+        bestScore = rankedScore;
+      }
+    }
   }
-  return null;
+  // Allow strong alternate-title/punctuation matches without accepting unrelated records.
+  return best && bestScore >= 0.68 ? best : null;
 }
 async function mapLimit(items, limit, mapper) {
   const out = new Array(items.length);
@@ -291,6 +310,13 @@ async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
     encodeURIComponent(catalogId) + "/" + nextSkip);
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
+async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
+  // Nuvio clients differ: some advance skip by returned items, others by pageSize.
+  // Save the continuation cursor for both offsets so pagination never restarts at page one.
+  const offsets = new Set([skip + metas.length, skip + PAGE_SIZE]);
+  await Promise.all([...offsets].map(offset =>
+    writeShelfState(requestUrl, catalogId, offset, state)));
+}
 function genreNames(info, item) {
   const values = [];
   for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
@@ -312,8 +338,8 @@ function matchesGenre(info, item, selectedGenre) {
   return genreNames(info, item).some(value => normalizeTitle(value) === wanted);
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
-  const info = providedInfo || await getDetails(item, catalog.type).catch(() => null);
-  if (!info || !matchesGenre(info, item, selectedGenre)) return null;
+  const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
+  if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
   const year = yearOf(info.release_date || info.releaseDate || info.year || item.release_date || item.releaseDate || item.year);
@@ -397,7 +423,7 @@ async function buildCollectionCatalog(requestUrl, catalog, extras) {
   }
   const metas = state.buffer.splice(0, PAGE_SIZE);
   state.seenSourceIds = [...seen].slice(-1000);
-  await writeShelfState(requestUrl, catalog.id, skip + metas.length, state);
+  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
   return { metas };
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
