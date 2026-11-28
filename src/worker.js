@@ -47,7 +47,7 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.6.0",
+  version: "0.7.0",
   name: "CinemaBox Library",
   description: "CinemaBox native home shelves plus curated catalogs for 2026 releases, horror, Arabic series, streaming platforms and major studios. Iraq popularity is shown only when regional metrics are available.",
   types: ["movie", "series"],
@@ -198,7 +198,7 @@ async function writeCatalogState(requestUrl, type, term, genre, state) {
   if (typeof caches === "undefined" || !caches.default) return;
   const url = new URL(requestUrl);
   const key = new Request(url.origin + "/__internal/catalog-state/" + MANIFEST.version + "/" +
-    encodeURIComponent(type) + "/" + encodeURIComponent(term));
+    encodeURIComponent(type) + "/" + encodeURIComponent(term) + "/" + encodeURIComponent(genre || ""));
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
 async function fetchCinemaBoxHome() {
@@ -478,7 +478,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const info = await getDetails(item, catalog.type).catch(() => null);
     if (!info || !matchesCuratedCatalog(catalog, info, item) ||
         !matchesGenre(info, item, selectedGenre)) return null;
-    return mapHomeItem(item, catalog, selectedGenre);
+    return mapHomeItem(item, catalog, selectedGenre, info);
   });
   const unique = new Set();
   const metas = mapped.filter(meta => meta && !unique.has(meta.id) && unique.add(meta.id));
