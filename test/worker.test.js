@@ -614,11 +614,11 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
         if (record.type === "TV") return Response.json({ post_info: record, sections: record.sections });
         return Response.json({ post_info: record });
       }
-      if (url.pathname === "/api/v4/shows/seasons/player/6138") return Response.json({ episodes: [
-        { id: 501, episode_number: 1, title: "Episode 01", image: "https://cdn6.albox.co/episode-1.jpg", videos: [{ url: "https://stream.invalid/one.m3u8" }] },
-        { id: 502, episode_number: 2, title: "Episode 02", videos: [{ url: "https://stream.invalid/two.m3u8" }] }
-      ] });
     }
+    if (url.pathname === "/api/v4/shows/seasons/player/6138") return Response.json({ episodes: [
+      { id: 501, episode_number: 1, title: "Episode 01", image: "https://cdn6.albox.co/episode-1.jpg", videos: [{ url: "https://stream.invalid/one.m3u8" }] },
+      { id: 502, episode_number: 2, title: "Episode 02", videos: [{ url: "https://stream.invalid/two.m3u8" }] }
+    ] });
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
