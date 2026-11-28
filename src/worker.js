@@ -172,7 +172,7 @@ async function findImdbMeta(type, title, year) {
     let data;
     try { data = await fetchJson(url); } catch (_) { continue; }
     const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta =>
-      meta && meta.type === type && /^tt\\d+$/i.test(String(meta.id || "")));
+      meta && meta.type === type && /^tt\d+$/i.test(String(meta.id || "")));
     for (const meta of matches) {
       const score = titleSimilarity(title, meta.name);
       const yearMatch = Boolean(year && yearOf(meta.releaseInfo) === year);
