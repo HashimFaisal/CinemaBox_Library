@@ -32,11 +32,11 @@ function json(data, status = 200, headers = {}) {
   }});
 }
 function normalizeTitle(value) {
-  return String(value || "").toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+  return String(value || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[ıİ]/g, "i").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
-    .replace(/ى/g, "ي").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, "")
-    .replace(/&/g, " and ").replace(/[^a-z0-9\\u0600-\\u06ff]+/g, " ")
-    .trim().replace(/\\s+/g, " ");
+    .replace(/ى/g, "ي").replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/&/g, " and ").replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
+    .trim().replace(/\s+/g, " ");
 }
 function yearOf(value) {
   if (value == null || value === "") return "";
@@ -87,7 +87,7 @@ async function getDetails(item, type) {
 }
 function titleCandidates(value) {
   const full = String(value || "").trim();
-  const parts = full.split(/\\s+[-–—|/]\\s+/).map(part => part.trim()).filter(part => part.length > 2);
+  const parts = full.split(/\s+[-–—|/]\s+/).map(part => part.trim()).filter(part => part.length > 2);
   return [...new Set([full, ...parts])];
 }
 async function findImdbMeta(type, title, year) {
@@ -98,7 +98,7 @@ async function findImdbMeta(type, title, year) {
     try { data = await fetchJson(url); } catch (_) { continue; }
     const wanted = normalizeTitle(candidate);
     const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta =>
-      meta && meta.type === type && /^tt\\d+$/i.test(String(meta.id || "")) &&
+      meta && meta.type === type && /^tt\d+$/i.test(String(meta.id || "")) &&
       normalizeTitle(meta.name) === wanted);
     if (!matches.length) continue;
     // Prefer the supplied year, but keep exact-title matches when provider years differ.
