@@ -100,7 +100,7 @@ function catalogDisplayName(name, type) {
   const mediaWord = type === "movie"
     ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
     : "(?:المسلسلات|مسلسلات|مسلسل)";
-  const mediaWords = new RegExp("(?:^|\s)" + mediaWord + "(?=\s|$)", "g");
+  const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
   const original = String(name || "").trim();
   const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
   const body = original.slice(prefix.length).trim();
