@@ -96,9 +96,19 @@ const VERIFIED_SOURCE_CATALOGS = [
   { id: "cinemabox-collection-marvel-movies", type: "movie", name: "🦸 Marvel Studios", source: "collection", collectionId: 6 },
   { id: "cinemabox-collection-top-250-movies", type: "movie", name: "🏆 أفضل 250 فيلماً", source: "collection", collectionId: 19 }
 ];
+function catalogDisplayName(name, type) {
+  const mediaWords = type === "movie"
+    ? /(?:^|\s)(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)(?=\s|$)/g
+    : /(?:^|\s)(?:المسلسلات|مسلسلات|مسلسل)(?=\s|$)/g;
+  let cleaned = String(name || "").replace(mediaWords, " ")
+    .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
+  if (cleaned === "أحدث" || cleaned === "الاحدث") cleaned = "الأحدث";
+  if (cleaned === "كل") cleaned = "الكل";
+  return cleaned || String(name || "");
+}
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.8",
+  version: "1.3.9",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -109,7 +119,7 @@ const MANIFEST = {
   // Only the ten shelves sourced from CinemaBox's own home screen are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
   catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
-    id, type, name, pageSize: PAGE_SIZE,
+    id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
     extra: [
       { name: "skip", isRequired: false },
       { name: "search", isRequired: false }
