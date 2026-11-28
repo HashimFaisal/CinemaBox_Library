@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.9");
+  assert.equal(body.version, "1.4.10");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.9");
+  assert.equal(manifest.version, "1.4.10");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -615,7 +615,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   };
   try {
     for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
-      const key = new Request("https://example.test/__internal/external-meta/1.4.9/" + type + "/tmdb%3A" + record.tmdb_id);
+      const key = new Request("https://example.test/__internal/external-meta/1.4.10/" + type + "/tmdb%3A" + record.tmdb_id);
       await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);
@@ -694,4 +694,54 @@ test("image proxy rejects hosts and paths outside the CinemaBox image allowlist"
     "https://example.test/_image?url=" + encodeURIComponent("https://evil.example/shows/image.jpg")
   ));
   assert.equal(response.status, 403);
+});
+
+
+test("native home shelves keep preview items when the source rejects pagination", async () => {
+  const originalFetch = globalThis.fetch;
+  const sections = [
+    { id: 144, title: "Featured", data: Array.from({ length: 11 }, (_, index) => ({
+      id: String(9000 + index), type: "MOVIE",
+      title: "Featured Preview " + index,
+      imdb_id: "tt" + String(9000000 + index)
+    })) },
+    { id: 112, title: "Movies Must See", section_type: "circlePoster",
+      data: Array.from({ length: 11 }, (_, index) => ({
+        id: String(9100 + index), type: "MOVIE",
+        title: "Must See Preview " + index,
+        imdb_id: "tt" + String(9100000 + index)
+      }))
+    }
+  ];
+  const paginationAttempts = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ sections });
+    if (url.pathname === "/api/v4/home/section/144/more" ||
+        url.pathname === "/api/v4/home/section/112/more") {
+      paginationAttempts.push(url.origin + url.pathname);
+      return Response.json({ message: "error" }, { status: 400 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+
+  try {
+    for (const [id, expectedPrefix] of [
+      ["cinemabox-featured-movies", "tt900"],
+      ["cinemabox-movies-must-see", "tt910"]
+    ]) {
+      const response = await worker.fetch(new Request(
+        "https://example.test/catalog/movie/" + id + ".json"
+      ));
+      assert.equal(response.status, 200, id);
+      const body = await response.json();
+      assert.equal(body.metas.length, 11, id);
+      assert.ok(body.metas.every(meta => meta.id.startsWith(expectedPrefix)), id);
+      assert.equal(body.error, undefined, id);
+    }
+    assert.equal(paginationAttempts.length, 4,
+      "both API hosts should be attempted for each unsupported shelf pagination request");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
