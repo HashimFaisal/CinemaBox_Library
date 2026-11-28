@@ -102,14 +102,16 @@ function catalogDisplayName(name, type) {
     : "(?:المسلسلات|مسلسلات|مسلسل)";
   const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
   const original = String(name || "").trim();
-  const hasMediaWord = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)").test(original);
-  let cleaned = original.replace(mediaWords, " ")
+  const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
+  const body = original.slice(prefix.length).trim();
+  const hasMediaWord = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)").test(body);
+  let cleaned = body.replace(mediaWords, " ")
     .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (!hasMediaWord) return cleaned || original;
-  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) return "الأحدث";
-  if (/^كل$/.test(cleaned)) return "الكل";
+  if (!hasMediaWord) return prefix + (cleaned || body);
+  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) return prefix + "الأحدث";
+  if (/^كل$/.test(cleaned)) return prefix + "الكل";
   const mediaLabel = type === "movie" ? "أفلام" : "مسلسلات";
-  return cleaned ? mediaLabel + " " + cleaned : mediaLabel;
+  return prefix + mediaLabel + (cleaned ? " " + cleaned : "");
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
