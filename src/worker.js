@@ -107,7 +107,8 @@ function catalogDisplayName(name, type) {
   const trailingMedia = new RegExp("(?:\\s*[-–—|]\\s*|\\s+)(" + mediaWord + ")\\s*$");
   const match = body.match(trailingMedia);
   let cleaned = body;
-  if (/^(?:أحدث|الاحدث)\\s+(?:المسلسلات|مسلسلات)$/.test(body)) return prefix + "الأحدث";
+  if (body === "أحدث المسلسلات" || body === "أحدث مسلسلات" ||
+      body === "الاحدث المسلسلات" || body === "الاحدث مسلسلات") return prefix + "الأحدث";
   if (match && !new RegExp("^" + mediaWord + "(?:\\s|$)").test(body)) {
     cleaned = canonicalMediaWord + " " + body.slice(0, match.index).trim();
   }
