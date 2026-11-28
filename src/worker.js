@@ -4,20 +4,22 @@ const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 10;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const HOME_CATALOGS = [
-  { id: "cinemabox-featured-movies", sectionId: 144, type: "movie", name: "Featured" },
-  { id: "cinemabox-trending-series", sectionId: 98, type: "series", name: "Trend series" },
-  { id: "cinemabox-movies-must-see", sectionId: 112, type: "movie", name: "Movies must see" },
-  { id: "cinemabox-movies-new", sectionId: 104, type: "movie", name: "Movies" },
-  { id: "cinemabox-series-new", sectionId: 105, type: "series", name: "Series" },
-  { id: "cinemabox-shows-must-watch", sectionId: 101, type: "series", name: "Shows You Must Watch" },
-  { id: "cinemabox-anime", sectionId: 106, type: "series", name: "Anime" },
-  { id: "cinemabox-top-anime", sectionId: 118, type: "series", name: "Top Anime" },
-  { id: "cinemabox-tv-shows", sectionId: 107, type: "series", name: "TV-SHOW" },
-  { id: "cinemabox-cartoon", sectionId: 108, type: "series", name: "Carton" }
+  { id: "cinemabox-movies-new", sectionId: 104, type: "movie", name: "🎬 أحدث الأفلام" },
+  { id: "cinemabox-series-new", sectionId: 105, type: "series", name: "📺 أحدث المسلسلات" },
+  { id: "cinemabox-horror-movies", sectionId: 0, type: "movie", name: "👻 أفلام الرعب" },
+  { id: "cinemabox-horror-series", sectionId: 0, type: "series", name: "👻 مسلسلات الرعب" },
+  { id: "cinemabox-featured-movies", sectionId: 144, type: "movie", name: "⭐ أفلام مميزة" },
+  { id: "cinemabox-trending-series", sectionId: 98, type: "series", name: "🔥 مسلسلات رائجة" },
+  { id: "cinemabox-movies-must-see", sectionId: 112, type: "movie", name: "🎞️ أفلام ننصح بها" },
+  { id: "cinemabox-shows-must-watch", sectionId: 101, type: "series", name: "📺 مسلسلات مختارة" },
+  { id: "cinemabox-anime", sectionId: 106, type: "series", name: "🎌 الأنمي" },
+  { id: "cinemabox-top-anime", sectionId: 118, type: "series", name: "🏆 أفضل الأنمي" },
+  { id: "cinemabox-tv-shows", sectionId: 107, type: "series", name: "📡 برامج التلفزيون" },
+  { id: "cinemabox-cartoon", sectionId: 108, type: "series", name: "🎨 الكرتون" }
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.1.2",
+  version: "0.1.3",
   name: "CinemaBox Library",
   description: "CinemaBox home sections: featured, latest movies and series, trending, anime and curated collections.",
   types: ["movie", "series"],
@@ -195,9 +197,13 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const home = await fetchCinemaBoxHome();
   const sections = extractHomeSections(home);
-  const section = sections.find(item => Number(item?.id) === catalog.sectionId);
-  if (!section) return { metas: [] };
-  const items = extractSectionItems(section)
+  const section = catalog.sectionId === 0 ? null :
+    sections.find(item => Number(item?.id) === catalog.sectionId);
+  if (catalog.sectionId !== 0 && !section) return { metas: [] };
+  const sourceItems = catalog.sectionId === 0
+    ? sections.flatMap(extractSectionItems)
+    : extractSectionItems(section);
+  const items = sourceItems
     .filter(item => item && item.id != null)
     .filter(item => {
       const kind = String(item.type || item.show_type || "").toUpperCase();
@@ -208,6 +214,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const page = items.slice(skip, skip + PAGE_SIZE);
   const mapped = await mapLimit(page, 6, async item => {
     const info = await getDetails(item, catalog.type).catch(() => null);
+    const genres = Array.isArray(info?.genres) ? info.genres :
+      (Array.isArray(item.genres) ? item.genres : []);
+    if (catalog.sectionId === 0 &&
+        !genres.some(genre => /horror|رعب/i.test(String(genre)))) return null;
     const title = String(info?.title || item.title || item.name || "").trim();
     if (!title) return null;
     const year = yearOf(info?.release_date || item.release_date || item.year);
@@ -225,8 +235,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       background: matched.background || background || undefined,
       description: info?.description || item.description || undefined,
       releaseInfo: matched.releaseInfo || year || undefined,
-      genres: Array.isArray(info?.genres) ? info.genres :
-        (Array.isArray(item.genres) ? item.genres : undefined),
+      genres: genres.length ? genres : undefined,
       imdbRating: rating == null ? undefined : String(rating)
     };
   });
