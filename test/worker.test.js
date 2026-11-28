@@ -187,6 +187,51 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
   }
 });
 
+test("CinemaBox category catalog coverage includes all 26 verified categories and separates mixed feeds", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname === "/api/v4/categories/41/shows/more") {
+      return Response.json({
+        results: [
+          { id: 941, type: "MOVIE", title: "Talk Show Film", imdb_id: "tt1234941" },
+          { id: 942, type: "SERIES", title: "Talk Show Series", imdb_id: "tt1234942" }
+        ],
+        pagination: { current_page: 1, total_pages: 1 }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("details unavailable", { status: 503 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const manifest = await (await worker.fetch(
+      new Request("https://example.test/manifest.json")
+    )).json();
+    const categoryCatalogs = manifest.catalogs.filter(item =>
+      item.id.startsWith("cinemabox-category-"));
+    assert.equal(categoryCatalogs.length, 33);
+    const cases = [
+      ["movie", "cinemabox-category-talk-shows-movies", "tt1234941"],
+      ["series", "cinemabox-category-talk-shows-series", "tt1234942"]
+    ];
+    for (const [type, id, expectedId] of cases) {
+      const response = await worker.fetch(new Request(
+        `https://example.test/catalog/${type}/${id}.json`
+      ));
+      assert.equal(response.status, 200, id);
+      const body = await response.json();
+      assert.deepEqual(body.metas.map(meta => meta.id), [expectedId]);
+    }
+    assert.ok(calls.includes("/api/v4/categories/41/shows/more"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("curated genre catalogs use verified CinemaBox genre IDs and split mixed source results by media type", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
@@ -307,7 +352,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.7/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.8/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
