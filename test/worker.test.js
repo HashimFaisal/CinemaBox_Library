@@ -139,9 +139,9 @@ test("platform shelves use native CinemaBox home sections and split by actual co
   const brands = [
     ["Netflix", 101, 102, 9001],
     ["HBO", 201, 202, 9002],
-    ["Marvel", 301, 302, 9003],
-    ["Disney", 401, 402, 9004],
-    ["Apple TV", 501, 502, 9005]
+    ["Marvel", 302, 301, 9003],
+    ["Disney", 402, 401, 9004],
+    ["Apple TV", 502, 501, 9005]
   ];
   const sections = brands.flatMap(([title, firstId, secondId, linkerId], index) => [
     {
