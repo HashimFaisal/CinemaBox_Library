@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
+import { onRequest } from "../functions/[[path]].js";
 
 test("health endpoint responds with service identity", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"));
@@ -21,4 +22,12 @@ test("manifest declares Nuvio movie and series catalogs", async () => {
 test("unknown routes return 404", async () => {
   const response = await worker.fetch(new Request("https://example.test/not-a-route"));
   assert.equal(response.status, 404);
+});
+
+test("Pages Function forwards Nuvio manifest requests to the worker", async () => {
+  const request = new Request("https://example.pages.dev/manifest.json");
+  const response = await onRequest({ request });
+  assert.equal(response.status, 200);
+  const manifest = await response.json();
+  assert.equal(manifest.name, "CinemaBox Library");
 });
