@@ -835,6 +835,54 @@ export default {
     if (url.pathname === "/manifest.json") return json(MANIFEST, 200,
       { "cache-control": "public, max-age=300, s-maxage=3600" });
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
+    // Temporary, fixed-scope upstream diagnostic for series 17950.
+    if (url.pathname === "/__debug/series/17950") {
+      const checks = [];
+      for (const base of API_BASES) {
+        const result = { host: new URL(base).hostname, requests: [] };
+        for (const apiPath of [
+          "/shows/shows/dynamic/17950",
+          "/shows/seasons/player/6138",
+          "/shows/seasons/player/6139"
+        ]) {
+          try {
+            const origin = new URL(base).origin;
+            const response = await fetch(base + apiPath, { headers: {
+              accept: "application/json", "user-agent": "CinemaBox-Library/0.1",
+              referer: origin + "/", origin
+            }});
+            const entry = {
+              path: apiPath, status: response.status,
+              contentType: response.headers.get("content-type") || ""
+            };
+            if (response.ok) {
+              const payload = await response.json();
+              if (apiPath.includes("/dynamic/")) {
+                entry.title = payload?.post_info?.title || null;
+                entry.type = payload?.post_info?.type || null;
+                const section = (payload?.sections || []).find(item =>
+                  String(item?.title || "").toLowerCase().includes("season"));
+                entry.seasonIds = Array.isArray(section?.data)
+                  ? section.data.map(item => item?.id).filter(id => id != null) : [];
+              } else {
+                const rows = Array.isArray(payload?.episodes) ? payload.episodes :
+                  Array.isArray(payload?.data?.episodes) ? payload.data.episodes :
+                  Array.isArray(payload?.data) ? payload.data : [];
+                entry.episodes = rows.length;
+              }
+            } else {
+              entry.body = (await response.text()).slice(0, 180);
+            }
+            result.requests.push(entry);
+          } catch (error) {
+            result.requests.push({ path: apiPath, error: String(error?.message || error).slice(0, 180) });
+          }
+        }
+        checks.push(result);
+      }
+      return json({ diagnostic: "temporary-series-17950", version: MANIFEST.version, checks },
+        200, { "cache-control": "no-store" });
+    }
     if (url.pathname === "/_image") {
       const rawImageUrl = url.searchParams.get("url") || "";
       let imageUrl;
