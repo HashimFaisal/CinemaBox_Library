@@ -211,7 +211,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const title = String(info?.title || item.title || item.name || "").trim();
     if (!title) return null;
     const year = yearOf(info?.release_date || item.release_date || item.year);
-    const matched = await findImdbMeta(catalog.type, title, year);
+    const directImdb = String(info?.imdb_id || info?.imdb || item.imdb_id || item.imdb || "").trim();
+    const matched = /^tt\\d+$/i.test(directImdb)
+      ? { id: directImdb, name: title }
+      : await findImdbMeta(catalog.type, title, year);
     if (!matched) return null;
     const image = info?.image || item.image || item.poster || item.style?.image;
     const background = info?.background_image || item.background_image || item.style?.background;
