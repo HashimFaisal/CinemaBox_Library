@@ -102,8 +102,8 @@ function catalogDisplayName(name, type) {
     : /(?:^|\s)(?:المسلسلات|مسلسلات|مسلسل)(?=\s|$)/g;
   let cleaned = String(name || "").replace(mediaWords, " ")
     .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (cleaned === "أحدث" || cleaned === "الاحدث") cleaned = "الأحدث";
-  if (cleaned === "كل") cleaned = "الكل";
+  if (/(^|\\s)(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = cleaned.replace(/(?:أحدث|الاحدث)$/, "الأحدث");
+  if (/(^|\\s)كل$/.test(cleaned)) cleaned = cleaned.replace(/كل$/, "الكل");
   return cleaned || String(name || "");
 }
 const MANIFEST = {
