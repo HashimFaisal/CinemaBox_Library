@@ -4,17 +4,17 @@ const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 10;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const HOME_CATALOGS = [
-  // Native CinemaBox shelves: these use the same section IDs as the official /home feed.
-  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", sectionId: 104 },
-  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", sectionId: 105 },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", sectionId: 144 },
-  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", sectionId: 98 },
-  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", sectionId: 112 },
-  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", sectionId: 101 },
-  { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", sectionId: 106 },
-  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", sectionId: 118 },
-  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", sectionId: 107 },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", sectionId: 108 },
+  // Match the live /home section titles, never undocumented numeric section IDs.
+  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
+  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
+  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
+  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
+  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
+  { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", sectionNames: ["Anime", "أنمي", "الأنمي"] },
+  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
+  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] },
   { id: "cinemabox-movies-2026", type: "movie", name: "أفلام 2026", filter: "year" },
   { id: "cinemabox-series-2026", type: "series", name: "مسلسلات 2026", filter: "year" },
   { id: "cinemabox-horror-movies-2026", type: "movie", name: "أفلام الرعب 2026", filter: "horror-2026" },
@@ -46,7 +46,7 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.3.0",
+  version: "0.4.0",
   name: "CinemaBox Library",
   description: "CinemaBox native home shelves plus curated catalogs for 2026 releases, horror, Arabic series, streaming platforms and major studios. Iraq popularity is shown only when regional metrics are available.",
   types: ["movie", "series"],
@@ -309,11 +309,12 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const home = await fetchCinemaBoxHome();
   const sections = extractHomeSections(home);
-  const isNativeSection = Number.isInteger(catalog.sectionId);
+  const isNativeSection = Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0;
   const candidates = [];
   const seenSourceIds = new Set();
   if (isNativeSection) {
-    const section = sections.find(entry => Number(entry?.id) === catalog.sectionId);
+    const wantedNames = new Set(catalog.sectionNames.map(normalizeTitle));
+    const section = sections.find(entry => wantedNames.has(normalizeTitle(entry?.title || entry?.name || "")));
     if (!section) return { metas: [] };
     for (const item of extractSectionItems(section)) {
       if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
