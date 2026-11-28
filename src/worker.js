@@ -108,7 +108,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.9",
+  version: "1.4.0",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -589,9 +589,6 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         // from a short response after requesting the section pagination route.
         state.done = true;
       }
-      // Return a short page when it has valid results. Nuvio advances skip
-      // by that exact count, and the saved cursor resumes at the next source page.
-      if (state.buffer.length > 0) break;
       if (currentPage >= 100) { state.done = true; break; }
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
