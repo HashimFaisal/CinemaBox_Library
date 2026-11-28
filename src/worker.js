@@ -654,8 +654,8 @@ export default {
       if (/^cbx_/.test(id)) {
         const sourceId = id.slice(4);
         try {
-          const info = await getDetails({ id: sourceId }, type).catch(() => null) ||
-            await readSourceMeta(type, sourceId, request.url);
+          const info = await readSourceMeta(type, sourceId, request.url) ||
+            await getDetails({ id: sourceId }, type).catch(() => null);
           if (!info) return json({ meta: null });
           const kind = String(info.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
