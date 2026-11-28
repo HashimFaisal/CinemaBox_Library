@@ -213,6 +213,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     ));
     assert.equal(metaResponse.status, 200);
     const metaBody = await metaResponse.json();
+    assert.ok(metaBody.meta, "source metadata cache keys: " + [...cache.keys()].join(" | "));
     assert.equal(metaBody.meta.id, "cbx_777");
     assert.equal(metaBody.meta.name, "Source Only Film");
     assert.equal(metaBody.meta.type, "movie");
