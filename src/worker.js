@@ -406,7 +406,7 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
   const record = { ...info, _cinemaboxDetails: isFullDetails, _cinemaboxSourceId: String(sourceId) };
   await caches.default.put(key, json(record, 200, { "cache-control": "public, max-age=3600" }));
   const directTmdb = String(info.tmdb_id || info.tmdbId || info.tmdb?.id || "");
-  if (/^\\d+$/.test(directTmdb)) {
+  if (/^\d+$/.test(directTmdb)) {
     const externalKey = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
       encodeURIComponent(type) + "/tmdb%3A" + encodeURIComponent(directTmdb), requestUrl).toString());
     await caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
@@ -778,7 +778,7 @@ export default {
           }});
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
-      if (/^tmdb:\\d+$/i.test(id)) {
+      if (/^tmdb:\d+$/i.test(id)) {
         const externalKey = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
           encodeURIComponent(type) + "/" + encodeURIComponent(id.toLowerCase()), request.url).toString());
         try {
