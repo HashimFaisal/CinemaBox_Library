@@ -19,7 +19,11 @@ test("manifest exposes the curated movie and series catalogs", async () => {
   assert.equal(manifest.version, "1.1.0");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.catalogs.length, 36);\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "horror-movies" && catalog.type === "movie"));\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "magic-series" && catalog.type === "series"));\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-movies" && catalog.type === "movie"));\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-series" && catalog.type === "series"));
+  assert.equal(manifest.catalogs.length, 36);
+  assert.ok(manifest.catalogs.some(catalog => catalog.id === "horror-movies" && catalog.type === "movie"));
+  assert.ok(manifest.catalogs.some(catalog => catalog.id === "magic-series" && catalog.type === "series"));
+  assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-movies" && catalog.type === "movie"));
+  assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-series" && catalog.type === "series"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
 });
 
