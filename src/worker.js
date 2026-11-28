@@ -15,8 +15,8 @@ const CURATED_CATALOGS = [
   { id: "horror-movies", type: "movie", name: "الرعب - أفلام", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "18" },
   { id: "horror-series", type: "series", name: "الرعب - مسلسلات", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "20" },
   ...["Apple TV", "Netflix", "HBO", "Marvel", "Disney"].flatMap((brand, index) => [
-    { id: ["apple-tv-movies","netflix-movies","hbo-movies","marvel-movies","disney-movies"][index], type: "movie", name: brand + " أفلام", filter: "company", match: brand, sort: "release_date", categoryId: "18" },
-    { id: ["apple-tv-series","netflix-series","hbo-series","marvel-series","disney-series"][index], type: "series", name: brand + " مسلسلات", filter: "company", match: brand, sort: "release_date", categoryId: "20" }
+    { id: ["apple-tv-movies","netflix-movies","hbo-movies","marvel-movies","disney-movies"][index], type: "movie", name: brand + " أفلام", source: "home", sectionKeyword: brand },
+    { id: ["apple-tv-series","netflix-series","hbo-series","marvel-series","disney-series"][index], type: "series", name: brand + " مسلسلات", source: "home", sectionKeyword: brand }
   ]),
   ...[
     ["thriller", "الإثارة", "Thriller"],
@@ -35,9 +35,9 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.1.0",
+  version: "1.2.0",
   name: "CinemaBox Library",
-  description: "CinemaBox Library: latest releases, years, popularity, platforms, studios and genres.",
+  description: "CinemaBox Library: latest releases, years, popularity, native CinemaBox platform shelves and genres.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
@@ -287,17 +287,6 @@ function matchesCuratedCatalog(catalog, info, item) {
     const wanted = normalizeTitle(catalog.genre);
     return metadataGenres(info, item).some(genre => genre === wanted);
   }
-  if (catalog.filter === "company") {
-    const keys = new Set([
-      "production_companies", "productioncompanies", "production_company", "productioncompany",
-      "networks", "network", "studios", "studio", "production_house", "productionhouse",
-      "distributors", "distributor", "provider", "providers", "streaming_platform",
-      "streamingplatform", "watch_providers", "watchproviders", "brand", "company", "companies"
-    ]);
-    const needle = normalizeTitle(catalog.match);
-    return collectMetadataValues(info, keys).concat(collectMetadataValues(item, keys))
-      .some(value => normalizeTitle(value).includes(needle));
-  }
   return true;
 }
 async function fetchHomeSectionPage(sectionId, pageNumber) {
@@ -376,11 +365,19 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
     imdbRating: rating == null ? undefined : String(rating)
   };
 }
+function matchesHomeSection(section, catalog) {
+  const title = normalizeTitle(section?.title || section?.name || "");
+  const exactNames = Array.isArray(catalog.sectionNames)
+    ? catalog.sectionNames.map(normalizeTitle) : [];
+  if (exactNames.includes(title)) return true;
+  const keyword = normalizeTitle(catalog.sectionKeyword || "");
+  return Boolean(keyword && title.includes(keyword));
+}
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
-  const isNativeSection = Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0;
+  const isNativeSection = catalog.source === "home" || (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0);
   if (isNativeSection) {
     let state = await readShelfState(requestUrl, catalog.id, skip);
     let home = null;
@@ -388,10 +385,14 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     if (!state || !state.sectionId) {
       home = await fetchCinemaBoxHome();
       const sections = extractHomeSections(home);
-      const wantedNames = new Set(catalog.sectionNames.map(normalizeTitle));
-      section = sections.find(entry => wantedNames.has(normalizeTitle(entry?.title || entry?.name || "")));
+      section = sections.find(entry => matchesHomeSection(entry, catalog));
       if (!section || section.id == null) return { metas: [] };
-      state = { sectionId: String(section.id), nextPage: 1, buffer: [], seenSourceIds: [], done: false };
+      state = {
+        sectionId: String(section.id),
+        pageId: String(section.linker?.id ?? section.id),
+        linkerType: String(section.linker?.type || ""),
+        nextPage: 1, buffer: [], seenSourceIds: [], done: false
+      };
     }
     state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
     state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
@@ -402,9 +403,8 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
         const sections = extractHomeSections(home);
-        const wantedNames = new Set(catalog.sectionNames.map(normalizeTitle));
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
-          sections.find(entry => wantedNames.has(normalizeTitle(entry?.title || entry?.name || "")));
+          sections.find(entry => matchesHomeSection(entry, catalog));
         if (!section) { state.done = true; break; }
         sourcePage = {
           items: extractSectionItems(section),
@@ -412,7 +412,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
           totalPages: Number(section.pagination?.total_pages) || 0
         };
       } else {
-        sourcePage = await fetchHomeSectionPage(state.sectionId, state.nextPage);
+        sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage);
       }
       const currentPage = state.nextPage++;
       const sourceItems = sourcePage.items;
@@ -549,7 +549,7 @@ export default {
       if (!["movie", "series"].includes(type)) return json({ metas: [] });
       const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
       if (!enabledCatalog) return json({ metas: [] });
-      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
+      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||\n        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && catalog.source === "home");
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
