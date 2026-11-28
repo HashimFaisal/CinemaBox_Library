@@ -10,18 +10,16 @@ Independent Nuvio catalog backed by the public CinemaBox API.
 - Only IMDb IDs (tt...) are published; CinemaBox numeric IDs are never exposed as Nuvio IDs.
 - No playback URLs are published. Playback remains the responsibility of the separate CinemaBox2 add-on.
 - Movie and series catalogs support Nuvio search and pagination extras.
-- Verified IMDb matches are accumulated in edge cache so Nuvio skip values count returned catalog entries, not raw CinemaBox rows.
-- CORS, JSON responses, and edge caching are included.
+- Verified IMDb matches are accumulated in the Pages edge cache so Nuvio skip values count returned catalog entries, not raw CinemaBox rows.
+- CORS, JSON responses, and HTTP caching are included.
 
 ## Deployment
 
-Dynamic Nuvio search and paging require a request handler; GitHub Pages alone cannot process arbitrary search routes. This repository contains a Cloudflare Worker.
+This project uses Cloudflare Pages Functions. Pages Functions have working Cache API support on pages.dev, which is required for keeping verified catalog paging state between Nuvio requests.
 
-1. Install dependencies with npm install.
-2. Authenticate with npx wrangler login.
-3. Deploy with npm run deploy.
-4. Alternatively, add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository Actions secrets, then run the Deploy CinemaBox Library Worker workflow manually.
-5. Install the deployed /manifest.json URL in Nuvio.
+1. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository Actions secrets.
+2. Run the Deploy CinemaBox Library Worker workflow manually, or install dependencies and run npm run deploy locally after authenticating Wrangler.
+3. Install the resulting https://cinemabox-library.pages.dev/manifest.json URL in Nuvio.
 
 ## Validation limits
 
