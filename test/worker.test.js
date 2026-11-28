@@ -27,8 +27,9 @@ test("manifest exposes only the ten native CinemaBox home shelves", async () => 
   assert.equal(manifest.catalogs.length, 10);
   assert.deepEqual(manifest.catalogs.map(catalog => catalog.id), nativeIds);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 10);
-  assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 1 &&
+  assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
+    catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
     catalog.pageSize === 20));
   assert.ok(manifest.resources.some(resource => resource.name === "catalog"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
