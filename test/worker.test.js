@@ -43,6 +43,85 @@ test("legacy catalog identifiers remain disabled", async () => {
   }
 });
 
+test("latest movie catalog sends source filters and preserves CinemaBox release year", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    requested.push(url);
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/search") {
+      return Response.json({ results: [{ id: 111, type: "MOVIE", title: "Sample Film", year: 2026 }] });
+    }
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/111") {
+      return Response.json({ post_info: {
+        id: 111, type: "MOVIE", title: "Sample Film", release_date: 1767225600000,
+        genres: ["Adventure"], image: "https://images.example/poster.jpg"
+      } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      return Response.json({ metas: [{
+        id: "tt1234567", type: "movie", name: "Sample Film", releaseInfo: "2026",
+        poster: "https://images.example/cinemeta-poster.jpg"
+      }] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+
+  try {
+    const response = await worker.fetch(new Request("https://example.test/catalog/movie/latest-movies.json"));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 1);
+    assert.equal(body.metas[0].id, "tt1234567");
+    assert.equal(body.metas[0].releaseInfo, "2026");
+    const search = requested.find(url => url.pathname === "/api/v4/search");
+    assert.ok(search);
+    assert.equal(search.searchParams.get("category_id"), "18");
+    assert.equal(search.searchParams.get("sort"), "release_date");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Magic series scan uses Cartoon category and verifies detail genres", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    requested.push(url);
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/search") {
+      return Response.json({ results: [{ id: 26899, type: "SERIES", title: "انا وميا", year: 2016 }] });
+    }
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/26899") {
+      return Response.json({ post_info: {
+        id: 26899, type: "SERIES", title: "انا وميا", release_date: 1478563200000,
+        genres: ["Adventure", "Magic"], current_season_id: 1234, season_number: 1
+      } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      return Response.json({ metas: [{
+        id: "tt7654321", type: "series", name: "انا وميا", releaseInfo: "2016"
+      }] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+
+  try {
+    const response = await worker.fetch(new Request("https://example.test/catalog/series/magic-series.json"));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 1);
+    assert.equal(body.metas[0].id, "tt7654321");
+    assert.ok(body.metas[0].genres.includes("Magic"));
+    const search = requested.find(url => url.pathname === "/api/v4/search");
+    assert.ok(search);
+    assert.equal(search.searchParams.get("category_id"), "39");
+    assert.equal(search.searchParams.has("genre"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("unknown routes return 404", async () => {
   const response = await worker.fetch(new Request("https://example.test/not-a-route"));
   assert.equal(response.status, 404);
