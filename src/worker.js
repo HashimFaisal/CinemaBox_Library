@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.9",
+  version: "1.4.10",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -604,7 +604,18 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
           totalPages: Number(section.pagination?.total_pages) || 0
         };
       } else {
-        sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage);
+        try {
+          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage);
+        } catch (error) {
+          // Some native home shelves expose only their preview items and reject
+          // the paginated route. Keep the valid preview instead of failing the
+          // entire catalog; still surface the error when no items were mapped.
+          if (state.buffer.length > 0) {
+            state.done = true;
+            break;
+          }
+          throw error;
+        }
       }
       const currentPage = state.nextPage++;
       const sourceItems = sourcePage.items;
