@@ -554,16 +554,16 @@ test("short home preview shelves continue through the section pagination endpoin
     ));
     assert.equal(firstResponse.status, 200);
     const firstBody = await firstResponse.json();
-    assert.equal(firstBody.metas.length, 11);
+    assert.equal(firstBody.metas.length, 20);
 
     const secondResponse = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=11"
+      "https://example.test/catalog/movie/cinemabox-movies-new.json?skip=20"
     ));
     assert.equal(secondResponse.status, 200);
     const secondBody = await secondResponse.json();
-    assert.equal(secondBody.metas.length, 20);
+    assert.equal(secondBody.metas.length, 11);
     assert.equal(moreCalls, 1);
-    assert.equal(secondBody.metas[0].id, "tt8000200");
+    assert.equal(secondBody.metas[0].id, "tt8000209");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
