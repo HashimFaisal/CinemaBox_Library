@@ -8,6 +8,7 @@ const HOME_CATALOGS = [
   { id: "cinemabox-series-2026", type: "series", name: "مسلسلات 2026", filter: "year" },
   { id: "cinemabox-horror-movies-2026", type: "movie", name: "أفلام الرعب 2026", filter: "horror-2026" },
   { id: "cinemabox-horror-series-2026", type: "series", name: "مسلسلات الرعب 2026", filter: "horror-2026" },
+  { id: "cinemabox-arabic-series", type: "series", name: "المسلسلات العربية", filter: "arabic-series" },
   { id: "cinemabox-iraq-trending", type: "movie", name: "الأكثر رواجاً في العراق 🇮🇶", filter: "iraq-trending" },
   ...[
     ["netflix", "إنتاج Netflix", "Netflix"],
@@ -247,7 +248,29 @@ function metadataGenres(info, item) {
   }
   return values.map(normalizeTitle).filter(Boolean);
 }
+function hasArabicLanguageMetadata(info, item) {
+  const accepted = new Set(["ar", "ara", "arabic", "العربية", "عربي"]);
+  const languageKeys = new Set([
+    "original_language", "originallanguage", "language", "languages",
+    "spoken_languages", "spokenlanguages", "iso_639_1", "iso6391",
+    "lang", "country", "origin_country", "origincountry"
+  ]);
+  const visit = (value, key = "") => {
+    if (value == null) return false;
+    if (Array.isArray(value)) return value.some(entry => visit(entry, key));
+    if (typeof value === "string" || typeof value === "number") {
+      const normalized = normalizeTitle(value);
+      return languageKeys.has(key.toLowerCase()) && accepted.has(normalized);
+    }
+    if (typeof value === "object") {
+      return Object.entries(value).some(([childKey, child]) => visit(child, childKey));
+    }
+    return false;
+  };
+  return visit(info) || visit(item);
+}
 function matchesCuratedCatalog(catalog, info, item) {
+  if (catalog.filter === "arabic-series") return hasArabicLanguageMetadata(info, item);
   if (catalog.filter === "year" || catalog.filter === "horror-2026") {
     const year = yearOf(info?.release_date || info?.releaseDate || info?.year ||
       item?.release_date || item?.releaseDate || item?.year);
