@@ -9,21 +9,21 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.0.0");
+  assert.equal(body.version, "1.1.0");
 });
 
-test("manifest keeps addon identity but exposes no catalogs", async () => {
+test("manifest exposes the curated movie and series catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.0.0");
+  assert.equal(manifest.version, "1.1.0");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.deepEqual(manifest.catalogs, []);
+  assert.equal(manifest.catalogs.length, 36);\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "horror-movies" && catalog.type === "movie"));\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "magic-series" && catalog.type === "series"));\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-movies" && catalog.type === "movie"));\n  assert.ok(manifest.catalogs.some(catalog => catalog.id === "netflix-series" && catalog.type === "series"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
 });
 
-test("all previously enabled catalog shelves are hidden", async () => {
+test("legacy catalog identifiers remain disabled", async () => {
   const ids = [
     "cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies",
     "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
@@ -50,5 +50,5 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.deepEqual(manifest.catalogs, []);
+  assert.equal(manifest.catalogs.length, 36);
 });
