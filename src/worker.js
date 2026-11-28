@@ -7,7 +7,7 @@ const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "D
 const HOME_CATALOGS = [
   { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
   { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured Movies", "مميز", "مميزة", "مختارات"] },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
   { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
   { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
   { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
@@ -514,7 +514,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
-      } else if (sourceItems.length < PAGE_SIZE) {
+      } else if (currentPage > 1 && sourceItems.length < PAGE_SIZE) {
+        // The first home response is only a preview shelf (often 3–12 items),
+        // not proof that the paginated section has ended. Only infer the end
+        // from a short response after requesting the section pagination route.
         state.done = true;
       }
       // Return a short page when it has valid results. Nuvio advances skip
