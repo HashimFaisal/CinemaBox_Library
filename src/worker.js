@@ -19,7 +19,7 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.8.0",
+  version: "0.9.0",
   name: "CinemaBox Library",
   description: "Only the main sections provided by the CinemaBox home feed, plus Movies and Series search catalogs.",
   types: ["movie", "series"],
@@ -62,6 +62,13 @@ function yearOf(value) {
   if (Number.isFinite(n) && n > 1000000000) return String(new Date(n).getUTCFullYear());
   const m = String(value).match(/\b(?:19|20)\d{2}\b/);
   return m ? m[0] : "";
+}
+function sortByReleaseYearDesc(metas) {
+  return metas.map((meta, index) => ({ meta, index })).sort((a, b) => {
+    const yearA = Number(yearOf(a.meta?.releaseInfo)) || 0;
+    const yearB = Number(yearOf(b.meta?.releaseInfo)) || 0;
+    return yearB - yearA || a.index - b.index;
+  }).map(entry => entry.meta);
 }
 async function fetchJson(url) {
   const origin = new URL(url).origin;
@@ -344,7 +351,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
   if (!info || !matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
-  const year = yearOf(info.release_date || info.releaseDate || info.year || item.year);
+  const year = yearOf(info.release_date || info.releaseDate || info.year || item.release_date || item.releaseDate || item.year);
   const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
   const matched = /^tt\d+$/i.test(directImdb)
     ? { id: directImdb, name: title }
@@ -358,7 +365,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
     poster: matched.poster || image || undefined,
     background: matched.background || background || undefined,
     description: info.description || item.description || undefined,
-    releaseInfo: matched.releaseInfo || year || undefined,
+    releaseInfo: year || yearOf(matched.releaseInfo) || undefined,
     genres: genreNames(info, item),
     imdbRating: rating == null ? undefined : String(rating)
   };
@@ -415,7 +422,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         return validType;
       });
       const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre));
-      for (const meta of mapped) if (meta) state.buffer.push(meta);
+      state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
       } else if (sourceItems.length < PAGE_SIZE) {

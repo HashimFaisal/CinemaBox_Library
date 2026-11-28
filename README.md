@@ -19,11 +19,11 @@ The manifest exposes only the main CinemaBox home-feed shelves:
 
 The catalog also retains the two core Movies and Series catalogs for in-app search. Extra curated shelves (release-year, horror, Arabic-only, country popularity, streaming platforms, and studios) have been removed.
 
-Home shelves are matched against the live CinemaBox `/home` response and its `Discover.sections` data. The catalog does not invent replacement sections when CinemaBox does not return a matching shelf.
+Home shelves are matched against the live CinemaBox `/home` response and its `Discover.sections` data. The catalog does not invent replacement sections when CinemaBox does not return a matching shelf. Movie and series items carry their release year from CinemaBox detail data when available, falling back to matched IMDb metadata; each fetched shelf page is ordered newest-to-oldest, with undated items last.
 
 ## Nuvio compatibility
 
-- Catalog items are verified against CinemaBox detail records and mapped to exact-title IMDb metadata.
+- Catalog items are verified against CinemaBox detail records and mapped to exact-title IMDb metadata.\n- Release years prefer CinemaBox detail dates, fall back to IMDb metadata, and each returned native shelf page is sorted newest-to-oldest.
 - Native shelf pagination follows Nuvio's returned-item `skip` value and preserves the CinemaBox source cursor.
 - Search catalogs support `search`, `genre`, and `skip` extras.
 - Shelf catalogs support `genre` and `skip` extras.

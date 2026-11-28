@@ -15,7 +15,7 @@ test("manifest declares the approved curated catalog set", async () => {
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.version, "0.8.0");
+  assert.equal(manifest.version, "0.9.0");
   assert.equal(manifest.catalogs.length, 12);
   for (const id of ["cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies", "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch", "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"]) {
     assert.ok(manifest.catalogs.some(c => c.id === id), "missing " + id);
@@ -258,6 +258,51 @@ test("search catalogs apply Nuvio genre filters and return string genre names", 
       "https://example.test/catalog/movie/cinemabox-movies.json/search=drama&genre=Action"
     ));
     assert.equal((await filteredOut.json()).metas.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("home movie shelves show CinemaBox release years and sort newest first", async () => {
+  const originalFetch = globalThis.fetch;
+  const records = [
+    { id: "cinema-old", title: "Older Example", release_date: "2020-04-01" },
+    { id: "cinema-new", title: "Newest Example", release_date: "2026-02-10" },
+    { id: "cinema-mid", title: "Middle Example", release_date: "2023-08-15" }
+  ];
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/home")) {
+      return new Response(JSON.stringify({ Discover: { sections: [
+        { id: "movies-sort-test", title: "Movies", data: records.map(item => ({
+          id: item.id, type: "MOVIE", title: item.title
+        })) }
+      ] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    const detail = records.find(item => url.pathname.endsWith("/shows/shows/dynamic/" + item.id));
+    if (detail) {
+      return new Response(JSON.stringify({ post_info: {
+        id: detail.id, type: "MOVIE", title: detail.title, release_date: detail.release_date
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      const title = records.find(item => url.href.includes(encodeURIComponent(item.title)))?.title;
+      return new Response(JSON.stringify({ metas: title ? [{
+        id: title === "Older Example" ? "tt9100001" :
+          title === "Newest Example" ? "tt9100002" : "tt9100003",
+        type: "movie", name: title, releaseInfo: "1999"
+      }] : [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    const body = await response.json();
+    assert.deepEqual(body.metas.map(meta => meta.id), ["tt9100002", "tt9100003", "tt9100001"]);
+    assert.deepEqual(body.metas.map(meta => meta.releaseInfo), ["2026", "2023", "2020"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
