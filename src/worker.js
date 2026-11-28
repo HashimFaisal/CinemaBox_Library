@@ -840,7 +840,8 @@ export default {
             description: info.description || undefined,
             releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined,
             genres: genreNames(info, info),
-            imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
+            imdbRating: info.rating?.value == null ? undefined : String(info.rating.value),
+            videos: Array.isArray(info.videos) ? info.videos : undefined
           }});
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
@@ -861,7 +862,7 @@ export default {
           const kind = String(info?.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) : ["TV", "SERIES", "SHOW"].includes(kind);
           if (!valid) return json({ meta: null, error: "source_type_mismatch" });
-          return json({ meta: { id, type, name: String(info.title || ""), poster: proxyCinemaBoxImage(info.image || info.poster, request.url) || undefined, background: proxyCinemaBoxImage(info.background_image, request.url) || undefined, description: info.description || undefined, releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined, genres: genreNames(info, info), imdbRating: info.rating?.value == null ? undefined : String(info.rating.value) }});
+          return json({ meta: { id, type, name: String(info.title || ""), poster: proxyCinemaBoxImage(info.image || info.poster, request.url) || undefined, background: proxyCinemaBoxImage(info.background_image, request.url) || undefined, description: info.description || undefined, releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined, genres: genreNames(info, info), imdbRating: info.rating?.value == null ? undefined : String(info.rating.value), videos: Array.isArray(info.videos) ? info.videos : undefined }});
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });
