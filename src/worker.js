@@ -15,41 +15,13 @@ const HOME_CATALOGS = [
   { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", sectionNames: ["Anime", "أنمي", "الأنمي"] },
   { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] },
-  { id: "cinemabox-movies-2026", type: "movie", name: "أفلام 2026", filter: "year" },
-  { id: "cinemabox-series-2026", type: "series", name: "مسلسلات 2026", filter: "year" },
-  { id: "cinemabox-horror-movies-2026", type: "movie", name: "أفلام الرعب 2026", filter: "horror-2026" },
-  { id: "cinemabox-horror-series-2026", type: "series", name: "مسلسلات الرعب 2026", filter: "horror-2026" },
-  { id: "cinemabox-arabic-series", type: "series", name: "المسلسلات العربية", filter: "arabic-series" },
-  { id: "cinemabox-iraq-trending", type: "movie", name: "الأكثر رواجاً في العراق 🇮🇶", filter: "iraq-trending" },
-  ...[
-    ["netflix", "إنتاج Netflix", "Netflix"],
-    ["apple-tv-plus", "إنتاج Apple TV+", "Apple TV+"],
-    ["prime-video", "إنتاج Amazon Prime Video", "Amazon Prime Video"],
-    ["disney-plus", "إنتاج Disney+", "Disney+"],
-    ["hbo", "إنتاج HBO", "HBO"],
-    ["paramount-plus", "إنتاج Paramount+", "Paramount+"],
-    ["hulu", "إنتاج Hulu", "Hulu"]
-  ].flatMap(([id, name, value]) => [
-    { id: "cinemabox-" + id + "-movies", type: "movie", name, filter: "platform", match: value },
-    { id: "cinemabox-" + id + "-series", type: "series", name, filter: "platform", match: value }
-  ]),
-  ...[
-    ["warner-bros", "أفلام Warner Bros.", "Warner Bros."],
-    ["universal-pictures", "أفلام Universal Pictures", "Universal Pictures"],
-    ["sony-pictures", "أفلام Sony Pictures", "Sony Pictures"],
-    ["lionsgate", "أفلام Lionsgate", "Lionsgate"],
-    ["20th-century-studios", "أفلام 20th Century Studios", "20th Century Studios"],
-    ["mgm", "أفلام MGM", "MGM"]
-  ].map(([id, name, match]) => ({
-    id: "cinemabox-" + id, type: "movie", name, filter: "company", match
-  }))
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.7.0",
+  version: "0.8.0",
   name: "CinemaBox Library",
-  description: "CinemaBox native home shelves plus curated catalogs for 2026 releases, horror, Arabic series, streaming platforms and major studios. Iraq popularity is shown only when regional metrics are available.",
+  description: "Only the main sections provided by the CinemaBox home feed, plus Movies and Series search catalogs.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
