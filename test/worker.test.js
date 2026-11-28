@@ -143,13 +143,18 @@ test("platform shelves use native CinemaBox home sections and split by actual co
     ["Disney", 401, 402, 9004],
     ["Apple TV", 501, 502, 9005]
   ];
-  const sections = brands.map(([title, firstId, secondId, linkerId], index) => ({
-    id: 700 + index, title, type: "section", section_type: "poster",
-    linker: { id: linkerId, type: "section" },
-    data: [firstId, secondId].map(id => ({
-      id, type: records[id].type, title: records[id].title
-    }))
-  }));
+  const sections = brands.flatMap(([title, firstId, secondId, linkerId], index) => [
+    {
+      id: 700 + index * 2, title: title + " Series", type: "section", section_type: "poster",
+      linker: { id: linkerId, type: "section" },
+      data: [{ id: firstId, type: records[firstId].type, title: records[firstId].title }]
+    },
+    {
+      id: 701 + index * 2, title: title + " Movies", type: "section", section_type: "poster",
+      linker: { id: linkerId + 100, type: "section" },
+      data: [{ id: secondId, type: records[secondId].type, title: records[secondId].title }]
+    }
+  ]);
   const cases = [
     ["series", "netflix-series", "Lupin"],
     ["movie", "netflix-movies", "Netflix Sample Film"],
