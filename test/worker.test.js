@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.6");
+  assert.equal(body.version, "1.3.7");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.6");
+  assert.equal(manifest.version, "1.3.7");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -187,6 +187,52 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
   }
 });
 
+test("curated genre catalogs use verified CinemaBox genre IDs and split mixed source results by media type", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    const genre = url.pathname.match(/\\/shows\\/genres\\/(\\d+)\\/shows\\/more$/);
+    if (genre) {
+      const id = genre[1];
+      return Response.json({
+        results: [
+          { id: 801, type: "MOVIE", title: "Genre Movie " + id, imdb_id: "tt1234801" },
+          { id: 802, type: "SERIES", title: "Genre Series " + id, imdb_id: "tt1234802" }
+        ],
+        pagination: { current_page: 1, total_pages: 1 }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("details unavailable", { status: 503 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const cases = [
+      ["movie", "horror-movies", 16, "tt1234801"],
+      ["series", "horror-series", 16, "tt1234802"],
+      ["series", "magic-series", 39, "tt1234802"],
+      ["movie", "sci-fi-movies", 6, "tt1234801"],
+      ["series", "suspense-series", 118, "tt1234802"]
+    ];
+    for (const [type, id, genreId, expectedId] of cases) {
+      const response = await worker.fetch(new Request(
+        `https://example.test/catalog/${type}/${id}.json`
+      ));
+      assert.equal(response.status, 200, id);
+      const body = await response.json();
+      assert.equal(body.metas.length, 1, id);
+      assert.equal(body.metas[0].id, expectedId, id);
+      assert.ok(calls.includes(`/api/v4/shows/genres/${genreId}/shows/more`),
+        "missing verified genre route " + genreId);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("catalog upstream failures are visible as 502 and are not disguised as empty success", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("CinemaBox upstream offline"); };
@@ -260,7 +306,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.6/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.7/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
