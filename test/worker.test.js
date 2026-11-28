@@ -15,12 +15,13 @@ test("manifest declares the approved curated catalog set", async () => {
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.version, "0.7.0");
-  assert.equal(manifest.catalogs.length, 38);
-  for (const id of ["cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies", "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch", "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-movies-2026", "cinemabox-series-2026", "cinemabox-arabic-series", "cinemabox-horror-movies-2026", "cinemabox-horror-series-2026", "cinemabox-iraq-trending", "cinemabox-netflix-movies", "cinemabox-apple-tv-plus-series", "cinemabox-prime-video-movies", "cinemabox-disney-plus-series", "cinemabox-hbo-movies", "cinemabox-paramount-plus-series", "cinemabox-hulu-movies", "cinemabox-warner-bros", "cinemabox-universal-pictures", "cinemabox-sony-pictures", "cinemabox-lionsgate", "cinemabox-20th-century-studios", "cinemabox-mgm"]) {
+  assert.equal(manifest.version, "0.8.0");
+  assert.equal(manifest.catalogs.length, 12);
+  for (const id of ["cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies", "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch", "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"]) {
     assert.ok(manifest.catalogs.some(c => c.id === id), "missing " + id);
   }
   assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "skip")));
+  assert.ok(!manifest.catalogs.some(c => /2026|horror|arabic|netflix|disney|hbo|warner|universal|sony|lionsgate|mgm|iraq/i.test(c.id)), "curated/extra shelves should be removed");
   assert.ok(manifest.catalogs.every(c => {
     const genre = c.extra.find(e => e.name === "genre");
     return genre && genre.options.includes("Drama") && genre.options.includes("Horror");
