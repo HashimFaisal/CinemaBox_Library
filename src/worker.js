@@ -10,21 +10,28 @@ const CURATED_CATALOGS = [
   { id: "latest-series", type: "series", name: "أحدث المسلسلات", sort: "release_date", categoryId: "20" },
   { id: "movies-2026", type: "movie", name: "أفلام 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "18" },
   { id: "series-2026", type: "series", name: "مسلسلات 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "20" },
-  { id: "most-viewed", type: "movie", name: "الأكثر مشاهدة", sort: "views", categoryId: "18" },
-  { id: "horror", type: "movie", name: "الرعب", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "18" },
+  { id: "most-viewed-movies", type: "movie", name: "الأكثر مشاهدة - أفلام", sort: "views", categoryId: "18" },
+  { id: "most-viewed-series", type: "series", name: "الأكثر مشاهدة - مسلسلات", sort: "views", categoryId: "20" },
+  { id: "horror-movies", type: "movie", name: "الرعب - أفلام", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "18" },
+  { id: "horror-series", type: "series", name: "الرعب - مسلسلات", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "20" },
   ...["Apple TV", "Netflix", "HBO", "Marvel", "Disney"].flatMap((brand, index) => [
     { id: ["apple-tv-movies","netflix-movies","hbo-movies","marvel-movies","disney-movies"][index], type: "movie", name: brand + " أفلام", filter: "company", match: brand, sort: "release_date", categoryId: "18" },
     { id: ["apple-tv-series","netflix-series","hbo-series","marvel-series","disney-series"][index], type: "series", name: brand + " مسلسلات", filter: "company", match: brand, sort: "release_date", categoryId: "20" }
   ]),
-  { id: "thriller", type: "movie", name: "الإثارة", filter: "genre", genre: "Thriller", sort: "release_date", categoryId: "18" },
-  { id: "adventure", type: "movie", name: "المغامرة", filter: "genre", genre: "Adventure", sort: "release_date", categoryId: "18" },
-  { id: "sci-fi", type: "movie", name: "خيال علمي", filter: "genre", genre: "Sci-Fi", sort: "release_date", categoryId: "18" },
-  { id: "fantasy", type: "movie", name: "خيالي", filter: "genre", genre: "Fantasy", sort: "release_date", categoryId: "18" },
-  { id: "crime", type: "movie", name: "جريمة", filter: "genre", genre: "Crime", sort: "release_date", categoryId: "18" },
-  { id: "war", type: "movie", name: "الحرب", filter: "genre", genre: "War", sort: "release_date", categoryId: "18" },
-  { id: "mystery", type: "movie", name: "غموض", filter: "genre", genre: "Mystery", sort: "release_date", categoryId: "18" },
-  { id: "suspense", type: "movie", name: "تشويق", filter: "genre-scan", genre: "Suspense", sort: "release_date", categoryId: "18" },
-  { id: "magic", type: "series", name: "سحر", filter: "genre-scan", genre: "Magic", sort: "release_date", categoryId: "39" }
+  ...[
+    ["thriller", "الإثارة", "Thriller"],
+    ["adventure", "المغامرة", "Adventure"],
+    ["sci-fi", "خيال علمي", "Sci-Fi"],
+    ["fantasy", "خيالي", "Fantasy"],
+    ["crime", "جريمة", "Crime"],
+    ["war", "الحرب", "War"],
+    ["mystery", "غموض", "Mystery"],
+    ["suspense", "تشويق", "Suspense"],
+    ["magic", "سحر", "Magic"]
+  ].flatMap(([id, name, genre]) => [
+    { id: id + "-movies", type: "movie", name: name + " - أفلام", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: "18" },
+    { id: id + "-series", type: "series", name: name + " - مسلسلات", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: genre === "Magic" ? "39" : "20" }
+  ])
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
