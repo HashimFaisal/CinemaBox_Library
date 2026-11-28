@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.4");
+  assert.equal(body.version, "1.3.5");
 });
 
 test("manifest exposes only the ten native CinemaBox home shelves", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.4");
+  assert.equal(manifest.version, "1.3.5");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -208,7 +208,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.4/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.5/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
@@ -274,7 +274,7 @@ test("short home preview shelves continue through the section pagination endpoin
         data: firstPage
       }] } });
     }
-    if (url.pathname === "/api/v4/home/section/18/more") {
+    if (url.pathname === "/api/v4/home/section/104/more") {
       moreCalls++;
       return Response.json({
         results: secondPage,
