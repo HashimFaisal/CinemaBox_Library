@@ -27,15 +27,18 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   assert.equal(manifest.catalogs.length, 48);
   assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 48);
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ ننصح بها");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ أفلام ننصح بها");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new").name, "📺 الأحدث");
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-arabic-movies").name, "عربية");
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-movies").name, "برامج حوارية");
-  assert.ok(manifest.catalogs.every(catalog => !(
-    catalog.type === "movie"
-      ? /(?:^|\s)(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)(?:\s|$)/.test(catalog.name)
-      : /(?:^|\s)(?:المسلسلات|مسلسلات|مسلسل)(?:\s|$)/.test(catalog.name)
-  )), "catalog names should not repeat the media type appended by Nuvio");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-arabic-movies").name, "أفلام عربية");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-foreign-series").name, "مسلسلات أجنبية");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-movies").name, "أفلام برامج حوارية");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-series").name, "مسلسلات برامج حوارية");
+  assert.ok(manifest.catalogs.every(catalog => {
+    const mediaLabel = catalog.type === "movie" ? "أفلام" : "مسلسلات";
+    const withoutLeadingEmoji = catalog.name.replace(/^[^ء-يA-Za-z0-9]+/, "").trim();
+    const occurrences = catalog.name.split(mediaLabel).length - 1;
+    return occurrences <= 1 && (occurrences === 0 || withoutLeadingEmoji.startsWith(mediaLabel));
+  }), "media labels should appear once and before the catalog descriptor");
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
