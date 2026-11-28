@@ -462,7 +462,8 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
-  await writeSourceMeta(catalog.type, item.id, info, requestUrl, info !== item);
+  const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
+  await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, info !== item);
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: matched?.poster || image || undefined,
