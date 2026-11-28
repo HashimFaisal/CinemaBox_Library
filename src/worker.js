@@ -107,6 +107,10 @@ function catalogDisplayName(name, type) {
   const trailingMedia = new RegExp("(?:\\s*[-–—|]\\s*|\\s+)(" + mediaWord + ")\\s*$");
   const match = body.match(trailingMedia);
   let cleaned = body;
+  if (/^(?:أحدث|الاحدث)(?:\\s*[-–—|]\\s*|\\s+)/.test(body)) {
+    const latest = body.replace(/^(?:أحدث|الاحدث)(?:\\s*[-–—|]\\s*|\\s+)/, "");
+    if (new RegExp("^" + mediaWord + "$").test(latest)) return prefix + "الأحدث";
+  }
   if (match && !new RegExp("^" + mediaWord + "(?:\\s|$)").test(body)) {
     cleaned = canonicalMediaWord + " " + body.slice(0, match.index).trim();
   }
