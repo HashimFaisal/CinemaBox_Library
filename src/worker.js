@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.7",
+  version: "1.4.8",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -167,6 +167,18 @@ function sortByReleaseYearDesc(metas) {
     const yearB = Number(yearOf(b.meta?.releaseInfo)) || 0;
     return yearB - yearA || a.index - b.index;
   }).map(entry => entry.meta);
+}
+function proxyCinemaBoxImage(value, requestUrl) {
+  if (typeof value !== "string" || !value) return value;
+  try {
+    const source = new URL(value);
+    const allowedHosts = new Set(["online01.albox.co", "online02.albox.co"]);
+    if (source.protocol !== "https:" || !allowedHosts.has(source.hostname) ||
+        !/^\/shows\/[A-Za-z0-9-]+\.(?:jpe?g|png|webp)$/i.test(source.pathname)) return value;
+    const proxy = new URL("/_image", requestUrl);
+    proxy.searchParams.set("url", source.href);
+    return proxy.href;
+  } catch (_) { return value; }
 }
 async function fetchJson(url) {
   const origin = new URL(url).origin;
@@ -467,8 +479,8 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, info !== item);
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
-    poster: matched?.poster || image || undefined,
-    background: matched?.background || background || undefined,
+    poster: proxyCinemaBoxImage(matched?.poster || image, requestUrl) || undefined,
+    background: proxyCinemaBoxImage(matched?.background || background, requestUrl) || undefined,
     description: info.description || item.description || undefined,
     releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
     genres: genreNames(info, item),
@@ -716,6 +728,47 @@ export default {
     if (url.pathname === "/manifest.json") return json(MANIFEST, 200,
       { "cache-control": "public, max-age=300, s-maxage=3600" });
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
+    if (url.pathname === "/_image") {
+      const rawImageUrl = url.searchParams.get("url") || "";
+      let imageUrl;
+      try { imageUrl = new URL(rawImageUrl); } catch (_) {
+        return json({ error: "Invalid image URL" }, 400, { "cache-control": "no-store" });
+      }
+      const allowedHosts = new Set(["online01.albox.co", "online02.albox.co"]);
+      if (imageUrl.protocol !== "https:" || !allowedHosts.has(imageUrl.hostname) ||
+          !/^\/shows\/[A-Za-z0-9-]+\.(?:jpe?g|png|webp)$/i.test(imageUrl.pathname)) {
+        return json({ error: "Image host or path not allowed" }, 403, { "cache-control": "no-store" });
+      }
+      const cacheKeyUrl = new URL("/__image_cache/" + encodeURIComponent(imageUrl.href), url.origin);
+      const cacheKey = new Request(cacheKeyUrl.toString(), { method: "GET" });
+      const cache = typeof caches !== "undefined" ? caches.default : null;
+      try {
+        const cached = cache ? await cache.match(cacheKey) : null;
+        if (cached) return cached;
+        const upstream = await fetch(imageUrl.href, { headers: { accept: "image/avif,image/webp,image/*" } });
+        if (!upstream.ok) return new Response("Image upstream unavailable", {
+          status: upstream.status, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
+        });
+        const contentType = upstream.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().startsWith("image/")) {
+          return new Response("Upstream did not return an image", {
+            status: 502, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
+          });
+        }
+        const headers = new Headers(upstream.headers);
+        headers.set("content-type", contentType);
+        headers.set("cache-control", "public, max-age=2592000, s-maxage=2592000");
+        headers.set("access-control-allow-origin", "*");
+        headers.delete("set-cookie");
+        const response = new Response(upstream.body, { status: 200, headers });
+        if (cache) await cache.put(cacheKey, response.clone());
+        return response;
+      } catch (_) {
+        return new Response("Image proxy unavailable", {
+          status: 502, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
+        });
+      }
+    }
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts[0] === "catalog" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
@@ -771,8 +824,8 @@ export default {
           if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
           return json({ meta: {
             id, type, name: String(info.title || ""),
-            poster: info.image || info.poster || undefined,
-            background: info.background_image || undefined,
+            poster: proxyCinemaBoxImage(info.image || info.poster, request.url) || undefined,
+            background: proxyCinemaBoxImage(info.background_image, request.url) || undefined,
             description: info.description || undefined,
             releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined,
             genres: genreNames(info, info),
@@ -797,7 +850,7 @@ export default {
           const kind = String(info?.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) : ["TV", "SERIES", "SHOW"].includes(kind);
           if (!valid) return json({ meta: null, error: "source_type_mismatch" });
-          return json({ meta: { id, type, name: String(info.title || ""), poster: info.image || info.poster || undefined, background: info.background_image || undefined, description: info.description || undefined, releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined, genres: genreNames(info, info), imdbRating: info.rating?.value == null ? undefined : String(info.rating.value) }});
+          return json({ meta: { id, type, name: String(info.title || ""), poster: proxyCinemaBoxImage(info.image || info.poster, request.url) || undefined, background: proxyCinemaBoxImage(info.background_image, request.url) || undefined, description: info.description || undefined, releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined, genres: genreNames(info, info), imdbRating: info.rating?.value == null ? undefined : String(info.rating.value) }});
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });

@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.7");
+  assert.equal(body.version, "1.4.8");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.7");
+  assert.equal(manifest.version, "1.4.8");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -615,7 +615,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   };
   try {
     for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
-      const key = new Request("https://example.test/__internal/external-meta/1.4.7/" + type + "/tmdb%3A" + record.tmdb_id);
+      const key = new Request("https://example.test/__internal/external-meta/1.4.8/" + type + "/tmdb%3A" + record.tmdb_id);
       await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);
@@ -630,4 +630,68 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
   }
+});
+
+
+test("CinemaBox poster URLs are routed through the cacheable image proxy", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "movies-section", title: "Movies", pagination: { total_pages: 1 },
+      data: [{ id: "987", type: "MOVIE", title: "Proxy Poster Movie",
+        imdb_id: "tt1234567", image: "https://online01.albox.co/shows/12345678-abcd-1234-abcd-123456789012.jpg" }]
+    }] } });
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    const poster = new URL(body.metas[0].poster);
+    assert.equal(poster.origin, "https://example.test");
+    assert.equal(poster.pathname, "/_image");
+    assert.equal(poster.searchParams.get("url"),
+      "https://online01.albox.co/shows/12345678-abcd-1234-abcd-123456789012.jpg");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("image proxy replaces upstream no-cache headers with a cacheable response", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, "online02.albox.co");
+    return new Response(new Uint8Array([255, 216, 255, 217]), {
+      status: 200,
+      headers: {
+        "content-type": "image/jpeg",
+        "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
+        etag: '"source-etag"'
+      }
+    });
+  };
+  try {
+    const imageUrl = "https://online02.albox.co/shows/12345678-abcd-1234-abcd-123456789012.jpg";
+    const response = await worker.fetch(new Request(
+      "https://example.test/_image?url=" + encodeURIComponent(imageUrl)
+    ));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"),
+      "public, max-age=2592000, s-maxage=2592000");
+    assert.equal(response.headers.get("content-type"), "image/jpeg");
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([255, 216, 255, 217]));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("image proxy rejects hosts and paths outside the CinemaBox image allowlist", async () => {
+  const response = await worker.fetch(new Request(
+    "https://example.test/_image?url=" + encodeURIComponent("https://evil.example/shows/image.jpg")
+  ));
+  assert.equal(response.status, 403);
 });
