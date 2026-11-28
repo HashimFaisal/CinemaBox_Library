@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.8",
+  version: "1.4.9",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -451,7 +451,7 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = true) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
   const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
