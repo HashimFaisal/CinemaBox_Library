@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.5");
+  assert.equal(body.version, "1.4.6");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.5");
+  assert.equal(manifest.version, "1.4.6");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -587,5 +587,45 @@ test("IMDb metadata route accepts valid tt identifiers and returns Cinemeta meta
     assert.equal(body.meta.name, "The Matrix");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("TMDB metadata resource resolves cached movie and series catalog records", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  const records = [
+    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, image: "https://img.test/movie.jpg", description: "Movie details" },
+    { id: "202", type: "TV", title: "TMDB Series", tmdb_id: 1399, image: "https://img.test/series.jpg", description: "Series details" }
+  ];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    const detail = url.pathname.match(/\\/shows\\/shows\\/dynamic\\/(\\d+)$/);
+    if (detail) {
+      const record = records.find(item => item.id === detail[1]);
+      if (record) return Response.json({ post_info: record });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
+      const key = new Request("https://example.test/__internal/external-meta/1.4.6/" + type + "/tmdb%3A" + record.tmdb_id);
+      await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
+      const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.meta.id, "tmdb:" + record.tmdb_id);
+      assert.equal(body.meta.type, type);
+      assert.equal(body.meta.name, record.title);
+      assert.equal(body.meta.description, record.description);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
   }
 });
