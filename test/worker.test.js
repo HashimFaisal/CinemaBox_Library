@@ -18,7 +18,9 @@ test("manifest exposes the curated movie and series catalogs", async () => {
   const manifest = await response.json();
   assert.equal(manifest.version, "1.3.0");
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.deepEqual(manifest.types, ["movie", "series"]);\n  assert.ok(!manifest.catalogs.some(catalog => ["latest-movies", "latest-series"].includes(catalog.id)));\n  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, manifest.catalogs.length);
+  assert.deepEqual(manifest.types, ["movie", "series"]);
+  assert.ok(!manifest.catalogs.some(catalog => ["latest-movies", "latest-series"].includes(catalog.id)));
+  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, manifest.catalogs.length);
   assert.equal(manifest.catalogs.length, 38);
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "horror-movies" && catalog.type === "movie"));
   assert.ok(manifest.catalogs.some(catalog => catalog.id === "magic-series" && catalog.type === "series"));
