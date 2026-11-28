@@ -19,6 +19,7 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   assert.equal(manifest.version, "1.4.6");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
+  assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
   const nativeIds = [
     "cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies",
     "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
@@ -604,7 +605,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   ];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
-    const detail = url.pathname.match(/\\/shows\\/shows\\/dynamic\\/(\\d+)$/);
+    const detail = url.pathname.match(/\/shows\/shows\/dynamic\/(\d+)$/);
     if (detail) {
       const record = records.find(item => item.id === detail[1]);
       if (record) return Response.json({ post_info: record });
