@@ -4,24 +4,33 @@ const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 25;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
-const HOME_CATALOGS = [
-  // Match the live /home section titles, never undocumented numeric section IDs.
-  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
-  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
-  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
-  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
-  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
-  { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", sectionNames: ["Anime", "أنمي", "الأنمي"] },
-  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
-  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
+const HOME_CATALOGS = [];
+const CURATED_CATALOGS = [
+  { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
+  { id: "latest-series", type: "series", name: "أحدث المسلسلات", sort: "release_date", categoryId: "20" },
+  { id: "movies-2026", type: "movie", name: "أفلام 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "18" },
+  { id: "series-2026", type: "series", name: "مسلسلات 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "20" },
+  { id: "most-viewed", type: "movie", name: "الأكثر مشاهدة", sort: "views", categoryId: "18" },
+  { id: "horror", type: "movie", name: "الرعب", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "18" },
+  ...["Apple TV", "Netflix", "HBO", "Marvel", "Disney"].flatMap((brand, index) => [
+    { id: ["apple-tv-movies","netflix-movies","hbo-movies","marvel-movies","disney-movies"][index], type: "movie", name: brand + " أفلام", filter: "company", match: brand, sort: "release_date", categoryId: "18" },
+    { id: ["apple-tv-series","netflix-series","hbo-series","marvel-series","disney-series"][index], type: "series", name: brand + " مسلسلات", filter: "company", match: brand, sort: "release_date", categoryId: "20" }
+  ]),
+  { id: "thriller", type: "movie", name: "الإثارة", filter: "genre", genre: "Thriller", sort: "release_date", categoryId: "18" },
+  { id: "adventure", type: "movie", name: "المغامرة", filter: "genre", genre: "Adventure", sort: "release_date", categoryId: "18" },
+  { id: "sci-fi", type: "movie", name: "خيال علمي", filter: "genre", genre: "Sci-Fi", sort: "release_date", categoryId: "18" },
+  { id: "fantasy", type: "movie", name: "خيالي", filter: "genre", genre: "Fantasy", sort: "release_date", categoryId: "18" },
+  { id: "crime", type: "movie", name: "جريمة", filter: "genre", genre: "Crime", sort: "release_date", categoryId: "18" },
+  { id: "war", type: "movie", name: "الحرب", filter: "genre", genre: "War", sort: "release_date", categoryId: "18" },
+  { id: "mystery", type: "movie", name: "غموض", filter: "genre", genre: "Mystery", sort: "release_date", categoryId: "18" },
+  { id: "suspense", type: "movie", name: "تشويق", filter: "genre", genre: "Suspense", sort: "release_date", categoryId: "18" },
+  { id: "magic", type: "series", name: "سحر", filter: "genre-scan", genre: "Magic", sort: "release_date", categoryId: "39" }
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
   version: "1.0.0",
   name: "CinemaBox Library",
-  description: "CinemaBox Library addon with no catalogs enabled yet.",
+  description: "CinemaBox Library: latest releases, years, popularity, platforms, studios and genres.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
@@ -70,23 +79,23 @@ async function fetchJson(url) {
   if (!response.ok) throw new Error("Upstream HTTP " + response.status);
   return response.json();
 }
-async function cinemaBoxSearch(type, term, page) {
-  // The official Android client sends page_size, page_number and term, then
-  // appends only the dynamic filters selected by the user. It does not send
-  // a hard-coded movie/series type parameter.
+async function cinemaBoxSearch(type, term, page, filters = {}) {
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
-  const path = "/search?page_size=" + SOURCE_PAGE_SIZE + "&page_number=" + page + "&term=" + encodeURIComponent(term);
+  const params = new URLSearchParams({
+    page_size: String(SOURCE_PAGE_SIZE), page_number: String(page), term: term || ""
+  });
+  if (filters.categoryId) params.set("category_id", filters.categoryId);
+  if (filters.genre && filters.filter !== "genre-scan") params.set("genre", filters.genre);
+  if (filters.sort) params.set("sort", filters.sort);
+  const path = "/search?" + params.toString();
   let lastError;
   for (const base of API_BASES) {
     try {
       const data = await fetchJson(base + path);
       const rows = (Array.isArray(data.results) ? data.results : []).filter(item =>
         item && item.id != null && accepted.includes(String(item.type || "").toUpperCase()));
-      return {
-        rows,
-        currentPage: Number(data.pagination?.current_page) || page,
-        totalPages: Number(data.pagination?.total_pages) || 0
-      };
+      return { rows, currentPage: Number(data.pagination?.current_page) || page,
+        totalPages: Number(data.pagination?.total_pages) || 0 };
     } catch (error) { lastError = error; }
   }
   throw lastError || new Error("CinemaBox API unavailable");
@@ -470,12 +479,12 @@ async function buildCatalog(requestUrl, type, extras) {
   // Keep each Worker invocation under conservative subrequest limits.
   for (let batch = 0; batch < SOURCE_PAGES_PER_REQUEST && !done &&
       collected.length < wantedCount; batch++, nextPage++) {
-    const sourcePage = await cinemaBoxSearch(type, term, nextPage);
+    const sourcePage = await cinemaBoxSearch(type, term, nextPage, catalog);
     const rows = sourcePage.rows;
     if (!rows.length) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
       const info = await getDetails(item, type);
-      if (!info || !matchesGenre(info, item, extras.genre)) return null;
+      if (!info || !matchesCuratedCatalog(catalog, info, item) || !matchesGenre(info, item, extras.genre)) return null;
       const matched = await findImdbMeta(type, String(info.title || item.title || "").trim(),
         yearOf(info.release_date || item.year));
       if (!matched) return null;
@@ -484,7 +493,7 @@ async function buildCatalog(requestUrl, type, extras) {
         poster: matched.poster || info.image || item.style?.image || undefined,
         background: matched.background || info.background_image || undefined,
         description: info.description || undefined,
-        releaseInfo: matched.releaseInfo || yearOf(info.release_date) || undefined,
+        releaseInfo: yearOf(info.release_date || info.releaseDate || info.year || item.year) || yearOf(matched.releaseInfo) || undefined,
         genres: genreNames(info, item),
         imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
       };
@@ -534,14 +543,14 @@ export default {
       if (!["movie", "series"].includes(type)) return json({ metas: [] });
       const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
       if (!enabledCatalog) return json({ metas: [] });
-      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
+      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);\n      const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
         try {
           const result = homeCatalog
             ? await buildHomeCatalog(request.url, homeCatalog, extras)
-            : await buildCatalog(request.url, type, extras);
+            : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
           return json(result);
         } catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
       });
