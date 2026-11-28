@@ -50,9 +50,20 @@ const CURATED_CATALOGS = [
     { id: id + "-series", type: "series", name: name + " - مسلسلات", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: genre === "Magic" ? "39" : "20" }
   ])
 ];
+const VERIFIED_SOURCE_CATALOGS = [
+  { id: "cinemabox-category-movies", type: "movie", name: "🎬 كل الأفلام", source: "category", categoryId: 18 },
+  { id: "cinemabox-category-series", type: "series", name: "📺 كل المسلسلات", source: "category", categoryId: 20 },
+  { id: "cinemabox-category-arabic-movies", type: "movie", name: "🎞️ أفلام عربية", source: "category", categoryId: 24 },
+  { id: "cinemabox-category-foreign-series", type: "series", name: "🌍 مسلسلات أجنبية", source: "category", categoryId: 33 },
+  { id: "cinemabox-genre-action-series", type: "series", name: "⚡ مسلسلات أكشن", source: "genre", genreId: 3 },
+  { id: "cinemabox-genre-horror-movies", type: "movie", name: "👻 أفلام رعب", source: "genre", genreId: 16 },
+  { id: "cinemabox-genre-horror-series", type: "series", name: "👻 مسلسلات رعب", source: "genre", genreId: 16 },
+  { id: "cinemabox-collection-marvel-movies", type: "movie", name: "🦸 Marvel Studios", source: "collection", collectionId: 6 },
+  { id: "cinemabox-collection-top-250-movies", type: "movie", name: "🏆 أفضل 250 فيلماً", source: "collection", collectionId: 19 }
+];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.5",
+  version: "1.3.6",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -62,7 +73,7 @@ const MANIFEST = {
   ],
   // Only the ten shelves sourced from CinemaBox's own home screen are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
-  catalogs: HOME_CATALOGS.map(({ id, type, name }) => ({
+  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
     id, type, name, pageSize: PAGE_SIZE,
     extra: [
       { name: "skip", isRequired: false },
@@ -404,9 +415,18 @@ function matchesHomeSection(section, catalog) {
   if (seriesLabel && catalog.type !== "series") return false;
   return true;
 }
-async function fetchCollectionPage(collectionId, pageNumber) {
-  const path = "/shows/collections/" + encodeURIComponent(collectionId) +
-    "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+async function fetchPagedSourcePage(catalog, pageNumber) {
+  let path;
+  if (catalog.source === "category") {
+    path = "/categories/" + encodeURIComponent(catalog.categoryId) +
+      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  } else if (catalog.source === "genre") {
+    path = "/shows/genres/" + encodeURIComponent(catalog.genreId) +
+      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  } else {
+    path = "/shows/collections/" + encodeURIComponent(catalog.collectionId) +
+      "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  }
   let lastError;
   for (const base of API_BASES) {
     try {
@@ -414,42 +434,47 @@ async function fetchCollectionPage(collectionId, pageNumber) {
       return {
         items: Array.isArray(data.results) ? data.results : [],
         currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0
+        totalPages: Number(data.pagination?.total_pages) || 0,
+        info: data.info || null
       };
     } catch (error) { lastError = error; }
   }
-  throw lastError || new Error("CinemaBox collection pagination unavailable");
+  throw lastError || new Error("CinemaBox source catalog unavailable");
 }
-async function buildCollectionCatalog(requestUrl, catalog, extras) {
-  if (catalog.collectionId == null) return { metas: [] };
+async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   let state = await readShelfState(requestUrl, catalog.id, skip);
-  if (!state || state.collectionId !== String(catalog.collectionId)) {
-    state = { collectionId: String(catalog.collectionId), nextPage: 1, buffer: [], seenSourceIds: [], done: false };
+  const sourceKey = catalog.source + ":" + String(
+    catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
+  );
+  if (!state || state.sourceKey !== sourceKey) {
+    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], done: false };
   }
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
   state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
   const seen = new Set(state.seenSourceIds.map(String));
   let scannedPages = 0;
   while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
-    const page = await fetchCollectionPage(catalog.collectionId, state.nextPage);
-    const currentPage = state.nextPage++;
+    const page = await fetchPagedSourcePage(catalog, state.nextPage);
+    state.nextPage++;
     scannedPages++;
     if (!page.items.length) { state.done = true; break; }
     const candidates = page.items.filter(item => {
       if (!item || item.id == null || seen.has(String(item.id))) return false;
       const kind = String(item.type || "").toUpperCase();
-      const valid = catalog.type === "movie" ? kind === "MOVIE" : kind === "SERIES";
+      const valid = catalog.type === "movie"
+        ? ["MOVIE", "FILM"].includes(kind)
+        : ["SERIES", "TV", "SHOW"].includes(kind);
       if (valid) seen.add(String(item.id));
       return valid;
     });
-    const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, "", null, requestUrl));
+    const mapped = await mapLimit(candidates, 6, item =>
+      mapHomeItem(item, catalog, "", null, requestUrl));
     state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
     if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
       state.done = true;
     }
     if (state.buffer.length > 0) break;
-    if (currentPage >= 100) state.done = true;
   }
   const metas = state.buffer.splice(0, PAGE_SIZE);
   state.seenSourceIds = [...seen].slice(-1000);
