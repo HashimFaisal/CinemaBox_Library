@@ -36,18 +36,27 @@ const CURATED_CATALOGS = [
     { id: brand === "Apple TV" ? "apple-tv-series" : brand.toLowerCase() + "-series", type: "series", name: brand + " مسلسلات", source: "collection", collectionId: seriesId }
   ]),
   ...[
-    ["thriller", "الإثارة", "Thriller"],
-    ["adventure", "المغامرة", "Adventure"],
-    ["sci-fi", "خيال علمي", "Sci-Fi"],
-    ["fantasy", "خيالي", "Fantasy"],
-    ["crime", "جريمة", "Crime"],
-    ["war", "الحرب", "War"],
-    ["mystery", "غموض", "Mystery"],
-    ["suspense", "تشويق", "Suspense"],
-    ["magic", "سحر", "Magic"]
-  ].flatMap(([id, name, genre]) => [
-    { id: id + "-movies", type: "movie", name: name + " - أفلام", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: "18" },
-    { id: id + "-series", type: "series", name: name + " - مسلسلات", filter: ["Suspense", "Magic"].includes(genre) ? "genre-scan" : "genre", genre, sort: "release_date", categoryId: genre === "Magic" ? "39" : "20" }
+    { id: "action", name: "أكشن", genreId: 3 },
+    { id: "adventure", name: "مغامرة", genreId: 4 },
+    { id: "fantasy", name: "فانتازيا", genreId: 5 },
+    { id: "sci-fi", name: "خيال علمي", genreId: 6 },
+    { id: "drama", name: "دراما", genreId: 7 },
+    { id: "romance", name: "رومانسي", genreId: 8 },
+    { id: "crime", name: "جريمة", genreId: 13 },
+    { id: "mystery", name: "غموض", genreId: 15 },
+    { id: "horror", name: "رعب", genreId: 16 },
+    { id: "war", name: "حرب", genreId: 18 },
+    { id: "magic", name: "سحر", genreId: 39 },
+    { id: "suspense", name: "تشويق", genreId: 118 }
+  ].flatMap(({ id, name, genreId }) => [
+    {
+      id: id === "horror" ? "horror-movies" : id + "-movies",
+      type: "movie", name: name + " - أفلام", source: "genre", genreId
+    },
+    {
+      id: id === "horror" ? "horror-series" : id + "-series",
+      type: "series", name: name + " - مسلسلات", source: "genre", genreId
+    }
   ])
 ];
 const VERIFIED_SOURCE_CATALOGS = [
@@ -63,7 +72,7 @@ const VERIFIED_SOURCE_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.6",
+  version: "1.3.7",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -655,7 +664,7 @@ export default {
       if (!["movie", "series"].includes(type)) return json({ error: "Unsupported catalog type" }, 404);
       const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
         VERIFIED_SOURCE_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
-        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
+        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection", "genre"].includes(catalog.source));
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       // Curated feeds remain callable by catalog URL, but are not advertised in the manifest.
       // This keeps them available without adding extra shelves to Nuvio home.
