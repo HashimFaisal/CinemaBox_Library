@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.1");
+  assert.equal(body.version, "1.4.2");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.1");
+  assert.equal(manifest.version, "1.4.2");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -27,16 +27,15 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   assert.equal(manifest.catalogs.length, 48);
   assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 48);
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ ننصح بها");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ أفلام ننصح بها");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new").name, "📺 الأحدث");
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-arabic-movies").name, "عربية");
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-foreign-series").name, "أجنبية");
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-movies").name, "برامج حوارية");
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-series").name, "برامج حوارية");
-  assert.ok(manifest.catalogs.every(catalog => {
-    const mediaLabel = catalog.type === "movie" ? "أفلام" : "مسلسلات";
-    return !catalog.name.includes(mediaLabel);
-  }), "manifest titles should leave the media type to Nuvio's automatic label");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-arabic-movies").name, "أفلام عربية");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-foreign-series").name, "مسلسلات أجنبية");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-movies").name, "أفلام برامج حوارية");
+  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-series").name, "مسلسلات برامج حوارية");
+  assert.ok(manifest.catalogs.every(catalog =>
+    !catalog.name.endsWith(" - أفلام") && !catalog.name.endsWith(" - مسلسلات")
+  ), "media type labels should not be left at the end of catalog names");
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
@@ -465,7 +464,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.1/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.2/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");

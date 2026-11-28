@@ -11,10 +11,10 @@ const HOME_CATALOGS = [
   { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
   { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
   { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
-  { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
-  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
+  { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
+  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", source: "home", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "home", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
 ];
 const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
@@ -100,21 +100,26 @@ function catalogDisplayName(name, type) {
   const mediaWord = type === "movie"
     ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
     : "(?:المسلسلات|مسلسلات|مسلسل)";
-  const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
+  const canonicalMediaWord = type === "movie" ? "أفلام" : "مسلسلات";
   const original = String(name || "").trim();
   const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
   const body = original.slice(prefix.length).trim();
-  let cleaned = body.replace(mediaWords, " ")
-    .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
+  const trailingMedia = new RegExp("(?:\\s*[-–—|]\\s*|\\s+)(" + mediaWord + ")\\s*$");
+  const match = body.match(trailingMedia);
+  let cleaned = body;
+  if (body === "أحدث المسلسلات" || body === "أحدث مسلسلات" ||
+      body === "الاحدث المسلسلات" || body === "الاحدث مسلسلات") return prefix + "الأحدث";
+  if (match && !new RegExp("^" + mediaWord + "(?:\\s|$)").test(body)) {
+    cleaned = canonicalMediaWord + " " + body.slice(0, match.index).trim();
+  }
+  cleaned = cleaned.replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
   if (/^(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = "الأحدث";
   if (/^كل$/.test(cleaned)) cleaned = "الكل";
-  // Nuvio appends the catalog media type to displayed names; keep it out
-  // of the manifest title to prevent repeated media labels.
   return prefix + (cleaned || body);
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.1",
+  version: "1.4.2",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
