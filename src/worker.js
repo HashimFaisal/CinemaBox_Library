@@ -297,7 +297,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     if (!title) return null;
     const year = yearOf(info.release_date || info.releaseDate || info.year || item.year);
     const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
-    const matched = /^tt\\d+$/i.test(directImdb)
+    const matched = /^tt\d+$/i.test(directImdb)
       ? { id: directImdb, name: title }
       : await findImdbMeta(catalog.type, title, year);
     if (!matched) return null;
