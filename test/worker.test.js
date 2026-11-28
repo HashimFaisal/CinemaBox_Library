@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.0");
+  assert.equal(body.version, "1.4.1");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.0");
+  assert.equal(manifest.version, "1.4.1");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -100,7 +100,7 @@ test("all ten native CinemaBox home sections are restored and return mapped cata
       assert.equal(response.status, 200, id);
       const body = await response.json();
       assert.equal(body.metas.length, 1, id);
-      assert.ok(/^tt\d+$/.test(body.metas[0].id), id);
+      assert.ok(/^cbx_\d+$/.test(body.metas[0].id), id);
     }
   } finally {
     globalThis.fetch = originalFetch;
@@ -175,7 +175,7 @@ test("native shelves keep source items when detail lookup fails and accept close
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["tt1234567", "tt7654321"]);
+    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["cbx_12", "tt1234567"]);
     assert.equal(body.metas.find(meta => meta.id === "tt1234567").poster, "https://img.test/one.jpg");
   } finally {
     globalThis.fetch = originalFetch;
