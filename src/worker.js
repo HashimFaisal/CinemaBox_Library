@@ -52,7 +52,7 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.4",
+  version: "1.3.5",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -473,7 +473,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       if (!section || section.id == null) return { metas: [] };
       state = {
         sectionId: String(section.id),
-        pageId: String(section.linker?.id ?? section.id),
+        pageId: String(section.id),
         nextPage: 1, buffer: [], seenSourceIds: [], done: false
       };
     }
