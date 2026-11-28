@@ -19,25 +19,16 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.9.0",
+  version: "1.0.0",
   name: "CinemaBox Library",
-  description: "Only the main sections provided by the CinemaBox home feed, plus Movies and Series search catalogs.",
+  description: "CinemaBox Library addon with no catalogs enabled yet.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
     { name: "catalog", types: ["movie", "series"], idPrefixes: ["tt"] },
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
   ],
-  catalogs: [
-    ...HOME_CATALOGS.map(catalog => ({
-      type: catalog.type, id: catalog.id, name: catalog.name, pageSize: PAGE_SIZE,
-      extra: [{ name: "genre", options: GENRE_OPTIONS }, { name: "skip" }]
-    })),
-    { type: "movie", id: "cinemabox-movies", name: "All CinemaBox Movies", pageSize: PAGE_SIZE,
-      extra: [{ name: "search" }, { name: "genre", options: GENRE_OPTIONS }, { name: "skip" }] },
-    { type: "series", id: "cinemabox-series", name: "All CinemaBox Series", pageSize: PAGE_SIZE,
-      extra: [{ name: "search" }, { name: "genre", options: GENRE_OPTIONS }, { name: "skip" }] }
-  ]
+  catalogs: []
 };
 
 function json(data, status = 200, headers = {}) {
@@ -541,9 +532,10 @@ export default {
       const type = decodeURIComponent(parts[1]);
       const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
       if (!["movie", "series"].includes(type)) return json({ metas: [] });
+      const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
+      if (!enabledCatalog) return json({ metas: [] });
       const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
-      if (!homeCatalog && !searchCatalog) return json({ metas: [] });
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
         try {
