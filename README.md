@@ -2,9 +2,9 @@
 
 A Nuvio catalog backed by the CinemaBox API.
 
-## Native CinemaBox home shelves
+## Main screen: original CinemaBox shelves only
 
-The manifest restores the ten native home sections that were previously removed:
+The public manifest exposes only the ten shelves resolved from CinemaBox's own `/api/v4/home` response:
 
 - Latest Movies — أحدث الأفلام
 - Latest Series — أحدث المسلسلات
@@ -17,18 +17,9 @@ The manifest restores the ten native home sections that were previously removed:
 - TV Shows — برامج التلفزيون
 - Cartoon — الكرتون
 
-These shelves are resolved against the current CinemaBox `/api/v4/home` response by section title rather than relying on hard-coded numeric section IDs. Each shelf follows CinemaBox's own section pagination endpoint and Nuvio's returned-item `skip` value.
+No extra feeds created by this library are advertised as main-screen sections. Platform and genre collections such as Marvel, Netflix, and HBO are not top-level shelves. Their content/source logic remains separate from the native home-screen list.
 
-## Additional catalogs
-
-The manifest also retains 28 additional feeds:
-- 2026 movie/series releases (latest feeds are already covered by the native shelves above).
-- Most-viewed movies and series.
-- Horror movies and series.
-- Verified native collection feeds: Netflix series, HBO series, Marvel movies and Disney movies.
-- Thriller, adventure, sci-fi, fantasy, crime, war, mystery, suspense and magic, each split into movie and series feeds.
-
-Six platform feeds that have no verified CinemaBox collection ID are no longer advertised as empty catalogs. Every extra parameter is optional so it does not prevent a shelf from appearing on the Nuvio home screen.
+The shelves are resolved against the current CinemaBox `/api/v4/home` response by section title, then use CinemaBox's own pagination endpoint and Nuvio's returned-item `skip` value.
 
 ## Metadata and paging
 
