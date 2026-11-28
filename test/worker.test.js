@@ -105,14 +105,25 @@ test("home catalogs extract shelves from the official Discover.sections response
   }
 });
 
-test("native home shelves load later pages from the official section endpoint", async () => {
+test("native shelves continue from the source cursor using Nuvio's returned-item skip", async () => {
   const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const memory = new Map();
+  globalThis.caches = { default: {
+    async match(request) {
+      const response = memory.get(typeof request === "string" ? request : request.url);
+      return response ? response.clone() : undefined;
+    },
+    async put(request, response) {
+      memory.set(typeof request === "string" ? request : request.url, response.clone());
+    }
+  }};
   let requestedSectionPage = "";
   globalThis.fetch = async input => {
     const url = new URL(input);
     if (url.pathname.endsWith("/home")) {
       return new Response(JSON.stringify({ sections: [
-        { id: 77, title: "Movies", data: [
+        { id: 77, title: "Movies", pagination: { total_pages: 3 }, data: [
           { id: "cinema-first-page", type: "MOVIE", title: "First page movie" }
         ] }
       ] }), { status: 200, headers: { "content-type": "application/json" } });
@@ -125,6 +136,12 @@ test("native home shelves load later pages from the official section endpoint", 
         status: 200, headers: { "content-type": "application/json" }
       });
     }
+    if (url.pathname.includes("/shows/shows/dynamic/cinema-first-page")) {
+      return new Response(JSON.stringify({ post_info: {
+        id: "cinema-first-page", type: "MOVIE", title: "First page movie",
+        release_date: "2025-01-01"
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (url.pathname.includes("/shows/shows/dynamic/cinema-second-page")) {
       return new Response(JSON.stringify({ post_info: {
         id: "cinema-second-page", type: "MOVIE", title: "Second page movie",
@@ -132,23 +149,33 @@ test("native home shelves load later pages from the official section endpoint", 
       } }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.hostname === "v3-cinemeta.strem.io") {
+      const first = url.href.includes(encodeURIComponent("First page movie"));
       return new Response(JSON.stringify({ metas: [
-        { id: "tt9000002", type: "movie", name: "Second page movie", releaseInfo: "2025" }
+        { id: first ? "tt9000001" : "tt9000002", type: "movie",
+          name: first ? "First page movie" : "Second page movie", releaseInfo: "2025" }
       ] }), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response("not found", { status: 404 });
   };
   try {
-    const response = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=20"
+    const firstResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
     ));
-    assert.equal(response.status, 200);
-    const body = await response.json();
+    const firstBody = await firstResponse.json();
+    assert.equal(firstBody.metas.length, 1);
+    assert.equal(firstBody.metas[0].id, "tt9000001");
+
+    const nextResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=1"
+    ));
+    const nextBody = await nextResponse.json();
     assert.equal(requestedSectionPage, "?page_size=20&page_number=2");
-    assert.equal(body.metas.length, 1);
-    assert.equal(body.metas[0].id, "tt9000002");
+    assert.equal(nextBody.metas.length, 1);
+    assert.equal(nextBody.metas[0].id, "tt9000002");
   } finally {
     globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
   }
 });
 
