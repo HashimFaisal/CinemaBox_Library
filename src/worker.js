@@ -506,7 +506,7 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
     if (!page.items.length) { state.done = true; break; }
     const candidates = page.items.filter(item => {
       if (!item || item.id == null || seen.has(String(item.id))) return false;
-      const kind = String(item.type || "").toUpperCase();
+      const kind = String(item.type || item.show_type || "").toUpperCase();
       const valid = catalog.type === "movie"
         ? ["MOVIE", "FILM"].includes(kind)
         : ["SERIES", "TV", "SHOW"].includes(kind);
