@@ -14,9 +14,15 @@ const CURATED_CATALOGS = [
   { id: "most-viewed-series", type: "series", name: "الأكثر مشاهدة - مسلسلات", sort: "views", categoryId: "20" },
   { id: "horror-movies", type: "movie", name: "الرعب - أفلام", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "18" },
   { id: "horror-series", type: "series", name: "الرعب - مسلسلات", filter: "genre", genre: "Horror", sort: "release_date", categoryId: "20" },
-  ...["Apple TV", "Netflix", "HBO", "Marvel", "Disney"].flatMap((brand, index) => [
-    { id: ["apple-tv-movies","netflix-movies","hbo-movies","marvel-movies","disney-movies"][index], type: "movie", name: brand + " أفلام", source: "home", sectionKeyword: brand },
-    { id: ["apple-tv-series","netflix-series","hbo-series","marvel-series","disney-series"][index], type: "series", name: brand + " مسلسلات", source: "home", sectionKeyword: brand }
+  ...[
+    { brand: "Apple TV", movieId: null, seriesId: null },
+    { brand: "Netflix", movieId: null, seriesId: 27 },
+    { brand: "HBO", movieId: null, seriesId: 32 },
+    { brand: "Marvel", movieId: 6, seriesId: null },
+    { brand: "Disney", movieId: 25, seriesId: null }
+  ].flatMap(({ brand, movieId, seriesId }) => [
+    { id: brand === "Apple TV" ? "apple-tv-movies" : brand.toLowerCase() + "-movies", type: "movie", name: brand + " أفلام", source: "collection", collectionId: movieId },
+    { id: brand === "Apple TV" ? "apple-tv-series" : brand.toLowerCase() + "-series", type: "series", name: brand + " مسلسلات", source: "collection", collectionId: seriesId }
   ]),
   ...[
     ["thriller", "الإثارة", "Thriller"],
@@ -327,6 +333,58 @@ function matchesHomeSection(section, catalog) {
   if (seriesLabel && catalog.type !== "series") return false;
   return true;
 }
+async function fetchCollectionPage(collectionId, pageNumber) {
+  const path = "/shows/collections/" + encodeURIComponent(collectionId) +
+    "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  let lastError;
+  for (const base of API_BASES) {
+    try {
+      const data = await fetchJson(base + path);
+      return {
+        items: Array.isArray(data.results) ? data.results : [],
+        currentPage: Number(data.pagination?.current_page) || pageNumber,
+        totalPages: Number(data.pagination?.total_pages) || 0
+      };
+    } catch (error) { lastError = error; }
+  }
+  throw lastError || new Error("CinemaBox collection pagination unavailable");
+}
+async function buildCollectionCatalog(requestUrl, catalog, extras) {
+  if (catalog.collectionId == null) return { metas: [] };
+  const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
+  let state = await readShelfState(requestUrl, catalog.id, skip);
+  if (!state || state.collectionId !== String(catalog.collectionId)) {
+    state = { collectionId: String(catalog.collectionId), nextPage: 1, buffer: [], seenSourceIds: [], done: false };
+  }
+  state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
+  state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
+  const seen = new Set(state.seenSourceIds.map(String));
+  let scannedPages = 0;
+  while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
+    const page = await fetchCollectionPage(catalog.collectionId, state.nextPage);
+    const currentPage = state.nextPage++;
+    scannedPages++;
+    if (!page.items.length) { state.done = true; break; }
+    const candidates = page.items.filter(item => {
+      if (!item || item.id == null || seen.has(String(item.id))) return false;
+      const kind = String(item.type || "").toUpperCase();
+      const valid = catalog.type === "movie" ? kind === "MOVIE" : kind === "SERIES";
+      if (valid) seen.add(String(item.id));
+      return valid;
+    });
+    const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, "", null));
+    state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
+    if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
+      state.done = true;
+    }
+    if (state.buffer.length > 0) break;
+    if (currentPage >= 100) state.done = true;
+  }
+  const metas = state.buffer.splice(0, PAGE_SIZE);
+  state.seenSourceIds = [...seen].slice(-1000);
+  await writeShelfState(requestUrl, catalog.id, skip + metas.length, state);
+  return { metas };
+}
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
@@ -502,14 +560,16 @@ export default {
       if (!["movie", "series"].includes(type)) return json({ metas: [] });
       const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
       if (!enabledCatalog) return json({ metas: [] });
-      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
-        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && catalog.source === "home");
+      const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
+        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
         try {
-          const result = homeCatalog
-            ? await buildHomeCatalog(request.url, homeCatalog, extras)
+          const result = nativeCatalog
+            ? nativeCatalog.source === "collection"
+              ? await buildCollectionCatalog(request.url, nativeCatalog, extras)
+              : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
           return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=60, s-maxage=600" : "no-store" });
         } catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
