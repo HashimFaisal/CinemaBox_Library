@@ -1,6 +1,8 @@
 name: Deploy CinemaBox Library
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
