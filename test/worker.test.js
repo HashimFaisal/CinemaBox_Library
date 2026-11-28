@@ -16,8 +16,8 @@ test("manifest declares the approved curated catalog set", async () => {
   const manifest = await response.json();
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.equal(manifest.version, "0.2.0");
-  assert.equal(manifest.catalogs.length, 27);
-  for (const id of ["cinemabox-movies-2026", "cinemabox-series-2026", "cinemabox-horror-movies-2026", "cinemabox-horror-series-2026", "cinemabox-iraq-trending", "cinemabox-netflix-movies", "cinemabox-apple-tv-plus-series", "cinemabox-prime-video-movies", "cinemabox-disney-plus-series", "cinemabox-hbo-movies", "cinemabox-paramount-plus-series", "cinemabox-hulu-movies", "cinemabox-warner-bros", "cinemabox-universal-pictures", "cinemabox-sony-pictures", "cinemabox-lionsgate", "cinemabox-20th-century-studios", "cinemabox-mgm"]) {
+  assert.equal(manifest.catalogs.length, 28);
+  for (const id of ["cinemabox-movies-2026", "cinemabox-series-2026", "cinemabox-arabic-series", "cinemabox-horror-movies-2026", "cinemabox-horror-series-2026", "cinemabox-iraq-trending", "cinemabox-netflix-movies", "cinemabox-apple-tv-plus-series", "cinemabox-prime-video-movies", "cinemabox-disney-plus-series", "cinemabox-hbo-movies", "cinemabox-paramount-plus-series", "cinemabox-hulu-movies", "cinemabox-warner-bros", "cinemabox-universal-pictures", "cinemabox-sony-pictures", "cinemabox-lionsgate", "cinemabox-20th-century-studios", "cinemabox-mgm"]) {
     assert.ok(manifest.catalogs.some(c => c.id === id), "missing " + id);
   }
   assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "skip")));
