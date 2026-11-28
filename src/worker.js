@@ -242,14 +242,12 @@ async function getSeriesDetails(item) {
           !["TV", "SERIES", "SHOW"].includes(String(info.type || "").toUpperCase())) continue;
       const sections = Array.isArray(payload.sections) ? payload.sections : [];
       const seasonSection = sections.find(section => {
-        const marker = String(section?.section_type || section?.title || "").toLowerCase();
+        const marker = (String(section?.section_type || "") + " " + String(section?.title || "")).toLowerCase();
         return marker.includes("season") && Array.isArray(section?.data);
       });
-      let seasons = (seasonSection?.data || []).filter(season =>
+      const seasons = (seasonSection?.data || []).filter(season =>
         season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
-      if (!seasons.length && info.current_season_id != null) {
-        seasons = [{ id: info.current_season_id, title: "1" }];
-      }
+      // Do not fall back to current_season_id: that would silently omit earlier seasons.
       if (!seasons.length) continue;
       const collected = [];
       const seen = new Set();
