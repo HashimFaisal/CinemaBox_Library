@@ -41,7 +41,7 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.2.0",
+  version: "1.2.1",
   name: "CinemaBox Library",
   description: "CinemaBox Library: latest releases, years, popularity, native CinemaBox platform shelves and genres.",
   types: ["movie", "series"],
