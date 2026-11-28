@@ -323,18 +323,18 @@ async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
     encodeURIComponent(catalogId) + "/" + nextSkip);
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
-async function readSourceMeta(type, sourceId) {
+async function readSourceMeta(type, sourceId, requestUrl) {
   if (typeof caches === "undefined" || !caches.default) return null;
-  const key = new Request("https://cinemabox-library.internal/__source-meta/" +
-    MANIFEST.version + "/" + encodeURIComponent(type) + "/" + encodeURIComponent(sourceId));
+  const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
   const response = await caches.default.match(key);
   if (!response) return null;
   try { return await response.json(); } catch (_) { return null; }
 }
-async function writeSourceMeta(type, sourceId, info) {
+async function writeSourceMeta(type, sourceId, info, requestUrl) {
   if (typeof caches === "undefined" || !caches.default || sourceId == null || !info) return;
-  const key = new Request("https://cinemabox-library.internal/__source-meta/" +
-    MANIFEST.version + "/" + encodeURIComponent(type) + "/" + encodeURIComponent(sourceId));
+  const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
   await caches.default.put(key, json(info, 200, { "cache-control": "public, max-age=3600" }));
 }
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
@@ -364,7 +364,7 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl) {
   const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
@@ -380,7 +380,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
-  await writeSourceMeta(catalog.type, item.id, info);
+  await writeSourceMeta(catalog.type, item.id, info, requestUrl);
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: matched?.poster || image || undefined,
@@ -443,7 +443,7 @@ async function buildCollectionCatalog(requestUrl, catalog, extras) {
       if (valid) seen.add(String(item.id));
       return valid;
     });
-    const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, "", null));
+    const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, "", null, requestUrl));
     state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
     if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
       state.done = true;
@@ -510,7 +510,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         if (validType) seen.add(String(item.id));
         return validType;
       });
-      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre));
+      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, null, requestUrl));
       state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
@@ -579,7 +579,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
         : ["TV", "SERIES", "SHOW"].includes(kind);
       if (!validType || !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
-      return mapHomeItem(item, { type }, extras.genre || "", info);
+      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
     });
     for (const meta of pageMetas) {
       if (!meta || seen.has(meta.id)) continue;
@@ -655,7 +655,7 @@ export default {
         const sourceId = id.slice(4);
         try {
           const info = await getDetails({ id: sourceId }, type).catch(() => null) ||
-            await readSourceMeta(type, sourceId);
+            await readSourceMeta(type, sourceId, request.url);
           if (!info) return json({ meta: null });
           const kind = String(info.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
