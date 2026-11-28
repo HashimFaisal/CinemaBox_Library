@@ -33,10 +33,9 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-foreign-series").name, "مسلسلات أجنبية");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-movies").name, "أفلام برامج حوارية");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-series").name, "مسلسلات برامج حوارية");
-  assert.ok(manifest.catalogs.every(catalog => {
-    const mediaLabel = catalog.type === "movie" ? "أفلام" : "مسلسلات";
-    return !new RegExp("\\\\s[-–—|]\\\\s*" + mediaLabel + "$").test(catalog.name);
-  }), "media type labels should appear before the catalog name, not after it");
+  assert.ok(manifest.catalogs.every(catalog =>
+    !catalog.name.endsWith(" - أفلام") && !catalog.name.endsWith(" - مسلسلات")
+  ), "media type labels should not be left at the end of catalog names");
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
