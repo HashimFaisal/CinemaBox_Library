@@ -4,6 +4,17 @@ const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 10;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const HOME_CATALOGS = [
+  // Native CinemaBox shelves: these use the same section IDs as the official /home feed.
+  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", sectionId: 104 },
+  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", sectionId: 105 },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", sectionId: 144 },
+  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", sectionId: 98 },
+  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", sectionId: 112 },
+  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", sectionId: 101 },
+  { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", sectionId: 106 },
+  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", sectionId: 118 },
+  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", sectionId: 107 },
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", sectionId: 108 },
   { id: "cinemabox-movies-2026", type: "movie", name: "أفلام 2026", filter: "year" },
   { id: "cinemabox-series-2026", type: "series", name: "مسلسلات 2026", filter: "year" },
   { id: "cinemabox-horror-movies-2026", type: "movie", name: "أفلام الرعب 2026", filter: "horror-2026" },
@@ -35,9 +46,9 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.2.0",
+  version: "0.3.0",
   name: "CinemaBox Library",
-  description: "Curated CinemaBox catalogs for 2026 releases, horror, streaming-platform productions and major studios. Iraq popularity is shown only when regional metrics are available.",
+  description: "CinemaBox native home shelves plus curated catalogs for 2026 releases, horror, Arabic series, streaming platforms and major studios. Iraq popularity is shown only when regional metrics are available.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
@@ -298,9 +309,12 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const home = await fetchCinemaBoxHome();
   const sections = extractHomeSections(home);
+  const isNativeSection = Number.isInteger(catalog.sectionId);
   const candidates = [];
   const seenSourceIds = new Set();
-  for (const section of sections) {
+  if (isNativeSection) {
+    const section = sections.find(entry => Number(entry?.id) === catalog.sectionId);
+    if (!section) return { metas: [] };
     for (const item of extractSectionItems(section)) {
       if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
       const kind = String(item.type || item.show_type || "").toUpperCase();
@@ -311,11 +325,29 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       seenSourceIds.add(String(item.id));
       candidates.push(item);
     }
+  } else {
+    for (const section of sections) {
+      for (const item of extractSectionItems(section)) {
+        if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
+        const kind = String(item.type || item.show_type || "").toUpperCase();
+        const validType = catalog.type === "movie"
+          ? (!kind || ["MOVIE", "FILM"].includes(kind))
+          : (!kind || ["SERIES", "TV", "SHOW"].includes(kind));
+        if (!validType) continue;
+        seenSourceIds.add(String(item.id));
+        candidates.push(item);
+      }
+    }
   }
-  const page = candidates.slice(0, 180);
+  // Native shelves page directly through the matching upstream section. Curated shelves
+  // scan a bounded cross-section sample before applying their metadata filters.
+  const page = isNativeSection
+    ? candidates.slice(skip, skip + PAGE_SIZE)
+    : candidates.slice(0, 180);
   const mapped = await mapLimit(page, 6, async item => {
     const info = await getDetails(item, catalog.type).catch(() => null);
-    if (!info || !matchesCuratedCatalog(catalog, info, item)) return null;
+    if (!info) return null;
+    if (!isNativeSection && !matchesCuratedCatalog(catalog, info, item)) return null;
     const title = String(info.title || item.title || item.name || "").trim();
     if (!title) return null;
     const year = yearOf(info.release_date || info.releaseDate || info.year || item.year);
@@ -339,7 +371,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   });
   const unique = new Set();
   const metas = mapped.filter(meta => meta && !unique.has(meta.id) && unique.add(meta.id));
-  return { metas: metas.slice(skip, skip + PAGE_SIZE) };
+  return { metas: isNativeSection ? metas.slice(0, PAGE_SIZE) : metas.slice(skip, skip + PAGE_SIZE) };
 }
 async function buildCatalog(requestUrl, type, extras) {
   const term = String(extras.search || "").trim();
