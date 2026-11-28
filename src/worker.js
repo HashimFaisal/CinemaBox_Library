@@ -108,7 +108,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.0",
+  version: "1.4.1",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -420,7 +420,7 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = true) {
   const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
@@ -429,7 +429,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
   const matched = /^tt\d{7,10}$/i.test(directImdb)
     ? { id: directImdb, name: title }
-    : await findImdbMeta(catalog.type, title, year);
+    : resolveImdb ? await findImdbMeta(catalog.type, title, year) : null;
   // Preserve valid source records even when Cinemeta cannot verify an IMDb match.
   const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
   if (!outputId) return null;
@@ -514,7 +514,7 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
       return valid;
     });
     const mapped = await mapLimit(candidates, 6, item =>
-      mapHomeItem(item, catalog, "", null, requestUrl));
+      mapHomeItem(item, catalog, "", item, requestUrl, false));
     state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
     if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
       state.done = true;
@@ -579,7 +579,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         if (validType) seen.add(String(item.id));
         return validType;
       });
-      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, null, requestUrl));
+      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl, false));
       state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
