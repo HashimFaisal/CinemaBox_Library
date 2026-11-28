@@ -3,11 +3,23 @@ const CINEMETA = "https://v3-cinemeta.strem.io";
 const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 10;
 const SOURCE_PAGES_PER_REQUEST = 2;
+const HOME_CATALOGS = [
+  { id: "cinemabox-featured-movies", sectionId: 144, type: "movie", name: "Featured" },
+  { id: "cinemabox-trending-series", sectionId: 98, type: "series", name: "Trend series" },
+  { id: "cinemabox-movies-must-see", sectionId: 112, type: "movie", name: "Movies must see" },
+  { id: "cinemabox-movies-new", sectionId: 104, type: "movie", name: "Movies" },
+  { id: "cinemabox-series-new", sectionId: 105, type: "series", name: "Series" },
+  { id: "cinemabox-shows-must-watch", sectionId: 101, type: "series", name: "Shows You Must Watch" },
+  { id: "cinemabox-anime", sectionId: 106, type: "series", name: "Anime" },
+  { id: "cinemabox-top-anime", sectionId: 118, type: "series", name: "Top Anime" },
+  { id: "cinemabox-tv-shows", sectionId: 107, type: "series", name: "TV-SHOW" },
+  { id: "cinemabox-cartoon", sectionId: 108, type: "series", name: "Carton" }
+];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.1.1",
+  version: "0.1.2",
   name: "CinemaBox Library",
-  description: "Catalog of titles listed by CinemaBox, matched to IMDb IDs.",
+  description: "CinemaBox home sections: featured, latest movies and series, trending, anime and curated collections.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
@@ -15,9 +27,13 @@ const MANIFEST = {
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
   ],
   catalogs: [
-    { type: "movie", id: "cinemabox-movies", name: "CinemaBox Movies", pageSize: PAGE_SIZE,
+    ...HOME_CATALOGS.map(catalog => ({
+      type: catalog.type, id: catalog.id, name: catalog.name, pageSize: PAGE_SIZE,
+      extra: [{ name: "skip" }]
+    })),
+    { type: "movie", id: "cinemabox-movies", name: "All CinemaBox Movies", pageSize: PAGE_SIZE,
       extra: [{ name: "search" }, { name: "skip" }] },
-    { type: "series", id: "cinemabox-series", name: "CinemaBox Series", pageSize: PAGE_SIZE,
+    { type: "series", id: "cinemabox-series", name: "All CinemaBox Series", pageSize: PAGE_SIZE,
       extra: [{ name: "search" }, { name: "skip" }] }
   ]
 };
@@ -148,6 +164,73 @@ async function writeCatalogState(requestUrl, type, term, state) {
     encodeURIComponent(type) + "/" + encodeURIComponent(term));
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
+async function fetchCinemaBoxHome() {
+  let lastError;
+  for (const base of API_BASES) {
+    try { return await fetchJson(base + "/home"); }
+    catch (error) { lastError = error; }
+  }
+  throw lastError || new Error("CinemaBox home API unavailable");
+}
+function extractHomeSections(payload) {
+  const candidates = [
+    payload, payload?.data, payload?.sections, payload?.result,
+    payload?.data?.sections, payload?.result?.sections
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+  }
+  return [];
+}
+function extractSectionItems(section) {
+  const candidates = [section?.data, section?.items, section?.results, section?.shows];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+    if (Array.isArray(candidate?.data)) return candidate.data;
+    if (Array.isArray(candidate?.results)) return candidate.results;
+  }
+  return [];
+}
+async function buildHomeCatalog(requestUrl, catalog, extras) {
+  const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
+  const home = await fetchCinemaBoxHome();
+  const sections = extractHomeSections(home);
+  const section = sections.find(item => Number(item?.id) === catalog.sectionId);
+  if (!section) return { metas: [] };
+  const items = extractSectionItems(section)
+    .filter(item => item && item.id != null)
+    .filter(item => {
+      const kind = String(item.type || item.show_type || "").toUpperCase();
+      return !kind || (catalog.type === "movie"
+        ? ["MOVIE", "FILM"].includes(kind)
+        : ["SERIES", "TV", "SHOW"].includes(kind));
+    });
+  const page = items.slice(skip, skip + PAGE_SIZE);
+  const mapped = await mapLimit(page, 6, async item => {
+    const info = await getDetails(item, catalog.type).catch(() => null);
+    const title = String(info?.title || item.title || item.name || "").trim();
+    if (!title) return null;
+    const year = yearOf(info?.release_date || item.release_date || item.year);
+    const matched = await findImdbMeta(catalog.type, title, year);
+    if (!matched) return null;
+    const image = info?.image || item.image || item.poster || item.style?.image;
+    const background = info?.background_image || item.background_image || item.style?.background;
+    const rating = info?.rating?.value ?? item.rating?.value ?? item.rating;
+    return {
+      id: matched.id, type: catalog.type, name: matched.name || title,
+      poster: matched.poster || image || undefined,
+      background: matched.background || background || undefined,
+      description: info?.description || item.description || undefined,
+      releaseInfo: matched.releaseInfo || year || undefined,
+      genres: Array.isArray(info?.genres) ? info.genres :
+        (Array.isArray(item.genres) ? item.genres : undefined),
+      imdbRating: rating == null ? undefined : String(rating)
+    };
+  });
+  const seen = new Set();
+  const metas = mapped.filter(meta => meta && !seen.has(meta.id) && seen.add(meta.id));
+  return { metas };
+}
 async function buildCatalog(requestUrl, type, extras) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
@@ -217,12 +300,18 @@ export default {
     if (parts[0] === "catalog" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
       const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
-      const expected = type === "movie" ? "cinemabox-movies" : "cinemabox-series";
-      if (!["movie", "series"].includes(type) || id !== expected) return json({ metas: [] });
+      if (!["movie", "series"].includes(type)) return json({ metas: [] });
+      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
+      const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
+      if (!homeCatalog && !searchCatalog) return json({ metas: [] });
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
-        try { return json(await buildCatalog(request.url, type, extras)); }
-        catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
+        try {
+          const result = homeCatalog
+            ? await buildHomeCatalog(request.url, homeCatalog, extras)
+            : await buildCatalog(request.url, type, extras);
+          return json(result);
+        } catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
       });
     }
     if (parts[0] === "meta" && parts.length >= 3) {
