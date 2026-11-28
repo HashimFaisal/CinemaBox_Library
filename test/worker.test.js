@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.2");
+  assert.equal(body.version, "1.4.3");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.2");
+  assert.equal(manifest.version, "1.4.3");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -464,7 +464,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.2/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.4.3/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
@@ -568,5 +568,26 @@ test("short home preview shelves continue through the section pagination endpoin
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
+  }
+});
+
+
+test("IMDb metadata route accepts valid tt identifiers and returns Cinemeta metadata", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/meta/movie/tt0133093.json");
+    return Response.json({ meta: { id: "tt0133093", type: "movie", name: "The Matrix" } });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/movie/tt0133093.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.meta.id, "tt0133093");
+    assert.equal(body.meta.name, "The Matrix");
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
