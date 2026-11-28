@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.7");
+  assert.equal(body.version, "1.3.8");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.7");
+  assert.equal(manifest.version, "1.3.8");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -24,9 +24,9 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
     "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
     "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
   ];
-  assert.equal(manifest.catalogs.length, 19);
+  assert.equal(manifest.catalogs.length, 48);
   assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
-  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 19);
+  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 48);
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
@@ -168,7 +168,7 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
       "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
     ];
     assert.deepEqual(manifest.catalogs.slice(0, 10).map(item => item.id), originalIds);
-    assert.equal(manifest.catalogs.length, 19);
+    assert.equal(manifest.catalogs.length, 48);
 
     for (const [type, id, expectedId, expectedPath] of [
       ["movie", "cinemabox-category-arabic-movies", "tt1234501", "/api/v4/categories/24/shows/more"],
@@ -338,7 +338,7 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.equal(manifest.catalogs.length, 19);
+  assert.equal(manifest.catalogs.length, 48);
 });
 
 
