@@ -97,14 +97,19 @@ const VERIFIED_SOURCE_CATALOGS = [
   { id: "cinemabox-collection-top-250-movies", type: "movie", name: "🏆 أفضل 250 فيلماً", source: "collection", collectionId: 19 }
 ];
 function catalogDisplayName(name, type) {
-  const mediaWords = type === "movie"
-    ? /(?:^|\s)(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)(?=\s|$)/g
-    : /(?:^|\s)(?:المسلسلات|مسلسلات|مسلسل)(?=\s|$)/g;
-  let cleaned = String(name || "").replace(mediaWords, " ")
+  const mediaWord = type === "movie"
+    ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
+    : "(?:المسلسلات|مسلسلات|مسلسل)";
+  const mediaWords = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)", "g");
+  const original = String(name || "").trim();
+  const hasMediaWord = new RegExp("(?:^|\\s)" + mediaWord + "(?=\\s|$)").test(original);
+  let cleaned = original.replace(mediaWords, " ")
     .replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (/(^|\s)(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = cleaned.replace(/(?:أحدث|الاحدث)$/, "الأحدث");
-  if (/(^|\s)كل$/.test(cleaned)) cleaned = cleaned.replace(/كل$/, "الكل");
-  return cleaned || String(name || "");
+  if (!hasMediaWord) return cleaned || original;
+  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) return "الأحدث";
+  if (/^كل$/.test(cleaned)) return "الكل";
+  const mediaLabel = type === "movie" ? "أفلام" : "مسلسلات";
+  return cleaned ? mediaLabel + " " + cleaned : mediaLabel;
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
