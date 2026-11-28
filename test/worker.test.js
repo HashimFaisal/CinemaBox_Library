@@ -111,9 +111,9 @@ test("native shelves keep source items when detail lookup fails and accept close
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [section] } });
-    const detail = url.pathname.match(/\\/shows\\/shows\\/dynamic\\/(\\d+)$/);
-    if (detail?.[1] === "11") return new Response("detail unavailable", { status: 503 });
-    if (detail?.[1] === "12") return Response.json({ post_info: {
+    const detailId = url.pathname.includes("/shows/shows/dynamic/") ? url.pathname.split("/").pop() : "";
+    if (detailId === "11") return new Response("detail unavailable", { status: 503 });
+    if (detailId === "12") return Response.json({ post_info: {
       id: "12", type: "MOVIE", title: "The Example Movie", release_date: "2024-01-01"
     }});
     if (url.hostname === "v3-cinemeta.strem.io") return Response.json({ metas: [{
