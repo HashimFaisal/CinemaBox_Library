@@ -1,6 +1,8 @@
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const PAGE_SIZE = 20;
+const SOURCE_PAGE_SIZE = 10;
+const SOURCE_PAGES_PER_REQUEST = 2;
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
   version: "0.1.0",
@@ -53,7 +55,7 @@ async function fetchJson(url) {
 }
 async function cinemaBoxSearch(type, term, page) {
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
-  const path = "/search?page_size=25&page_number=" + page + "&term=" + encodeURIComponent(term);
+  const path = "/search?page_size=" + SOURCE_PAGE_SIZE + "&page_number=" + page + "&term=" + encodeURIComponent(term);
   let lastError;
   for (const base of API_BASES) {
     try {
@@ -119,19 +121,39 @@ function parseExtras(raw) {
   }
   return out;
 }
-async function buildCatalog(type, extras) {
+async function readCatalogState(requestUrl, type, term) {
+  if (typeof caches === "undefined" || !caches.default) return { metas: [], nextPage: 1, done: false };
+  const url = new URL(requestUrl);
+  const key = new Request(url.origin + "/__internal/catalog-state/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(term));
+  const response = await caches.default.match(key);
+  if (!response) return { metas: [], nextPage: 1, done: false };
+  try { return await response.json(); }
+  catch (_) { return { metas: [], nextPage: 1, done: false }; }
+}
+async function writeCatalogState(requestUrl, type, term, state) {
+  if (typeof caches === "undefined" || !caches.default) return;
+  const url = new URL(requestUrl);
+  const key = new Request(url.origin + "/__internal/catalog-state/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(term));
+  await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
+}
+async function buildCatalog(requestUrl, type, extras) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
-  const collected = [];
-  const seen = new Set();
+  const state = await readCatalogState(requestUrl, type, term);
+  const collected = Array.isArray(state.metas) ? state.metas : [];
+  const seen = new Set(collected.map(meta => meta.id));
+  let nextPage = Math.max(1, Number(state.nextPage) || 1);
+  let done = Boolean(state.done);
 
-  // Nuvio's skip is based on returned metas, not CinemaBox's raw result count.
-  // Scan source pages until enough verified IMDb matches exist to honor that skip.
-  for (let sourcePage = 1; sourcePage <= 12 && collected.length < wantedCount; sourcePage++) {
-    const rows = await cinemaBoxSearch(type, term, sourcePage);
-    if (!rows.length) break;
-    const pageMetas = await mapLimit(rows, 8, async item => {
+  // Keep each Worker invocation under conservative subrequest limits.
+  for (let batch = 0; batch < SOURCE_PAGES_PER_REQUEST && !done &&
+      collected.length < wantedCount; batch++, nextPage++) {
+    const rows = await cinemaBoxSearch(type, term, nextPage);
+    if (!rows.length) { done = true; break; }
+    const pageMetas = await mapLimit(rows, 10, async item => {
       const info = await getDetails(item, type);
       if (!info) return null;
       const matched = await findImdbMeta(type, String(info.title || item.title || "").trim(),
@@ -152,8 +174,10 @@ async function buildCatalog(type, extras) {
       seen.add(meta.id);
       collected.push(meta);
     }
-    if (rows.length < 25) break;
+    if (rows.length < SOURCE_PAGE_SIZE) done = true;
   }
+
+  await writeCatalogState(requestUrl, type, term, { metas: collected, nextPage, done });
   return { metas: collected.slice(skip, skip + PAGE_SIZE) };
 }
 async function cachedResponse(request, loader) {
@@ -163,7 +187,7 @@ async function cachedResponse(request, loader) {
   const hit = await cache.match(key);
   if (hit) return hit;
   const response = await loader();
-  if (response.ok) await cache.put(key, response.clone());
+  if (response.ok && !String(response.headers.get("cache-control") || "").includes("no-store")) await cache.put(key, response.clone());
   return response;
 }
 export default {
@@ -185,7 +209,7 @@ export default {
       if (!["movie", "series"].includes(type) || id !== expected) return json({ metas: [] });
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
       return cachedResponse(request, async () => {
-        try { return json(await buildCatalog(type, extras)); }
+        try { return json(await buildCatalog(request.url, type, extras)); }
         catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
       });
     }
