@@ -4,7 +4,18 @@ const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 25;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
-const HOME_CATALOGS = [];
+const HOME_CATALOGS = [
+  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
+  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured Movies", "مميز", "مميزة", "مختارات"] },
+  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
+  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
+  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
+  { id: "cinemabox-anime", type: "series", name: "🎌 الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
+  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
+  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 الكرتون", source: "home", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
+];
 const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
   { id: "latest-series", type: "series", name: "أحدث المسلسلات", sort: "release_date", categoryId: "20" },
@@ -41,23 +52,28 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.2.1",
+  version: "1.3.0",
   name: "CinemaBox Library",
-  description: "CinemaBox Library: latest releases, years, popularity, native CinemaBox platform shelves and genres.",
+  description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
   resources: [
     { name: "catalog", types: ["movie", "series"] },
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
   ],
-  catalogs: CURATED_CATALOGS.map(({ id, type, name, source }) => ({
-    id,
-    type,
-    name,
-    pageSize: PAGE_SIZE,
-    extra: source === "collection"
-      ? [{ name: "skip" }]
-      : [{ name: "search" }, { name: "skip" }]
-  }))
+  catalogs: [
+    ...HOME_CATALOGS.map(({ id, type, name }) => ({
+      id, type, name, pageSize: PAGE_SIZE,
+      extra: [{ name: "skip", isRequired: false }]
+    })),
+    ...CURATED_CATALOGS
+      .filter(catalog => catalog.source !== "collection" || catalog.collectionId != null)
+      .map(({ id, type, name, source }) => ({
+        id, type, name, pageSize: PAGE_SIZE,
+        extra: source === "collection"
+          ? [{ name: "skip", isRequired: false }]
+          : [{ name: "search", isRequired: false }, { name: "skip", isRequired: false }]
+      }))
+  ]
 };
 
 function json(data, status = 200, headers = {}) {
@@ -564,9 +580,9 @@ export default {
     if (parts[0] === "catalog" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
       const id = decodeURIComponent(parts[2]).replace(/\.json$/i, "");
-      if (!["movie", "series"].includes(type)) return json({ metas: [] });
+      if (!["movie", "series"].includes(type)) return json({ error: "Unsupported catalog type" }, 404);
       const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
-      if (!enabledCatalog) return json({ metas: [] });
+      if (!enabledCatalog) return json({ error: "Catalog not found" }, 404);
       const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
         CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
@@ -579,7 +595,12 @@ export default {
               : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
           return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=60, s-maxage=600" : "no-store" });
-        } catch (_) { return json({ metas: [] }, 200, { "cache-control": "no-store" }); }
+        } catch (error) {
+          return json({
+            error: "upstream_unavailable",
+            message: String(error?.message || "CinemaBox catalog source unavailable").slice(0, 240)
+          }, 502, { "cache-control": "no-store" });
+        }
       });
     }
     if (parts[0] === "meta" && parts.length >= 3) {
