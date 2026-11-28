@@ -2,16 +2,27 @@
 
 Independent Nuvio catalog backed by the public CinemaBox API.
 
-## Implementation
+## Curated catalogs
 
-- CinemaBox search results are the source of truth for catalog membership.
-- Each candidate is checked against its CinemaBox detail record and media type.
-- Exact normalized title and compatible release year are required to match Cinemeta.
-- Only IMDb IDs (tt...) are published; CinemaBox numeric IDs are never exposed as Nuvio IDs.
+- 2026 movies and series, plus separate 2026 horror catalogs.
+- Arabic-language series, filtered by upstream language/original-language metadata.
+- Streaming-platform productions: Netflix, Apple TV+, Amazon Prime Video, Disney+, HBO, Paramount+ and Hulu. Movie and series feeds are separate internally because Nuvio catalogs are typed.
+- Major studio movie catalogs: Warner Bros., Universal Pictures, Sony Pictures, Lionsgate, 20th Century Studios and MGM.
+- **الأكثر رواجاً في العراق 🇮🇶** is reserved for a genuinely Iraq-specific popularity feed. The current CinemaBox API home response exposes global collections, not regional viewing counts, so this catalog intentionally returns an empty list rather than mislabel global popularity as Iraqi.
+
+## Data accuracy and implementation
+
+- CinemaBox home collections are the candidate source; each candidate is checked against its detail record and media type.
+- Year and horror catalogs require 2026 release metadata and an explicit horror genre.
+- Platform and studio catalogs require a matching production/network/studio/distributor field in upstream metadata. Merely mentioning a service in a title or synopsis is not enough.
+- Only exact normalized title matches from Cinemeta supply IMDb IDs when CinemaBox does not provide a valid IMDb ID.
 - No playback URLs are published. Playback remains the responsibility of the separate CinemaBox2 add-on.
-- Movie and series catalogs support Nuvio search and pagination extras.
-- Verified IMDb matches are accumulated in the Pages edge cache so Nuvio skip values count returned catalog entries, not raw CinemaBox rows.
+- Movie and series search catalogs support Nuvio search and pagination extras.
 - CORS, JSON responses, and HTTP caching are included.
+
+## Important coverage limitation
+
+Curated results can only include titles present in CinemaBox's current home collections and carrying the metadata needed for the relevant filter. This is not a complete industry-wide database or a claim that every qualifying title is indexed. Regional Iraq ranking remains disabled until a trustworthy Iraq-specific metric is exposed by the source.
 
 ## Deployment
 
@@ -23,4 +34,4 @@ This project uses Cloudflare Pages Functions. Pages Functions have working Cache
 
 ## Validation limits
 
-A catalog entry means that CinemaBox returned the title and its detail record confirmed the same ID and media type, and that an exact-title Cinemeta match supplied an IMDb ID. This proves catalog presence, not guaranteed playback on every account or network. The catalog does not copy or redistribute media files.
+A catalog entry means CinemaBox returned the title and its detail record confirmed the same ID and media type, the relevant metadata filter passed, and an exact-title Cinemeta match supplied an IMDb ID. This proves catalog presence, not guaranteed playback on every account or network.

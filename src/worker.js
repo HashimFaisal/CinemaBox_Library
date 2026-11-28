@@ -4,22 +4,40 @@ const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 10;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const HOME_CATALOGS = [
-  { id: "cinemabox-featured-movies", sectionId: 144, type: "movie", name: "Featured" },
-  { id: "cinemabox-trending-series", sectionId: 98, type: "series", name: "Trend series" },
-  { id: "cinemabox-movies-must-see", sectionId: 112, type: "movie", name: "Movies must see" },
-  { id: "cinemabox-movies-new", sectionId: 104, type: "movie", name: "Movies" },
-  { id: "cinemabox-series-new", sectionId: 105, type: "series", name: "Series" },
-  { id: "cinemabox-shows-must-watch", sectionId: 101, type: "series", name: "Shows You Must Watch" },
-  { id: "cinemabox-anime", sectionId: 106, type: "series", name: "Anime" },
-  { id: "cinemabox-top-anime", sectionId: 118, type: "series", name: "Top Anime" },
-  { id: "cinemabox-tv-shows", sectionId: 107, type: "series", name: "TV-SHOW" },
-  { id: "cinemabox-cartoon", sectionId: 108, type: "series", name: "Carton" }
+  { id: "cinemabox-movies-2026", type: "movie", name: "أفلام 2026", filter: "year" },
+  { id: "cinemabox-series-2026", type: "series", name: "مسلسلات 2026", filter: "year" },
+  { id: "cinemabox-horror-movies-2026", type: "movie", name: "أفلام الرعب 2026", filter: "horror-2026" },
+  { id: "cinemabox-horror-series-2026", type: "series", name: "مسلسلات الرعب 2026", filter: "horror-2026" },
+  { id: "cinemabox-arabic-series", type: "series", name: "المسلسلات العربية", filter: "arabic-series" },
+  { id: "cinemabox-iraq-trending", type: "movie", name: "الأكثر رواجاً في العراق 🇮🇶", filter: "iraq-trending" },
+  ...[
+    ["netflix", "إنتاج Netflix", "Netflix"],
+    ["apple-tv-plus", "إنتاج Apple TV+", "Apple TV+"],
+    ["prime-video", "إنتاج Amazon Prime Video", "Amazon Prime Video"],
+    ["disney-plus", "إنتاج Disney+", "Disney+"],
+    ["hbo", "إنتاج HBO", "HBO"],
+    ["paramount-plus", "إنتاج Paramount+", "Paramount+"],
+    ["hulu", "إنتاج Hulu", "Hulu"]
+  ].flatMap(([id, name, value]) => [
+    { id: "cinemabox-" + id + "-movies", type: "movie", name, filter: "platform", match: value },
+    { id: "cinemabox-" + id + "-series", type: "series", name, filter: "platform", match: value }
+  ]),
+  ...[
+    ["warner-bros", "أفلام Warner Bros.", "Warner Bros."],
+    ["universal-pictures", "أفلام Universal Pictures", "Universal Pictures"],
+    ["sony-pictures", "أفلام Sony Pictures", "Sony Pictures"],
+    ["lionsgate", "أفلام Lionsgate", "Lionsgate"],
+    ["20th-century-studios", "أفلام 20th Century Studios", "20th Century Studios"],
+    ["mgm", "أفلام MGM", "MGM"]
+  ].map(([id, name, match]) => ({
+    id: "cinemabox-" + id, type: "movie", name, filter: "company", match
+  }))
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.1.2",
+  version: "0.2.0",
   name: "CinemaBox Library",
-  description: "CinemaBox home sections: featured, latest movies and series, trending, anime and curated collections.",
+  description: "Curated CinemaBox catalogs for 2026 releases, horror, streaming-platform productions and major studios. Iraq popularity is shown only when regional metrics are available.",
   types: ["movie", "series"],
   idPrefixes: ["tt"],
   resources: [
@@ -191,48 +209,137 @@ function extractSectionItems(section) {
   }
   return [];
 }
+function collectMetadataValues(value, acceptedKeys, out = []) {
+  if (!value || typeof value !== "object") return out;
+  if (Array.isArray(value)) {
+    for (const entry of value) collectMetadataValues(entry, acceptedKeys, out);
+    return out;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (acceptedKeys.has(key.toLowerCase())) {
+      if (typeof child === "string" || typeof child === "number") out.push(String(child));
+      else if (Array.isArray(child)) {
+        for (const entry of child) {
+          if (typeof entry === "string" || typeof entry === "number") out.push(String(entry));
+          else if (entry && typeof entry === "object") {
+            for (const [nestedKey, nestedValue] of Object.entries(entry)) {
+              if (["name", "title", "company", "provider"].includes(nestedKey.toLowerCase()) &&
+                  (typeof nestedValue === "string" || typeof nestedValue === "number")) out.push(String(nestedValue));
+            }
+          }
+        }
+      } else if (child && typeof child === "object") {
+        for (const [nestedKey, nestedValue] of Object.entries(child)) {
+          if (["name", "title", "company", "provider"].includes(nestedKey.toLowerCase()) &&
+              (typeof nestedValue === "string" || typeof nestedValue === "number")) out.push(String(nestedValue));
+        }
+      }
+    }
+    if (child && typeof child === "object") collectMetadataValues(child, acceptedKeys, out);
+  }
+  return out;
+}
+function metadataGenres(info, item) {
+  const values = [];
+  for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
+    if (Array.isArray(source)) values.push(...source.map(value =>
+      typeof value === "string" ? value : String(value?.name || value?.title || "")));
+    else if (typeof source === "string") values.push(...source.split(/[,|]/));
+  }
+  return values.map(normalizeTitle).filter(Boolean);
+}
+function hasArabicLanguageMetadata(info, item) {
+  const accepted = new Set(["ar", "ara", "arabic", "العربية", "عربي"]);
+  const languageKeys = new Set([
+    "original_language", "originallanguage", "language", "languages",
+    "spoken_languages", "spokenlanguages", "iso_639_1", "iso6391",
+    "lang", "country", "origin_country", "origincountry"
+  ]);
+  const visit = (value, key = "") => {
+    if (value == null) return false;
+    if (Array.isArray(value)) return value.some(entry => visit(entry, key));
+    if (typeof value === "string" || typeof value === "number") {
+      const normalized = normalizeTitle(value);
+      return languageKeys.has(key.toLowerCase()) && accepted.has(normalized);
+    }
+    if (typeof value === "object") {
+      return Object.entries(value).some(([childKey, child]) => visit(child, childKey));
+    }
+    return false;
+  };
+  return visit(info) || visit(item);
+}
+function matchesCuratedCatalog(catalog, info, item) {
+  if (catalog.filter === "arabic-series") return hasArabicLanguageMetadata(info, item);
+  if (catalog.filter === "year" || catalog.filter === "horror-2026") {
+    const year = yearOf(info?.release_date || info?.releaseDate || info?.year ||
+      item?.release_date || item?.releaseDate || item?.year);
+    if (year !== "2026") return false;
+    if (catalog.filter === "horror-2026") {
+      return metadataGenres(info, item).some(genre => genre === "horror" || genre.includes("horror"));
+    }
+    return true;
+  }
+  if (catalog.filter === "platform" || catalog.filter === "company") {
+    const keys = new Set([
+      "production_companies", "productioncompanies", "production_company", "productioncompany",
+      "networks", "network", "studios", "studio", "production_house", "productionhouse",
+      "distributors", "distributor"
+    ]);
+    const needle = normalizeTitle(catalog.match);
+    return collectMetadataValues(info, keys).concat(collectMetadataValues(item, keys))
+      .some(value => normalizeTitle(value).includes(needle));
+  }
+  return false;
+}
 async function buildHomeCatalog(requestUrl, catalog, extras) {
+  // The upstream API currently exposes global home collections, not Iraq-specific viewing metrics.
+  if (catalog.filter === "iraq-trending") return { metas: [] };
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const home = await fetchCinemaBoxHome();
   const sections = extractHomeSections(home);
-  const section = sections.find(item => Number(item?.id) === catalog.sectionId);
-  if (!section) return { metas: [] };
-  const items = extractSectionItems(section)
-    .filter(item => item && item.id != null)
-    .filter(item => {
+  const candidates = [];
+  const seenSourceIds = new Set();
+  for (const section of sections) {
+    for (const item of extractSectionItems(section)) {
+      if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
       const kind = String(item.type || item.show_type || "").toUpperCase();
-      return !kind || (catalog.type === "movie"
-        ? ["MOVIE", "FILM"].includes(kind)
-        : ["SERIES", "TV", "SHOW"].includes(kind));
-    });
-  const page = items.slice(skip, skip + PAGE_SIZE);
+      const validType = catalog.type === "movie"
+        ? (!kind || ["MOVIE", "FILM"].includes(kind))
+        : (!kind || ["SERIES", "TV", "SHOW"].includes(kind));
+      if (!validType) continue;
+      seenSourceIds.add(String(item.id));
+      candidates.push(item);
+    }
+  }
+  const page = candidates.slice(0, 180);
   const mapped = await mapLimit(page, 6, async item => {
     const info = await getDetails(item, catalog.type).catch(() => null);
-    const title = String(info?.title || item.title || item.name || "").trim();
+    if (!info || !matchesCuratedCatalog(catalog, info, item)) return null;
+    const title = String(info.title || item.title || item.name || "").trim();
     if (!title) return null;
-    const year = yearOf(info?.release_date || item.release_date || item.year);
-    const directImdb = String(info?.imdb_id || info?.imdb || item.imdb_id || item.imdb || "").trim();
+    const year = yearOf(info.release_date || info.releaseDate || info.year || item.year);
+    const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
     const matched = /^tt\d+$/i.test(directImdb)
       ? { id: directImdb, name: title }
       : await findImdbMeta(catalog.type, title, year);
     if (!matched) return null;
-    const image = info?.image || item.image || item.poster || item.style?.image;
-    const background = info?.background_image || item.background_image || item.style?.background;
-    const rating = info?.rating?.value ?? item.rating?.value ?? item.rating;
+    const image = info.image || item.image || item.poster || item.style?.image;
+    const background = info.background_image || item.background_image || item.style?.background;
+    const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
     return {
       id: matched.id, type: catalog.type, name: matched.name || title,
       poster: matched.poster || image || undefined,
       background: matched.background || background || undefined,
-      description: info?.description || item.description || undefined,
+      description: info.description || item.description || undefined,
       releaseInfo: matched.releaseInfo || year || undefined,
-      genres: Array.isArray(info?.genres) ? info.genres :
-        (Array.isArray(item.genres) ? item.genres : undefined),
+      genres: Array.isArray(info.genres) ? info.genres : (Array.isArray(item.genres) ? item.genres : undefined),
       imdbRating: rating == null ? undefined : String(rating)
     };
   });
-  const seen = new Set();
-  const metas = mapped.filter(meta => meta && !seen.has(meta.id) && seen.add(meta.id));
-  return { metas };
+  const unique = new Set();
+  const metas = mapped.filter(meta => meta && !unique.has(meta.id) && unique.add(meta.id));
+  return { metas: metas.slice(skip, skip + PAGE_SIZE) };
 }
 async function buildCatalog(requestUrl, type, extras) {
   const term = String(extras.search || "").trim();
