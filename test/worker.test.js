@@ -33,8 +33,8 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-talk-shows-movies").name, "برامج حوارية");
   assert.ok(manifest.catalogs.every(catalog => !(
     catalog.type === "movie"
-      ? /(?:^|\\s)(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)(?:\\s|$)/.test(catalog.name)
-      : /(?:^|\\s)(?:المسلسلات|مسلسلات|مسلسل)(?:\\s|$)/.test(catalog.name)
+      ? /(?:^|\s)(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)(?:\s|$)/.test(catalog.name)
+      : /(?:^|\s)(?:المسلسلات|مسلسلات|مسلسل)(?:\s|$)/.test(catalog.name)
   )), "catalog names should not repeat the media type appended by Nuvio");
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
