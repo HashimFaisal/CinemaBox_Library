@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.1.0");
+  assert.equal(body.version, "1.2.0");
 });
 
 test("manifest exposes the curated movie and series catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.2.0");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.equal(manifest.catalogs.length, 36);
@@ -117,6 +117,88 @@ test("Magic series scan uses Cartoon category and verifies detail genres", async
     assert.ok(search);
     assert.equal(search.searchParams.get("category_id"), "39");
     assert.equal(search.searchParams.has("genre"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("platform shelves use native CinemaBox home sections and split by actual content type", async () => {
+  const originalFetch = globalThis.fetch;
+  const records = {
+    101: { type: "SERIES", title: "Lupin" },
+    102: { type: "MOVIE", title: "Netflix Sample Film" },
+    201: { type: "SERIES", title: "Betty" },
+    202: { type: "MOVIE", title: "HBO Sample Film" },
+    301: { type: "MOVIE", title: "Venom" },
+    302: { type: "SERIES", title: "Marvel Sample Series" },
+    401: { type: "MOVIE", title: "Coco" },
+    402: { type: "SERIES", title: "Disney Sample Series" },
+    501: { type: "MOVIE", title: "Apple TV Sample Film" },
+    502: { type: "SERIES", title: "Apple TV Sample Series" }
+  };
+  const brands = [
+    ["Netflix", 101, 102, 9001],
+    ["HBO", 201, 202, 9002],
+    ["Marvel", 301, 302, 9003],
+    ["Disney", 401, 402, 9004],
+    ["Apple TV", 501, 502, 9005]
+  ];
+  const sections = brands.map(([title, firstId, secondId, linkerId], index) => ({
+    id: 700 + index, title, type: "section", section_type: "poster",
+    linker: { id: linkerId, type: "section" },
+    data: [firstId, secondId].map(id => ({
+      id, type: records[id].type, title: records[id].title
+    }))
+  }));
+  const cases = [
+    ["series", "netflix-series", "Lupin"],
+    ["movie", "netflix-movies", "Netflix Sample Film"],
+    ["series", "hbo-series", "Betty"],
+    ["movie", "hbo-movies", "HBO Sample Film"],
+    ["movie", "marvel-movies", "Venom"],
+    ["series", "marvel-series", "Marvel Sample Series"],
+    ["movie", "disney-movies", "Coco"],
+    ["series", "disney-series", "Disney Sample Series"],
+    ["movie", "apple-tv-movies", "Apple TV Sample Film"],
+    ["series", "apple-tv-series", "Apple TV Sample Series"]
+  ];
+  const requested = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    requested.push(url);
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/home") {
+      return Response.json({ Discover: { sections } });
+    }
+    if (url.hostname === "pucinema.albox.co" && url.pathname.startsWith("/api/v4/shows/shows/dynamic/")) {
+      const id = Number(url.pathname.split("/").pop());
+      const record = records[id];
+      if (!record) throw new Error("Unknown CinemaBox fixture " + id);
+      return Response.json({ post_info: {
+        id, type: record.type, title: record.title, release_date: 1704067200000,
+        genres: ["Drama"], image: "https://images.example/" + id + ".jpg"
+      } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      const encoded = url.pathname.split("search=")[1] || "";
+      const title = decodeURIComponent(encoded.replace(/\.json$/i, ""));
+      return Response.json({ metas: [{
+        id: "tt" + String(1000000 + Object.keys(records).find(id => records[id].title === title)),
+        type: url.pathname.includes("/series/") ? "series" : "movie",
+        name: title, releaseInfo: "2024"
+      }] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+
+  try {
+    for (const [type, id, expectedTitle] of cases) {
+      const response = await worker.fetch(new Request(`https://example.test/catalog/${type}/${id}.json`));
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.deepEqual(body.metas.map(meta => meta.name), [expectedTitle], id);
+    }
+    assert.ok(requested.filter(url => url.pathname === "/api/v4/home").length >= cases.length);
+    assert.equal(requested.some(url => url.pathname.includes("/api/v4/search")), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
