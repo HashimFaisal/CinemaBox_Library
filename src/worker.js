@@ -5,7 +5,7 @@ const SOURCE_PAGE_SIZE = 10;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.1.0",
+  version: "0.1.1",
   name: "CinemaBox Library",
   description: "Catalog of titles listed by CinemaBox, matched to IMDb IDs.",
   types: ["movie", "series"],
@@ -32,10 +32,11 @@ function json(data, status = 200, headers = {}) {
   }});
 }
 function normalizeTitle(value) {
-  return String(value || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
-    .replace(/ى/g, "ي").replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/&/g, " and ").replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
-    .trim().replace(/\s+/g, " ");
+  return String(value || "").toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[ıİ]/g, "i").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
+    .replace(/ى/g, "ي").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, "")
+    .replace(/&/g, " and ").replace(/[^a-z0-9\\u0600-\\u06ff]+/g, " ")
+    .trim().replace(/\\s+/g, " ");
 }
 function yearOf(value) {
   if (value == null || value === "") return "";
@@ -55,7 +56,8 @@ async function fetchJson(url) {
 }
 async function cinemaBoxSearch(type, term, page) {
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
-  const path = "/search?page_size=" + SOURCE_PAGE_SIZE + "&page_number=" + page + "&term=" + encodeURIComponent(term);
+  const sourceType = type === "movie" ? "MOVIE" : "SERIES";
+  const path = "/search?page_size=" + SOURCE_PAGE_SIZE + "&page_number=" + page + "&term=" + encodeURIComponent(term) + "&type=" + sourceType;
   let lastError;
   for (const base of API_BASES) {
     try {
@@ -83,20 +85,28 @@ async function getDetails(item, type) {
   if (lastError) throw lastError;
   return null;
 }
+function titleCandidates(value) {
+  const full = String(value || "").trim();
+  const parts = full.split(/\\s+[-–—|/]\\s+/).map(part => part.trim()).filter(part => part.length > 2);
+  return [...new Set([full, ...parts])];
+}
 async function findImdbMeta(type, title, year) {
   if (!title) return null;
-  const url = CINEMETA + "/catalog/" + type + "/top/search=" + encodeURIComponent(title) + ".json";
-  const data = await fetchJson(url);
-  const wanted = normalizeTitle(title);
-  const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta => {
-    if (!meta || meta.type !== type || !/^tt\d+$/i.test(String(meta.id || ""))) return false;
-    if (normalizeTitle(meta.name) !== wanted) return false;
-    const candidateYear = yearOf(meta.releaseInfo);
-    return !year || !candidateYear || year === candidateYear;
-  });
-  matches.sort((a, b) => Number(year && yearOf(b.releaseInfo) === year) -
-    Number(year && yearOf(a.releaseInfo) === year));
-  return matches[0] || null;
+  for (const candidate of titleCandidates(title)) {
+    const url = CINEMETA + "/catalog/" + type + "/top/search=" + encodeURIComponent(candidate) + ".json";
+    let data;
+    try { data = await fetchJson(url); } catch (_) { continue; }
+    const wanted = normalizeTitle(candidate);
+    const matches = (Array.isArray(data.metas) ? data.metas : []).filter(meta =>
+      meta && meta.type === type && /^tt\\d+$/i.test(String(meta.id || "")) &&
+      normalizeTitle(meta.name) === wanted);
+    if (!matches.length) continue;
+    // Prefer the supplied year, but keep exact-title matches when provider years differ.
+    matches.sort((a, b) => Number(year && yearOf(b.releaseInfo) === year) -
+      Number(year && yearOf(a.releaseInfo) === year));
+    return matches[0];
+  }
+  return null;
 }
 async function mapLimit(items, limit, mapper) {
   const out = new Array(items.length);
@@ -124,7 +134,7 @@ function parseExtras(raw) {
 async function readCatalogState(requestUrl, type, term) {
   if (typeof caches === "undefined" || !caches.default) return { metas: [], nextPage: 1, done: false };
   const url = new URL(requestUrl);
-  const key = new Request(url.origin + "/__internal/catalog-state/" +
+  const key = new Request(url.origin + "/__internal/catalog-state/" + MANIFEST.version + "/" +
     encodeURIComponent(type) + "/" + encodeURIComponent(term));
   const response = await caches.default.match(key);
   if (!response) return { metas: [], nextPage: 1, done: false };
@@ -183,7 +193,9 @@ async function buildCatalog(requestUrl, type, extras) {
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
   const cache = caches.default;
-  const key = new Request(request.url, request);
+  const keyUrl = new URL(request.url);
+  keyUrl.searchParams.set("__catalog_version", MANIFEST.version);
+  const key = new Request(keyUrl.toString(), request);
   const hit = await cache.match(key);
   if (hit) return hit;
   const response = await loader();
