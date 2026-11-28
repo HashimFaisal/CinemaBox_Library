@@ -46,7 +46,7 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.5.0",
+  version: "0.6.0",
   name: "CinemaBox Library",
   description: "CinemaBox native home shelves plus curated catalogs for 2026 releases, horror, Arabic series, streaming platforms and major studios. Iraq popularity is shown only when regional metrics are available.",
   types: ["movie", "series"],
@@ -209,7 +209,11 @@ async function fetchCinemaBoxHome() {
   throw lastError || new Error("CinemaBox home API unavailable");
 }
 function extractHomeSections(payload) {
+  // The official CinemaBox Android app exposes shelves under Discover.sections.
+  // Keep the older shapes as fallbacks for API variants and cached responses.
   const candidates = [
+    payload?.Discover?.sections, payload?.discover?.sections,
+    payload?.data?.Discover?.sections, payload?.data?.discover?.sections,
     payload, payload?.data, payload?.sections, payload?.result,
     payload?.data?.sections, payload?.result?.sections
   ];
