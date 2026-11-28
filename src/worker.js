@@ -1,7 +1,7 @@
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const PAGE_SIZE = 20;
-const SOURCE_PAGE_SIZE = 10;
+const SOURCE_PAGE_SIZE = 25;
 const SOURCE_PAGES_PER_REQUEST = 2;
 const HOME_CATALOGS = [
   // Match the live /home section titles, never undocumented numeric section IDs.
@@ -46,7 +46,7 @@ const HOME_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "0.4.0",
+  version: "0.5.0",
   name: "CinemaBox Library",
   description: "CinemaBox native home shelves plus curated catalogs for 2026 releases, horror, Arabic series, streaming platforms and major studios. Iraq popularity is shown only when regional metrics are available.",
   types: ["movie", "series"],
@@ -100,15 +100,22 @@ async function fetchJson(url) {
   return response.json();
 }
 async function cinemaBoxSearch(type, term, page) {
+  // The official Android client sends page_size, page_number and term, then
+  // appends only the dynamic filters selected by the user. It does not send
+  // a hard-coded movie/series type parameter.
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
-  const sourceType = type === "movie" ? "MOVIE" : "SERIES";
-  const path = "/search?page_size=" + SOURCE_PAGE_SIZE + "&page_number=" + page + "&term=" + encodeURIComponent(term) + "&type=" + sourceType;
+  const path = "/search?page_size=" + SOURCE_PAGE_SIZE + "&page_number=" + page + "&term=" + encodeURIComponent(term);
   let lastError;
   for (const base of API_BASES) {
     try {
       const data = await fetchJson(base + path);
-      return (Array.isArray(data.results) ? data.results : []).filter(item =>
+      const rows = (Array.isArray(data.results) ? data.results : []).filter(item =>
         item && item.id != null && accepted.includes(String(item.type || "").toUpperCase()));
+      return {
+        rows,
+        currentPage: Number(data.pagination?.current_page) || page,
+        totalPages: Number(data.pagination?.total_pages) || 0
+      };
     } catch (error) { lastError = error; }
   }
   throw lastError || new Error("CinemaBox API unavailable");
@@ -303,6 +310,18 @@ function matchesCuratedCatalog(catalog, info, item) {
   }
   return false;
 }
+async function fetchHomeSectionPage(sectionId, pageNumber) {
+  const path = "/home/section/" + encodeURIComponent(sectionId) +
+    "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
+  let lastError;
+  for (const base of API_BASES) {
+    try {
+      const data = await fetchJson(base + path);
+      return extractSectionItems(data);
+    } catch (error) { lastError = error; }
+  }
+  throw lastError || new Error("CinemaBox home section pagination unavailable");
+}
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   // The upstream API currently exposes global home collections, not Iraq-specific viewing metrics.
   if (catalog.filter === "iraq-trending") return { metas: [] };
@@ -312,11 +331,19 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const isNativeSection = Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0;
   const candidates = [];
   const seenSourceIds = new Set();
+  let nativeOffset = 0;
   if (isNativeSection) {
     const wantedNames = new Set(catalog.sectionNames.map(normalizeTitle));
     const section = sections.find(entry => wantedNames.has(normalizeTitle(entry?.title || entry?.name || "")));
-    if (!section) return { metas: [] };
-    for (const item of extractSectionItems(section)) {
+    if (!section || section.id == null) return { metas: [] };
+    // /home contains the first shelf page. The Android client loads subsequent
+    // pages from /home/section/{id}/more?page_size=20&page_number=N.
+    const pageNumber = Math.floor(skip / PAGE_SIZE) + 1;
+    nativeOffset = skip % PAGE_SIZE;
+    const sourceItems = pageNumber === 1
+      ? extractSectionItems(section)
+      : await fetchHomeSectionPage(section.id, pageNumber);
+    for (const item of sourceItems) {
       if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
       const kind = String(item.type || item.show_type || "").toUpperCase();
       const validType = catalog.type === "movie"
@@ -340,10 +367,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       }
     }
   }
-  // Native shelves page directly through the matching upstream section. Curated shelves
-  // scan a bounded cross-section sample before applying their metadata filters.
+  // Native shelves use the source's own page endpoint; curated shelves still
+  // scan a bounded cross-section sample before applying metadata filters.
   const page = isNativeSection
-    ? candidates.slice(skip, skip + PAGE_SIZE)
+    ? candidates.slice(nativeOffset, nativeOffset + PAGE_SIZE)
     : candidates.slice(0, 180);
   const mapped = await mapLimit(page, 6, async item => {
     const info = await getDetails(item, catalog.type).catch(() => null);
@@ -387,7 +414,8 @@ async function buildCatalog(requestUrl, type, extras) {
   // Keep each Worker invocation under conservative subrequest limits.
   for (let batch = 0; batch < SOURCE_PAGES_PER_REQUEST && !done &&
       collected.length < wantedCount; batch++, nextPage++) {
-    const rows = await cinemaBoxSearch(type, term, nextPage);
+    const sourcePage = await cinemaBoxSearch(type, term, nextPage);
+    const rows = sourcePage.rows;
     if (!rows.length) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
       const info = await getDetails(item, type);
@@ -410,7 +438,11 @@ async function buildCatalog(requestUrl, type, extras) {
       seen.add(meta.id);
       collected.push(meta);
     }
-    if (rows.length < SOURCE_PAGE_SIZE) done = true;
+    if (sourcePage.totalPages > 0) {
+      done = sourcePage.currentPage >= sourcePage.totalPages;
+    } else if (rows.length < SOURCE_PAGE_SIZE) {
+      done = true;
+    }
   }
 
   await writeCatalogState(requestUrl, type, term, { metas: collected, nextPage, done });

@@ -15,7 +15,7 @@ test("manifest declares the approved curated catalog set", async () => {
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.deepEqual(manifest.types, ["movie", "series"]);
-  assert.equal(manifest.version, "0.4.0");
+  assert.equal(manifest.version, "0.5.0");
   assert.equal(manifest.catalogs.length, 38);
   for (const id of ["cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies", "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch", "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-movies-2026", "cinemabox-series-2026", "cinemabox-arabic-series", "cinemabox-horror-movies-2026", "cinemabox-horror-series-2026", "cinemabox-iraq-trending", "cinemabox-netflix-movies", "cinemabox-apple-tv-plus-series", "cinemabox-prime-video-movies", "cinemabox-disney-plus-series", "cinemabox-hbo-movies", "cinemabox-paramount-plus-series", "cinemabox-hulu-movies", "cinemabox-warner-bros", "cinemabox-universal-pictures", "cinemabox-sony-pictures", "cinemabox-lionsgate", "cinemabox-20th-century-studios", "cinemabox-mgm"]) {
     assert.ok(manifest.catalogs.some(c => c.id === id), "missing " + id);
@@ -58,6 +58,95 @@ test("home catalogs resolve live section titles instead of fixed section IDs", a
     assert.equal(body.metas.length, 1);
     assert.equal(body.metas[0].id, "tt0133093");
     assert.equal(body.metas[0].name, "The Matrix");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("native home shelves load later pages from the official section endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedSectionPage = "";
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/home")) {
+      return new Response(JSON.stringify({ sections: [
+        { id: 77, title: "Movies", data: [
+          { id: "cinema-first-page", type: "MOVIE", title: "First page movie" }
+        ] }
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/home/section/77/more")) {
+      requestedSectionPage = url.search;
+      return new Response(JSON.stringify({ results: [
+        { id: "cinema-second-page", type: "MOVIE", title: "Second page movie" }
+      ], pagination: { current_page: 2, total_pages: 3 } }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/cinema-second-page")) {
+      return new Response(JSON.stringify({ post_info: {
+        id: "cinema-second-page", type: "MOVIE", title: "Second page movie",
+        release_date: "2025-01-01"
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      return new Response(JSON.stringify({ metas: [
+        { id: "tt9000002", type: "movie", name: "Second page movie", releaseInfo: "2025" }
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json/skip=20"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(requestedSectionPage, "?page_size=20&page_number=2");
+    assert.equal(body.metas.length, 1);
+    assert.equal(body.metas[0].id, "tt9000002");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("search uses the official 25-item query without a forced type parameter", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedSearch = null;
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/search")) {
+      requestedSearch = url;
+      return new Response(JSON.stringify({
+        results: [{ id: "cinema-search-1", type: "MOVIE", title: "The Matrix" }],
+        pagination: { current_page: 1, total_pages: 1 }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/cinema-search-1")) {
+      return new Response(JSON.stringify({ post_info: {
+        id: "cinema-search-1", type: "MOVIE", title: "The Matrix",
+        release_date: "1999-03-31"
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      return new Response(JSON.stringify({ metas: [
+        { id: "tt0133093", type: "movie", name: "The Matrix", releaseInfo: "1999" }
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies.json/search=matrix"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(requestedSearch.searchParams.get("page_size"), "25");
+    assert.equal(requestedSearch.searchParams.get("page_number"), "1");
+    assert.equal(requestedSearch.searchParams.get("term"), "matrix");
+    assert.equal(requestedSearch.searchParams.has("type"), false);
+    assert.equal(body.metas.length, 1);
+    assert.equal(body.metas[0].id, "tt0133093");
   } finally {
     globalThis.fetch = originalFetch;
   }
