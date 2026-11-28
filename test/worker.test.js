@@ -122,72 +122,37 @@ test("Magic series scan uses Cartoon category and verifies detail genres", async
   }
 });
 
-test("platform shelves use native CinemaBox home sections and split by actual content type", async () => {
+test("verified platform shelves use native CinemaBox collection IDs and actual content types", async () => {
   const originalFetch = globalThis.fetch;
-  const records = {
-    101: { type: "SERIES", title: "Lupin" },
-    102: { type: "MOVIE", title: "Netflix Sample Film" },
-    201: { type: "SERIES", title: "Betty" },
-    202: { type: "MOVIE", title: "HBO Sample Film" },
-    301: { type: "MOVIE", title: "Venom" },
-    302: { type: "SERIES", title: "Marvel Sample Series" },
-    401: { type: "MOVIE", title: "Coco" },
-    402: { type: "SERIES", title: "Disney Sample Series" },
-    501: { type: "MOVIE", title: "Apple TV Sample Film" },
-    502: { type: "SERIES", title: "Apple TV Sample Series" }
+  const fixtures = {
+    27: { id: 13734, type: "SERIES", title: "Lupin" },
+    32: { id: 15406, type: "SERIES", title: "Betty" },
+    6: { id: 24271, type: "MOVIE", title: "Venom: Let There Be Carnage" },
+    25: { id: 10464, type: "MOVIE", title: "Coco" }
   };
-  const brands = [
-    ["Netflix", 101, 102, 9001],
-    ["HBO", 201, 202, 9002],
-    ["Marvel", 302, 301, 9003],
-    ["Disney", 402, 401, 9004],
-    ["Apple TV", 502, 501, 9005]
-  ];
-  const sections = brands.flatMap(([title, firstId, secondId, linkerId], index) => [
-    {
-      id: 700 + index * 2, title: title + " Series", type: "section", section_type: "poster",
-      linker: { id: linkerId, type: "section" },
-      data: [{ id: firstId, type: records[firstId].type, title: records[firstId].title }]
-    },
-    {
-      id: 701 + index * 2, title: title + " Movies", type: "section", section_type: "poster",
-      linker: { id: linkerId + 100, type: "section" },
-      data: [{ id: secondId, type: records[secondId].type, title: records[secondId].title }]
-    }
-  ]);
-  const cases = [
-    ["series", "netflix-series", "Lupin"],
-    ["movie", "netflix-movies", "Netflix Sample Film"],
-    ["series", "hbo-series", "Betty"],
-    ["movie", "hbo-movies", "HBO Sample Film"],
-    ["movie", "marvel-movies", "Venom"],
-    ["series", "marvel-series", "Marvel Sample Series"],
-    ["movie", "disney-movies", "Coco"],
-    ["series", "disney-series", "Disney Sample Series"],
-    ["movie", "apple-tv-movies", "Apple TV Sample Film"],
-    ["series", "apple-tv-series", "Apple TV Sample Series"]
-  ];
   const requested = [];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     requested.push(url);
-    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/home") {
-      return Response.json({ Discover: { sections } });
+    const match = url.pathname.match(/\\/api\\/v4\\/shows\\/collections\\/(\\d+)\\/more$/);
+    if (url.hostname === "pucinema.albox.co" && match) {
+      const item = fixtures[Number(match[1])];
+      if (!item) throw new Error("Unknown collection " + match[1]);
+      return Response.json({ results: [item], pagination: { current_page: 1, total_pages: 1 }, info: {} });
     }
     if (url.hostname === "pucinema.albox.co" && url.pathname.startsWith("/api/v4/shows/shows/dynamic/")) {
       const id = Number(url.pathname.split("/").pop());
-      const record = records[id];
-      if (!record) throw new Error("Unknown CinemaBox fixture " + id);
+      const item = Object.values(fixtures).find(value => value.id === id);
+      if (!item) throw new Error("Unknown CinemaBox item " + id);
       return Response.json({ post_info: {
-        id, type: record.type, title: record.title, release_date: 1704067200000,
+        id, type: item.type, title: item.title, release_date: 1704067200000,
         genres: ["Drama"], image: "https://images.example/" + id + ".jpg"
       } });
     }
     if (url.hostname === "v3-cinemeta.strem.io") {
-      const encoded = url.pathname.split("search=")[1] || "";
-      const title = decodeURIComponent(encoded.replace(/\.json$/i, ""));
+      const title = decodeURIComponent((url.pathname.split("search=")[1] || "").replace(/\\.json$/i, ""));
       return Response.json({ metas: [{
-        id: "tt" + String(1000000 + Object.keys(records).find(id => records[id].title === title)),
+        id: "tt" + String(1000000 + Object.values(fixtures).findIndex(item => item.title === title)),
         type: url.pathname.includes("/series/") ? "series" : "movie",
         name: title, releaseInfo: "2024"
       }] });
@@ -195,14 +160,21 @@ test("platform shelves use native CinemaBox home sections and split by actual co
     throw new Error("Unexpected mocked request: " + url.href);
   };
 
+  const cases = [
+    ["series", "netflix-series", 27, "Lupin"],
+    ["series", "hbo-series", 32, "Betty"],
+    ["movie", "marvel-movies", 6, "Venom: Let There Be Carnage"],
+    ["movie", "disney-movies", 25, "Coco"]
+  ];
   try {
-    for (const [type, id, expectedTitle] of cases) {
+    for (const [type, id, collectionId, expectedTitle] of cases) {
       const response = await worker.fetch(new Request(`https://example.test/catalog/${type}/${id}.json`));
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.deepEqual(body.metas.map(meta => meta.name), [expectedTitle], id);
+      assert.ok(requested.some(url => url.pathname === `/api/v4/shows/collections/${collectionId}/more`));
     }
-    assert.ok(requested.filter(url => url.pathname === "/api/v4/home").length >= cases.length);
+    assert.equal(requested.some(url => url.pathname === "/api/v4/home"), false);
     assert.equal(requested.some(url => url.pathname.includes("/api/v4/search")), false);
   } finally {
     globalThis.fetch = originalFetch;
