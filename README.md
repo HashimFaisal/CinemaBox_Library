@@ -12,8 +12,8 @@ Independent Nuvio catalog backed by the public CinemaBox API.
 
 ## Data accuracy and implementation
 
-- CinemaBox home collections are the candidate source; each candidate is checked against its detail record and media type.
-- Year and horror catalogs require 2026 release metadata and an explicit horror genre.
+- CinemaBox `/api/v4/home` sections are resolved by their live section titles (not undocumented numeric IDs); each candidate is checked against its detail record and media type.
+- Year and horror catalogs require 2026 release metadata and an explicit horror genre. Home shelves tolerate upstream section-ID changes as long as their section titles remain recognizable.
 - Platform and studio catalogs require a matching production/network/studio/distributor field in upstream metadata. Merely mentioning a service in a title or synopsis is not enough.
 - Only exact normalized title matches from Cinemeta supply IMDb IDs when CinemaBox does not provide a valid IMDb ID.
 - No playback URLs are published. Playback remains the responsibility of the separate CinemaBox2 add-on.
