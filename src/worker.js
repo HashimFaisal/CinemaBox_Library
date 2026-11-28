@@ -549,7 +549,8 @@ export default {
       if (!["movie", "series"].includes(type)) return json({ metas: [] });
       const enabledCatalog = MANIFEST.catalogs.find(catalog => catalog.id === id && catalog.type === type);
       if (!enabledCatalog) return json({ metas: [] });
-      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||\n        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && catalog.source === "home");
+      const homeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
+        CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && catalog.source === "home");
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       const searchCatalog = id === (type === "movie" ? "cinemabox-movies" : "cinemabox-series");
       const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
