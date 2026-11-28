@@ -1,41 +1,31 @@
 # CinemaBox Library
 
-A minimal Nuvio catalog backed by the CinemaBox API.
+A Nuvio catalog backed by the CinemaBox API.
 
-## Catalog sections
+## Curated shelves
 
-The manifest exposes only the main CinemaBox home-feed shelves:
+The feature branch exposes separate Nuvio catalog feeds for movies and series where the Nuvio protocol requires a single content type per catalog:
 
-- Latest Movies
-- Latest Series
-- Featured Movies
-- Trending Series
-- Movies Must See
-- Shows You Must Watch
-- Anime
-- Top Anime
-- TV Shows
-- Cartoon
+- Latest movies and latest series.
+- Movies 2026 and series 2026 (exact year checked from CinemaBox detail release dates; not the API's relative year filter).
+- Most-viewed movies and most-viewed series (CinemaBox `sort=views`).
+- Horror movies and horror series (CinemaBox genre filter plus detail genre verification).
+- Apple TV, Netflix, HBO, Marvel, and Disney, each split into movies and series. These shelves match only explicit provider/company metadata returned by CinemaBox detail records; they remain empty rather than guessing when the source does not expose a matching company field.
+- Thriller, adventure, sci-fi, fantasy, crime, war, mystery, suspense, and magic, each split into movie and series feeds. Genre membership is verified against `post_info.genres`. For Magic, CinemaBox's search genre filter is bypassed and the Cartoon category is scanned because the confirmed example "انا وميا" is categorized as Cartoon while its detail genres include `Magic`. Suspense is also verified from detail metadata rather than assumed to be a supported search filter.
 
-The catalog also retains the two core Movies and Series catalogs for in-app search. Extra curated shelves (release-year, horror, Arabic-only, country popularity, streaming platforms, and studios) have been removed.
+## Data and ordering
 
-Home shelves are matched against the live CinemaBox `/home` response and its `Discover.sections` data. The catalog does not invent replacement sections when CinemaBox does not return a matching shelf. Movie and series items carry their release year from CinemaBox detail data when available, falling back to matched IMDb metadata; each fetched shelf page is ordered newest-to-oldest, with undated items last.
-
-## Nuvio compatibility
-
-- Catalog items are verified against CinemaBox detail records and mapped to exact-title IMDb metadata.\n- Release years prefer CinemaBox detail dates, fall back to IMDb metadata, and each returned native shelf page is sorted newest-to-oldest.
-- Native shelf pagination follows Nuvio's returned-item `skip` value and preserves the CinemaBox source cursor.
-- Search catalogs support `search`, `genre`, and `skip` extras.
-- Shelf catalogs support `genre` and `skip` extras.
-- Responses use JSON, CORS, and HTTP caching.
+- Source category IDs: Movies `18`, Series `20`, Cartoon `39`.
+- Release-year labels come from CinemaBox `post_info.release_date` (falling back to source year / matched metadata).
+- Release shelves request CinemaBox `sort=release_date`; most-viewed shelves request `sort=views`.
+- Every curated result is checked against its CinemaBox detail record before being mapped to IMDb metadata.
+- Search pagination state is isolated per shelf, so one catalog cannot reuse another shelf's cursor.
 - No playback URLs are published; playback remains the responsibility of the separate CinemaBox2 add-on.
 
-## Deployment
+## Deployment and validation
 
-The project uses Cloudflare Pages Functions. The deployed manifest is:
+The deployed manifest is:
 
 `https://cinemabox-library.pages.dev/manifest.json`
 
-## Validation limits
-
-Automated tests validate protocol behavior and mocked CinemaBox responses. They do not prove that every shelf is populated in the live CinemaBox API or that every item plays in Nuvio. Final shelf visibility should be checked in the Nuvio app after deployment.
+The CI workflow runs JavaScript syntax checks and the repository's Node test suite before deployment. Live API metadata coverage, provider-company field availability, and visibility in Nuvio still require post-deploy checks; the code intentionally does not invent missing company classifications.
