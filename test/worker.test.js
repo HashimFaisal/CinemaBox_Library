@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.3.5");
+  assert.equal(body.version, "1.3.6");
 });
 
 test("manifest exposes only the ten native CinemaBox home shelves", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.3.5");
+  assert.equal(manifest.version, "1.3.6");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   const nativeIds = [
@@ -24,7 +24,7 @@ test("manifest exposes only the ten native CinemaBox home shelves", async () => 
     "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
     "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
   ];
-  assert.equal(manifest.catalogs.length, 10);
+  assert.equal(manifest.catalogs.length, 19);
   assert.deepEqual(manifest.catalogs.map(catalog => catalog.id), nativeIds);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 10);
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
@@ -135,6 +135,58 @@ test("native shelves keep source items when detail lookup fails and accept close
   }
 });
 
+test("verified category, genre, and collection feeds use their native CinemaBox routes", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname === "/api/v4/categories/24/shows/more") {
+      return Response.json({ results: [{ id: 501, type: "MOVIE", title: "Arabic Movie", year: 2026,
+        style: { image: "https://img.test/arabic.jpg" }, imdb_id: "tt1234501" }],
+        pagination: { current_page: 1, total_pages: 1 } });
+    }
+    if (url.pathname === "/api/v4/shows/genres/16/shows/more") {
+      return Response.json({ results: [
+        { id: 601, type: "MOVIE", title: "Horror Movie", imdb_id: "tt1234601" },
+        { id: 602, type: "SERIES", title: "Horror Series", imdb_id: "tt1234602" }
+      ], pagination: { current_page: 1, total_pages: 1 } });
+    }
+    if (url.pathname === "/api/v4/shows/collections/6/more") {
+      return Response.json({ results: [{ id: 701, type: "MOVIE", title: "Marvel Movie",
+        imdb_id: "tt1234701" }], pagination: { current_page: 1, total_pages: 1 },
+        info: { title: "Marvel Studios" } });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) return new Response("details unavailable", { status: 503 });
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const manifest = await (await worker.fetch(new Request("https://example.test/manifest.json"))).json();
+    const originalIds = [
+      "cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies",
+      "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
+      "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
+    ];
+    assert.deepEqual(manifest.catalogs.slice(0, 10).map(item => item.id), originalIds);
+    assert.equal(manifest.catalogs.length, 19);
+
+    for (const [type, id, expectedId, expectedPath] of [
+      ["movie", "cinemabox-category-arabic-movies", "cbx_501", "/api/v4/categories/24/shows/more"],
+      ["movie", "cinemabox-genre-horror-movies", "cbx_601", "/api/v4/shows/genres/16/shows/more"],
+      ["series", "cinemabox-genre-horror-series", "cbx_602", "/api/v4/shows/genres/16/shows/more"],
+      ["movie", "cinemabox-collection-marvel-movies", "cbx_701", "/api/v4/shows/collections/6/more"]
+    ]) {
+      const response = await worker.fetch(new Request(`https://example.test/catalog/${type}/${id}.json`));
+      assert.equal(response.status, 200, id);
+      const body = await response.json();
+      assert.equal(body.metas[0]?.id, expectedId, id);
+      assert.ok(calls.includes(expectedPath), "missing upstream route " + expectedPath);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("catalog upstream failures are visible as 502 and are not disguised as empty success", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("CinemaBox upstream offline"); };
@@ -208,7 +260,7 @@ test("valid source items survive missing details and missing Cinemeta matches", 
     assert.equal(body.metas[0].name, "Source Only Film");
     assert.equal(body.metas[0].poster, "https://img.test/source-only.jpg");
 
-    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.5/movie/777";
+    const sourceCacheKey = "https://example.test/__internal/source-meta/1.3.6/movie/777";
     assert.ok(cache.has(sourceCacheKey), "source metadata was not cached");
     const cachedSource = await cache.get(sourceCacheKey).clone().json();
     assert.equal(cachedSource.type, "MOVIE");
@@ -239,7 +291,7 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.equal(manifest.catalogs.length, 10);
+  assert.equal(manifest.catalogs.length, 19);
 });
 
 
