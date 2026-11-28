@@ -369,9 +369,14 @@ function matchesHomeSection(section, catalog) {
   const title = normalizeTitle(section?.title || section?.name || "");
   const exactNames = Array.isArray(catalog.sectionNames)
     ? catalog.sectionNames.map(normalizeTitle) : [];
-  if (exactNames.includes(title)) return true;
   const keyword = normalizeTitle(catalog.sectionKeyword || "");
-  return Boolean(keyword && title.includes(keyword));
+  if (!exactNames.includes(title) && !(keyword && title.includes(keyword))) return false;
+  const words = new Set(title.split(" "));
+  const movieLabel = ["movie", "movies", "film", "films", "افلام"].some(word => words.has(word));
+  const seriesLabel = ["series", "show", "shows", "مسلسل", "مسلسلات"].some(word => words.has(word));
+  if (movieLabel && catalog.type !== "movie") return false;
+  if (seriesLabel && catalog.type !== "series") return false;
+  return true;
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
