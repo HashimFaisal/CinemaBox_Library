@@ -694,7 +694,7 @@ export default {
       // Curated feeds remain callable by catalog URL, but are not advertised in the manifest.
       // This keeps them available without adding extra shelves to Nuvio home.
       if (!nativeCatalog && !curatedCatalog) return json({ error: "Catalog not found" }, 404);
-      const extras = parseExtras(parts.slice(3).join("/").replace(/\.json$/i, ""));
+      const extras = { ...parseExtras(parts.slice(3).join("/").replace(/\.json$/i, "")), ...Object.fromEntries(url.searchParams.entries()) };
       return cachedResponse(request, async () => {
         try {
           const result = nativeCatalog
