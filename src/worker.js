@@ -60,22 +60,12 @@ const MANIFEST = {
     { name: "catalog", types: ["movie", "series"] },
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
   ],
-  catalogs: [
-    ...HOME_CATALOGS.map(({ id, type, name }) => ({
-      id, type, name, pageSize: PAGE_SIZE,
-      extra: [{ name: "skip", isRequired: false }]
-    })),
-    ...CURATED_CATALOGS
-      // Native home shelves already provide these sections; hide their older copies.
-      .filter(catalog => !["latest-movies", "latest-series"].includes(catalog.id))
-      .filter(catalog => catalog.source !== "collection" || catalog.collectionId != null)
-      .map(({ id, type, name, source }) => ({
-        id, type, name, pageSize: PAGE_SIZE,
-        extra: source === "collection"
-          ? [{ name: "skip", isRequired: false }]
-          : [{ name: "search", isRequired: false }, { name: "skip", isRequired: false }]
-      }))
-  ]
+  // Only the ten shelves sourced from CinemaBox's own home screen are public.
+  // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
+  catalogs: HOME_CATALOGS.map(({ id, type, name }) => ({
+    id, type, name, pageSize: PAGE_SIZE,
+    extra: [{ name: "skip", isRequired: false }]
+  }))
 };
 
 function json(data, status = 200, headers = {}) {
