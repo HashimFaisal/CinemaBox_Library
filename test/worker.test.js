@@ -232,6 +232,71 @@ test("CinemaBox category catalog coverage includes all 26 verified categories an
   }
 });
 
+test("mixed category catalogs fill Nuvio pages across CinemaBox source pages without losing results", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = {
+    default: {
+      match: async request => cache.get(request.url)?.clone() || null,
+      put: async (request, response) => { cache.set(request.url, response.clone()); }
+    }
+  };
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/41/shows/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      const items = page === 1
+        ? [
+            ...Array.from({ length: 10 }, (_, i) => ({
+              id: 4100 + i, type: "MOVIE", title: "Talk Movie " + i,
+              imdb_id: "tt123410" + String(i).padStart(2, "0")
+            })),
+            ...Array.from({ length: 10 }, (_, i) => ({
+              id: 4200 + i, type: "SERIES", title: "Talk Series " + i,
+              imdb_id: "tt123420" + String(i).padStart(2, "0")
+            }))
+          ]
+        : Array.from({ length: 20 }, (_, i) => ({
+            id: 4300 + i, type: "MOVIE", title: "Second Page Movie " + i,
+            imdb_id: "tt123430" + String(i).padStart(2, "0")
+          }));
+      return Response.json({
+        results: items,
+        pagination: { current_page: page, total_pages: 2 }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("details unavailable", { status: 503 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const first = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-talk-shows-movies.json"
+    ));
+    assert.equal(first.status, 200);
+    const firstMetas = (await first.json()).metas;
+    assert.equal(firstMetas.length, 20);
+    assert.equal(new Set(firstMetas.map(meta => meta.id)).size, 20);
+    assert.ok(firstMetas.some(meta => meta.id === "tt12341000"));
+    assert.ok(firstMetas.some(meta => meta.id === "tt12343009"));
+
+    const second = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-talk-shows-movies.json?skip=20"
+    ));
+    assert.equal(second.status, 200);
+    const secondMetas = (await second.json()).metas;
+    assert.equal(secondMetas.length, 10);
+    assert.equal(new Set(secondMetas.map(meta => meta.id)).size, 10);
+    assert.ok(secondMetas.every(meta => meta.id.startsWith("tt123430")));
+    assert.equal(secondMetas[0].id, "tt12343010");
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
+
 test("curated genre catalogs use verified CinemaBox genre IDs and split mixed source results by media type", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
