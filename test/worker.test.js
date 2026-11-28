@@ -220,14 +220,14 @@ test("search catalogs apply Nuvio genre filters and return string genre names", 
   };
   try {
     const response = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies.json/search=drama%26genre=Drama"
+      "https://example.test/catalog/movie/cinemabox-movies.json/search=drama&genre=Drama"
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.metas.length, 1);
     assert.deepEqual(body.metas[0].genres, ["Drama"]);
     const filteredOut = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies.json/search=drama%26genre=Action"
+      "https://example.test/catalog/movie/cinemabox-movies.json/search=drama&genre=Action"
     ));
     assert.equal((await filteredOut.json()).metas.length, 0);
   } finally {
