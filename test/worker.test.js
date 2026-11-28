@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/worker.js";
+
+test("health endpoint responds with service identity", async () => {
+  const response = await worker.fetch(new Request("https://example.test/health"));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.service, "CinemaBox Library");
+});
+test("manifest declares Nuvio movie and series catalogs", async () => {
+  const response = await worker.fetch(new Request("https://example.test/manifest.json"));
+  assert.equal(response.status, 200);
+  const manifest = await response.json();
+  assert.deepEqual(manifest.types, ["movie", "series"]);
+  assert.equal(manifest.catalogs.length, 2);
+  assert.ok(manifest.catalogs.every(c => c.extra.some(e => e.name === "search") &&
+    c.extra.some(e => e.name === "skip")));
+});
+test("unknown routes return 404", async () => {
+  const response = await worker.fetch(new Request("https://example.test/not-a-route"));
+  assert.equal(response.status, 404);
+});
