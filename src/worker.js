@@ -650,7 +650,8 @@ export default {
     }
     if (parts[0] === "meta" && parts.length >= 3) {
       const type = decodeURIComponent(parts[1]);
-      const id = decodeURIComponent(parts[2]).replace(/\\.json$/i, "");
+      const rawId = decodeURIComponent(parts[2]);
+      const id = rawId.toLowerCase().endsWith(".json") ? rawId.slice(0, -5) : rawId;
       if (!["movie", "series"].includes(type)) return json({ meta: null });
       if (/^cbx_/.test(id)) {
         const sourceId = id.slice(4);
