@@ -52,19 +52,22 @@ const CURATED_CATALOGS = [
 ];
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.3.3",
+  version: "1.3.4",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
   resources: [
     { name: "catalog", types: ["movie", "series"] },
-    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt"] }
+    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "cbx_"] }
   ],
   // Only the ten shelves sourced from CinemaBox's own home screen are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
   catalogs: HOME_CATALOGS.map(({ id, type, name }) => ({
     id, type, name, pageSize: PAGE_SIZE,
-    extra: [{ name: "skip", isRequired: false }]
+    extra: [
+      { name: "skip", isRequired: false },
+      { name: "search", isRequired: false }
+    ]
   }))
 };
 
@@ -267,14 +270,24 @@ function metadataGenres(info, item) {
   }
   return values.map(normalizeTitle).filter(Boolean);
 }
+function canonicalGenre(value) {
+  const normalized = normalizeTitle(value);
+  const aliases = {
+    "sci fi": "science fiction", "scifi": "science fiction",
+    "science fiction": "science fiction", "suspense": "thriller",
+    "cartoon": "animation", "cartoons": "animation",
+    "tv show": "television", "tv shows": "television", "television": "television"
+  };
+  return aliases[normalized] || normalized;
+}
 function matchesCuratedCatalog(catalog, info, item) {
   if (catalog.filter === "year") {
     const year = yearOf(info?.release_date || info?.releaseDate || info?.year || item?.release_date || item?.releaseDate || item?.year);
     return year === catalog.year;
   }
   if (catalog.filter === "genre" || catalog.filter === "genre-scan") {
-    const wanted = normalizeTitle(catalog.genre);
-    return metadataGenres(info, item).some(genre => genre === wanted);
+    const wanted = canonicalGenre(catalog.genre);
+    return metadataGenres(info, item).some(genre => canonicalGenre(genre) === wanted);
   }
   return true;
 }
@@ -334,8 +347,8 @@ function genreNames(info, item) {
 }
 function matchesGenre(info, item, selectedGenre) {
   if (!selectedGenre) return true;
-  const wanted = normalizeTitle(selectedGenre);
-  return genreNames(info, item).some(value => normalizeTitle(value) === wanted);
+  const wanted = canonicalGenre(selectedGenre);
+  return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
   const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
@@ -347,16 +360,18 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null) {
   const matched = /^tt\d+$/i.test(directImdb)
     ? { id: directImdb, name: title }
     : await findImdbMeta(catalog.type, title, year);
-  if (!matched) return null;
-  const image = info.image || item.image || item.poster || item.style?.image;
+  // Preserve valid source records even when Cinemeta cannot verify an IMDb match.
+  const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
+  if (!outputId) return null;
+  const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
   return {
-    id: matched.id, type: catalog.type, name: matched.name || title,
-    poster: matched.poster || image || undefined,
-    background: matched.background || background || undefined,
+    id: outputId, type: catalog.type, name: matched?.name || title,
+    poster: matched?.poster || image || undefined,
+    background: matched?.background || background || undefined,
     description: info.description || item.description || undefined,
-    releaseInfo: year || yearOf(matched.releaseInfo) || undefined,
+    releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
     genres: genreNames(info, item),
     imdbRating: rating == null ? undefined : String(rating)
   };
@@ -428,6 +443,7 @@ async function buildCollectionCatalog(requestUrl, catalog, extras) {
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
+  if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
   const isNativeSection = catalog.source === "home" || (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0);
@@ -493,7 +509,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
-    await writeShelfState(requestUrl, catalog.id, skip + metas.length, state);
+    await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
     return { metas };
   }
 
@@ -541,20 +557,14 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
     const rows = sourcePage.rows;
     if (!rows.length) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
-      const info = await getDetails(item, type);
-      if (!info || !matchesCuratedCatalog(catalog, info, item) || !matchesGenre(info, item, extras.genre)) return null;
-      const matched = await findImdbMeta(type, String(info.title || item.title || "").trim(),
-        yearOf(info.release_date || item.year));
-      if (!matched) return null;
-      return {
-        id: matched.id, type, name: matched.name,
-        poster: matched.poster || info.image || item.style?.image || undefined,
-        background: matched.background || info.background_image || undefined,
-        description: info.description || undefined,
-        releaseInfo: yearOf(info.release_date || info.releaseDate || info.year || item.year) || yearOf(matched.releaseInfo) || undefined,
-        genres: genreNames(info, item),
-        imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
-      };
+      const info = await getDetails(item, type).catch(() => null) || item;
+      const kind = String(info.type || item.type || "").toUpperCase();
+      const validType = type === "movie"
+        ? ["MOVIE", "FILM"].includes(kind)
+        : ["TV", "SERIES", "SHOW"].includes(kind);
+      if (!validType || !matchesCuratedCatalog(catalog, info, item) ||
+          !matchesGenre(info, item, extras.genre)) return null;
+      return mapHomeItem(item, { type }, extras.genre || "", info);
     });
     for (const meta of pageMetas) {
       if (!meta || seen.has(meta.id)) continue;
