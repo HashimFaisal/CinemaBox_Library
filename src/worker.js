@@ -654,6 +654,7 @@ export default {
       const id = rawId.toLowerCase().endsWith(".json") ? rawId.slice(0, -5) : rawId;
       if (!["movie", "series"].includes(type)) return json({ error: "Unsupported catalog type" }, 404);
       const nativeCatalog = HOME_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
+        VERIFIED_SOURCE_CATALOGS.find(catalog => catalog.id === id && catalog.type === type) ||
         CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type && ["home", "collection"].includes(catalog.source));
       const curatedCatalog = CURATED_CATALOGS.find(catalog => catalog.id === id && catalog.type === type);
       // Curated feeds remain callable by catalog URL, but are not advertised in the manifest.
@@ -663,8 +664,8 @@ export default {
       return cachedResponse(request, async () => {
         try {
           const result = nativeCatalog
-            ? nativeCatalog.source === "collection"
-              ? await buildCollectionCatalog(request.url, nativeCatalog, extras)
+            ? ["collection", "category", "genre"].includes(nativeCatalog.source)
+              ? await buildPagedSourceCatalog(request.url, nativeCatalog, extras)
               : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
           return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=60, s-maxage=600" : "no-store" });
