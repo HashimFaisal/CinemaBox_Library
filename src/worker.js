@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.3",
+  version: "1.4.4",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -398,11 +398,13 @@ async function readSourceMeta(type, sourceId, requestUrl) {
   if (!response) return null;
   try { return await response.json(); } catch (_) { return null; }
 }
-async function writeSourceMeta(type, sourceId, info, requestUrl) {
+async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails = false) {
   if (typeof caches === "undefined" || !caches.default || sourceId == null || !info) return;
   const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
     encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
-  await caches.default.put(key, json(info, 200, { "cache-control": "public, max-age=3600" }));
+  // Catalog previews are useful as a fallback, but must never masquerade as full metadata.
+  await caches.default.put(key, json({ ...info, _cinemaboxDetails: isFullDetails }, 200,
+    { "cache-control": "public, max-age=3600" }));
 }
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
   // Nuvio clients differ: some advance skip by returned items, others by pageSize.
@@ -447,7 +449,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
-  await writeSourceMeta(catalog.type, item.id, info, requestUrl);
+  await writeSourceMeta(catalog.type, item.id, info, requestUrl, info !== item);
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: matched?.poster || image || undefined,
@@ -737,8 +739,16 @@ export default {
       if (/^cbx_/.test(id)) {
         const sourceId = id.slice(4);
         try {
-          const info = await readSourceMeta(type, sourceId, request.url) ||
-            await getDetails({ id: sourceId }, type).catch(() => null);
+          let info = await readSourceMeta(type, sourceId, request.url);
+          // A cached catalog row is only a preview. Resolve the full CinemaBox record
+          // before responding, then cache it as trusted metadata for subsequent requests.
+          if (!info?._cinemaboxDetails) {
+            const details = await getDetails({ id: sourceId }, type).catch(() => null);
+            if (details) {
+              info = details;
+              await writeSourceMeta(type, sourceId, details, request.url, true);
+            }
+          }
           if (!info) return json({ meta: null, error: "source_meta_missing", sourceId });
           const kind = String(info.type || "").toUpperCase();
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
