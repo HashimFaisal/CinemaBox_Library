@@ -12,7 +12,7 @@ test("health endpoint responds with service identity", async () => {
   assert.equal(body.version, "1.3.6");
 });
 
-test("manifest exposes only the ten native CinemaBox home shelves", async () => {
+test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
@@ -25,7 +25,7 @@ test("manifest exposes only the ten native CinemaBox home shelves", async () => 
     "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
   ];
   assert.equal(manifest.catalogs.length, 19);
-  assert.deepEqual(manifest.catalogs.map(catalog => catalog.id), nativeIds);
+  assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.name)).size, 10);
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
@@ -171,10 +171,10 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
     assert.equal(manifest.catalogs.length, 19);
 
     for (const [type, id, expectedId, expectedPath] of [
-      ["movie", "cinemabox-category-arabic-movies", "cbx_501", "/api/v4/categories/24/shows/more"],
-      ["movie", "cinemabox-genre-horror-movies", "cbx_601", "/api/v4/shows/genres/16/shows/more"],
-      ["series", "cinemabox-genre-horror-series", "cbx_602", "/api/v4/shows/genres/16/shows/more"],
-      ["movie", "cinemabox-collection-marvel-movies", "cbx_701", "/api/v4/shows/collections/6/more"]
+      ["movie", "cinemabox-category-arabic-movies", "tt1234501", "/api/v4/categories/24/shows/more"],
+      ["movie", "cinemabox-genre-horror-movies", "tt1234601", "/api/v4/shows/genres/16/shows/more"],
+      ["series", "cinemabox-genre-horror-series", "tt1234602", "/api/v4/shows/genres/16/shows/more"],
+      ["movie", "cinemabox-collection-marvel-movies", "tt1234701", "/api/v4/shows/collections/6/more"]
     ]) {
       const response = await worker.fetch(new Request(`https://example.test/catalog/${type}/${id}.json`));
       assert.equal(response.status, 200, id);
