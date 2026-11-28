@@ -281,7 +281,7 @@ test("short home preview shelves continue through the section pagination endpoin
         pagination: { current_page: 2, total_pages: 2 }
       });
     }
-    const detail = url.pathname.match(/\\/shows\\/shows\\/dynamic\\/(\\d+)$/);
+    const detail = url.pathname.match(/\/shows\/shows\/dynamic\/(\d+)$/);
     if (detail) {
       const item = [...firstPage, ...secondPage].find(row => row.id === detail[1]);
       return Response.json({ post_info: {
