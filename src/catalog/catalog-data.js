@@ -10,7 +10,7 @@ function mergeHostItems(itemLists) {
     item?.type || item?.show_type || item?.showType || item?.media_type ||
     item?.mediaType || item?.content_type || item?.contentType ||
     item?.post_type || item?.item_type || item?.itemType || item?.kind || ""
-  ).trim().toUpperCase().replace(/[\\s-]+/g, "_");
+  ).trim().toUpperCase().replace(/[\s-]+/g, "_");
 
   const fillMissing = (target, source) => {
     for (const [key, value] of Object.entries(source || {})) {
@@ -70,7 +70,10 @@ export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
   return {
     items: mergeHostItems(pages.map(page => page.items)),
     currentPage: Math.max(...pages.map(page => page.currentPage)),
-    totalPages: Math.max(...pages.map(page => page.totalPages))
+    // A host with unknown pagination may still have later pages. Do not let
+    // another host's smaller total_pages prematurely terminate the merged feed.
+    totalPages: pages.every(page => page.totalPages > 0)
+      ? Math.max(...pages.map(page => page.totalPages)) : 0
   };
 }
 
@@ -104,7 +107,10 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
   return {
     items: mergeHostItems(pages.map(page => page.items)),
     currentPage: Math.max(...pages.map(page => page.currentPage)),
-    totalPages: Math.max(...pages.map(page => page.totalPages)),
+    // Only trust total_pages when both hosts provide it. Otherwise keep
+    // scanning until the merged response is empty or pagination is confirmed.
+    totalPages: pages.every(page => page.totalPages > 0)
+      ? Math.max(...pages.map(page => page.totalPages)) : 0,
     info: pages.find(page => page.info)?.info || null
   };
 }
