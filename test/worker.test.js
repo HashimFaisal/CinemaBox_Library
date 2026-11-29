@@ -31,7 +31,7 @@ test("temporary header diagnostic captures bounded Cloudflare response details",
     };
     return new Response(JSON.stringify(payload), {
       status,
-      headers: { "content-type": status === 200 ? "application/json" : "text/html", server: status === 200 ? "test-upstream" : "cloudflare", "cf-ray": "test-ray", "cf-mitigated": status === 404 ? "challenge" : null }
+      headers: { "content-type": status === 200 ? "application/json" : "text/html", server: status === 200 ? "test-upstream" : "cloudflare", "cf-ray": "test-ray", ...(status === 404 ? { "cf-mitigated": "challenge" } : {}) }
     });
   };
   try {
