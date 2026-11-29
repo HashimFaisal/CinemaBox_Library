@@ -926,7 +926,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   const genre = catalog.id;
   const state = await readCatalogState(requestUrl, type, term, genre);
   const collected = Array.isArray(state.metas) ? state.metas : [];
-  const seen = new Set(collected.map(meta => meta.id));
+  const collectedIndex = new Map(collected.map((meta, index) => [meta.id, index]));
   let nextPage = Math.max(1, Number(state.nextPage) || 1);
   let done = Boolean(state.done);
 
@@ -944,8 +944,15 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
       return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
     });
     for (const meta of pageMetas) {
-      if (!meta || seen.has(meta.id)) continue;
-      seen.add(meta.id);
+      if (!meta) continue;
+      const existingIndex = collectedIndex.get(meta.id);
+      if (existingIndex != null) {
+        // A retry can reveal fields from the host that failed on the prior
+        // request. Enrich the stored preview instead of dropping that update.
+        collected[existingIndex] = mergeCinemaBoxInfo(collected[existingIndex], meta);
+        continue;
+      }
+      collectedIndex.set(meta.id, collected.length);
       collected.push(meta);
     }
     if (sourcePage.incomplete) {
