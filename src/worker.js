@@ -1112,6 +1112,81 @@ export default {
     // Temporary Hrins comparison for series 17950. Values from the network
     // status response are forwarded upstream but never exposed in this diagnostic.
     // Temporary fixed-scope diagnostic: compare direct-IP routing with the public hostname.
+    // Temporary fixed-scope header comparison for series 17950.
+    // No account token, device identifier, ISP identity, IP, or city is forwarded.
+    if (url.pathname === "/__debug/header-compare/17950") {
+      const endpoint = "https://cinema.albox.co/api/v4/shows/shows/dynamic/17950";
+      const origin = "https://cinema.albox.co";
+      const currentWorkerHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: origin + "/",
+        origin
+      };
+      // Exact non-personal headers from the successful Termux request.
+      const termuxHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "okhttp/4.12.0",
+        "app-version": "4.6.12",
+        "device-store": "Cinema Box",
+        referer: origin + "/",
+        origin
+      };
+      // APK-style public app headers only. Deliberately omit Device-ID and
+      // Hrins-derived X-ISP-ID, X-IP, and X-City values.
+      const appPublicHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "okhttp/4.12.0",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "Cinema Box",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: origin + "/",
+        origin
+      };
+      async function probe(label, headers) {
+        try {
+          const response = await fetch(endpoint, { headers });
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [], directEpisodes: [] };
+          return {
+            label,
+            status: response.status,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            validJson: Boolean(payload && typeof payload === "object"),
+            title: payload?.post_info?.title || null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            seasonCount: extracted.seasons.length
+          };
+        } catch (error) {
+          return { label, error: String(error?.message || error).slice(0, 180) };
+        }
+      }
+      const results = [];
+      results.push(await probe("current_worker_headers", currentWorkerHeaders));
+      results.push(await probe("termux_success_headers", termuxHeaders));
+      results.push(await probe("apk_public_headers", appPublicHeaders));
+      return json({
+        diagnostic: "temporary-header-compare-17950-v1",
+        results
+      }, 200, { "cache-control": "no-store" });
+    }
     if (url.pathname === "/__debug/direct-ip/17950") {
       const targets = [
         { label: "https_direct_ip", url: "https://194.135.90.198/api/v4/shows/shows/dynamic/17950" },
