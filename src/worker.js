@@ -938,7 +938,7 @@ export default {
           return json({ meta: buildSourceMeta(id, type, info, request.url, episodes) });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
-      if (!/^tt\\d{7,10}$/i.test(id)) return json({ meta: null });
+      if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });
       try {
         const nativeMeta = await loadCachedExternalSourceMeta(type, id, request.url);
         if (nativeMeta) return json({ meta: nativeMeta });
