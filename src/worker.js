@@ -56,7 +56,7 @@ function dateTextOf(value) {
   if (numericTimestamp) {
     const numeric = Number(value);
     if (Number.isFinite(numeric) && numeric > 1000000000) {
-      const timestamp = numeric > 1000000000000 ? numeric : numeric * 1000;
+      const timestamp = numeric > 100000000000 ? numeric : numeric * 1000;
       const date = new Date(timestamp);
       if (Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10);
     }
@@ -67,7 +67,7 @@ function yearOf(value) {
   if (value == null || value === "") return "";
   const n = Number(value);
   if (Number.isFinite(n) && n > 1000000000) {
-    const timestamp = n > 1000000000000 ? n : n * 1000;
+    const timestamp = n > 100000000000 ? n : n * 1000;
     const date = new Date(timestamp);
     if (Number.isFinite(date.getTime())) return String(date.getUTCFullYear());
   }
