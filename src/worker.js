@@ -215,8 +215,12 @@ function mergeCinemaBoxInfo(primary, secondary) {
   return merged;
 }
 function extractSeriesSections(payload) {
-  const sections = Array.isArray(payload?.sections) ? payload.sections :
-    Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+  const sections = [
+    ...((Array.isArray(payload?.sections) ? payload.sections : [])),
+    ...((Array.isArray(payload?.Sections) ? payload.Sections : [])),
+    ...((Array.isArray(payload?.data?.sections) ? payload.data.sections : [])),
+    ...((Array.isArray(payload?.data?.Sections) ? payload.data.Sections : []))
+  ];
   const rowsOf = value => {
     if (Array.isArray(value)) return value;
     if (Array.isArray(value?.data)) return value.data;
@@ -231,7 +235,7 @@ function extractSeriesSections(payload) {
   );
   const markerOf = value => String(value?.card_type || value?.cardType ||
     value?.item_type || value?.itemType || value?.content_type ||
-    value?.contentType || value?.type || "").toLowerCase().replace(/[\s_-]+/g, "");
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\\s_-]+/g, "");
   const isSeason = value => {
     const marker = markerOf(value);
     return marker === "season" || marker === "seasonposter" ||
@@ -242,23 +246,25 @@ function extractSeriesSections(payload) {
     return marker === "episode" || marker === "episodecard" ||
       marker === "tvepisode";
   };
+  const seasonSections = sections.filter(section => {
+    const marker = (String(section?.section_type || section?.sectionType || "") + " " +
+      String(section?.title || section?.name || "")).toLowerCase();
+    return marker.includes("season");
+  });
+  const seasonSources = [
+    payload?.seasons, payload?.Seasons, payload?.season_list, payload?.seasonList,
+    payload?.data?.seasons, payload?.data?.Seasons,
+    payload?.post_info?.seasons, payload?.post_info?.Seasons,
+    ...seasonSections.map(section => section?.data ?? section?.items ?? section?.results)
+  ];
   const explicitSeasonCards = allRows.filter(card =>
     card && card.id != null && isSeason(card)
   );
-  const seasonSection = sections.find(section => {
-    const marker = (String(section?.section_type || section?.sectionType || "") + " " +
-      String(section?.title || section?.name || "")).toLowerCase();
-    return marker.includes("season") &&
-      (Array.isArray(section?.data) || Array.isArray(section?.items) ||
-        Array.isArray(section?.results));
-  });
-  const declaredSeasons = [
-    ...rowsOf(payload?.seasons), ...rowsOf(payload?.data?.seasons),
-    ...rowsOf(seasonSection?.data), ...rowsOf(seasonSection?.items),
-    ...rowsOf(seasonSection?.results)
-  ].filter(season => season && season.id != null &&
-    (isSeason(season) || !markerOf(season) ||
-      String(season?.section_type || "").toLowerCase().includes("season")));  const seasons = [];
+  const declaredSeasons = seasonSources.flatMap(rowsOf).filter(season =>
+    season && season.id != null && (isSeason(season) || !markerOf(season) ||
+      String(season?.section_type || "").toLowerCase().includes("season"))
+  );
+  const seasons = [];
   const seasonIds = new Set();
   for (const season of [...explicitSeasonCards, ...declaredSeasons]) {
     const id = String(season.id);
@@ -268,14 +274,18 @@ function extractSeriesSections(payload) {
   }
   const directEpisodes = [
     ...allRows.filter(episode => episode && episode.id != null && isEpisode(episode)),
-    ...rowsOf(payload?.episodes), ...rowsOf(payload?.data?.episodes)
+    ...rowsOf(payload?.episodes), ...rowsOf(payload?.Episodes),
+    ...rowsOf(payload?.Episoedes), ...rowsOf(payload?.episoedes),
+    ...rowsOf(payload?.data?.episodes), ...rowsOf(payload?.data?.Episodes),
+    ...rowsOf(payload?.data?.Episoedes)
   ];
   return { seasons, directEpisodes };
 }
 function extractEpisodeRows(payload) {
   const candidates = [
-    payload?.episodes, payload?.data?.episodes, payload?.results,
-    payload?.data?.results, payload?.data, payload?.items
+    payload?.episodes, payload?.Episodes, payload?.Episoedes, payload?.episoedes,
+    payload?.data?.episodes, payload?.data?.Episodes, payload?.data?.Episoedes,
+    payload?.results, payload?.data?.results, payload?.data, payload?.items
   ];
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) return candidate;
@@ -309,14 +319,23 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   const payloads = [];
   let info = null;
   let lastError = null;
+
+  const addPayload = (base, payload) => {
+    const candidate = payload?.post_info || payload?.postInfo;
+    if (candidate && String(candidate.id) === sourceId && candidate.title &&
+        normalizeMediaType(candidate) === "series") {
+      info = mergeCinemaBoxInfo(info, candidate);
+      payloads.push({ base, payload });
+    }
+    const extracted = extractSeriesSections(payload);
+    return extracted;
+  };
+
+  // Start with the ordinary series detail response from each configured host.
   for (const base of API_BASES) {
     try {
       const payload = await fetchJson(base + path, { language });
-      const candidate = payload?.post_info;
-      if (!candidate || String(candidate.id) !== sourceId || !candidate.title ||
-          normalizeMediaType(candidate) !== "series") continue;
-      info = mergeCinemaBoxInfo(info, candidate);
-      payloads.push({ base, payload });
+      addPayload(base, payload);
     } catch (error) { lastError = error; }
   }
   if (!info) {
@@ -326,7 +345,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
 
   const seasonMap = new Map();
   const directEpisodes = [];
-  for (const { payload } of payloads) {
+  const mergeSeasonPayload = payload => {
     const extracted = extractSeriesSections(payload);
     directEpisodes.push(...extracted.directEpisodes);
     for (const season of extracted.seasons) {
@@ -334,76 +353,97 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
       const previous = seasonMap.get(id) || {};
       seasonMap.set(id, mergeCinemaBoxInfo(season, previous));
     }
+  };
+  for (const { payload } of payloads) mergeSeasonPayload(payload);
+
+  // CinemaBox can return only current_season_id in the unscoped response.
+  // Request the current season's detail once to obtain the full Seasons shelf
+  // (and the API's differently-cased Episoedes section when it is present).
+  const currentSeasonId = info.current_season_id ?? info.currentSeasonId;
+  if (currentSeasonId != null && seasonMap.size <= 1) {
+    for (const base of [...new Set([...payloads.map(entry => entry.base), ...API_BASES])]) {
+      try {
+        const scoped = await fetchJson(base + path + "?season_id=" +
+          encodeURIComponent(String(currentSeasonId)), { language });
+        const candidate = scoped?.post_info || scoped?.postInfo;
+        if (candidate && String(candidate.id) === sourceId &&
+            normalizeMediaType(candidate) === "series") {
+          info = mergeCinemaBoxInfo(info, candidate);
+        }
+        mergeSeasonPayload(scoped);
+        if (seasonMap.size > 1) break;
+      } catch (error) { lastError = error; }
+    }
   }
-  const hasPublishedSeasonList = seasonMap.size > 0;
-  if (!seasonMap.size && (directEpisodes.length || info.current_season_id != null)) {
-    const id = info.current_season_id == null ? null : String(info.current_season_id);
-    seasonMap.set(id || "current", {
-      id,
-      season_number: Number(info.season_number) || 1,
+
+  // A series with no published season shelf can still expose its current season.
+  // Keep that fallback, but do not mark it complete: it cannot prove all seasons
+  // have been discovered.
+  const hasPublishedSeasonList = seasonMap.size > 1 ||
+    payloads.some(({ payload }) => extractSeriesSections(payload).seasons.length > 0);
+  if (!seasonMap.size && (directEpisodes.length || currentSeasonId != null)) {
+    seasonMap.set(currentSeasonId == null ? "current" : String(currentSeasonId), {
+      id: currentSeasonId == null ? null : String(currentSeasonId),
+      season_number: Number(info.season_number ?? info.seasonNumber) || 1,
+      directEpisodes
+    });
+  } else if (seasonMap.size === 0 && currentSeasonId != null) {
+    seasonMap.set(String(currentSeasonId), {
+      id: String(currentSeasonId),
+      season_number: Number(info.season_number ?? info.seasonNumber) || 1,
       directEpisodes
     });
   }
 
   const seasons = [...seasonMap.values()];
+  const availableBases = [...new Set([...payloads.map(entry => entry.base), ...API_BASES])];
   const collected = [];
   const seen = new Set();
   let everySeasonResolved = seasons.length > 0 && hasPublishedSeasonList;
+
   for (let index = 0; index < seasons.length; index++) {
     const season = seasons[index];
     const seasonId = season.id == null ? null : String(season.id);
     const seasonNumber = Number(
       season.season_number ?? season.seasonNumber ?? season.number ??
-      String(season.title || season.name || "").match(/\d+/)?.[0]
+      String(season.title || season.name || "").match(/\\d+/)?.[0]
     ) || index + 1;
     let rows = [];
     let seasonResolved = false;
 
     if (seasonId != null) {
-      // Collect every successful host response instead of stopping at the first
-      // non-empty one: alternate hosts may expose episodes missing from the primary.
-      const playerRows = [];
-      for (const base of API_BASES) {
+      // Prefer the primary successful host. Try another host only if the
+      // first one fails or returns no episodes, keeping Worker subrequests low.
+      for (const base of availableBases) {
         try {
-          const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId), { language });
-          const hostRows = extractEpisodeRows(player);
-          if (hostRows.length) playerRows.push(...hostRows);
+          const player = await fetchJson(base + "/shows/seasons/player/" +
+            encodeURIComponent(seasonId), { language });
+          rows = extractEpisodeRows(player);
+          if (rows.length) {
+            seasonResolved = true;
+            break;
+          }
         } catch (error) { lastError = error; }
       }
-      rows = playerRows;
-      seasonResolved = rows.length > 0;
-
-      if (!rows.length) {
-        const detailRows = [];
-        for (const base of API_BASES) {
-          try {
-            const detailUrl = base + path + "?season_id=" + encodeURIComponent(seasonId);
-            const seasonPayload = await fetchJson(detailUrl, { language });
-            const seasonInfo = seasonPayload?.post_info;
-            if (seasonInfo && String(seasonInfo.id) === sourceId) {
-              info = mergeCinemaBoxInfo(info, seasonInfo);
-            }
-            const hostRows = extractEpisodeRows(seasonPayload);
-            if (hostRows.length) detailRows.push(...hostRows);
-          } catch (error) { lastError = error; }
-        }
-        rows = detailRows;
-        seasonResolved = rows.length > 0;
-      }
     }
+
     if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
       rows = season.directEpisodes;
       seasonResolved = true;
     }
+    if (!rows.length && directEpisodes.length && seasonId != null &&
+        String(currentSeasonId) === seasonId) {
+      rows = directEpisodes;
+      seasonResolved = true;
+    }
     if (!seasonResolved) everySeasonResolved = false;
 
-    // Merge duplicate episode records from both API hosts. Keep the first
-    // host's populated values, but fill missing fields from the alternate host.
+    // Merge duplicate episode records by episode number, retaining populated fields.
     const mergedEpisodeRows = new Map();
     for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
       const episode = rows[episodeIndex];
-      const title = String(episode?.title || "");
-      const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
+      const title = String(episode?.title || episode?.name || episode?.episode_title || "");
+      const titleNumber = title.match(/episode\\s*0*(\\d+)/i)?.[1];
       const episodeNumber = Number(
         episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
       ) || episodeIndex + 1;
@@ -414,11 +454,11 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
     }
 
     for (const [episodeNumber, episode] of mergedEpisodeRows) {
-      const title = String(episode?.title || "");
+      const title = String(episode?.title || episode?.name || episode?.episode_title || "");
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
-      const runtimeNumber = episodeRuntimeMinutes(episode?.runtime ?? episode?.duration);
+      const runtimeNumber = episodeRuntimeMinutes(episode?.runtime ?? episode?.duration ?? episode?.length);
       const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
       const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
       const seasonPoster = season.image || season.poster || season.thumbnail ||
@@ -439,7 +479,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
           String(episode?.available).toLowerCase() === "false"),
         runtime: runtimeNumber || undefined,
         rating: Number.isFinite(ratingNumber) && ratingNumber > 0 ? ratingNumber : undefined,
-        imdbId: /^tt\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
+        imdbId: /^tt\\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
         imdbSeason: episode?.imdbSeason == null || episode.imdbSeason === "" ? undefined :
           (Number.isInteger(Number(episode.imdbSeason)) && Number(episode.imdbSeason) >= 0
             ? Number(episode.imdbSeason) : undefined),
@@ -449,11 +489,12 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
       });
     }
   }
+
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
   const seasonPosters = {};
   seasons.forEach((season, index) => {
     const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
-      String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
+      String(season.title || season.name || "").match(/\\d+/)?.[0]) || index + 1;
     const poster = season.image || season.poster || season.thumbnail ||
       season.image_url || season.poster_url || season.poster_path ||
       season.cover || season.cover_image || season.style?.image;
