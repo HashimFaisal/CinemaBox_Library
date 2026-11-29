@@ -519,6 +519,48 @@ test("sparse mixed categories resume after the 12-source-page scan limit using N
   }
 });
 
+test("sparse category pagination reconstructs Nuvio skip when continuation cache is missing", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  const requestedPages = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/39/shows/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPages.push(page);
+      return Response.json({
+        results: [
+          { id: 49000 + page, type: "MOVIE", title: "Cartoon Movie " + page,
+            imdb_id: "tt123490" + String(page).padStart(2, "0") },
+          ...Array.from({ length: 24 }, (_, i) => ({
+            id: 49100 + page * 100 + i, type: "SERIES",
+            title: "Cartoon Series " + page + " " + i
+          }))
+        ],
+        pagination: { current_page: page, total_pages: 13 }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("details unavailable", { status: 503 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-cartoon-movies.json?skip=12"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].id, "tt12349013");
+    assert.deepEqual(requestedPages, Array.from({ length: 13 }, (_, i) => i + 1));
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
+
 test("curated genre catalogs use verified CinemaBox genre IDs and split mixed source results by media type", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
