@@ -1393,7 +1393,7 @@ test("CinemaBox metadata fills missing fields from Cinemeta without replacing so
       return Response.json({ post_info: {
         id: "18890", type: "MOVIE", title: "CinemaBox Original Title",
         imdb_id: "tt0133093", description: "CinemaBox description",
-        genres: ["Action"], rating: 8.6, 
+        genres: ["Action"], imdb_rating: 8.6, 
       }});
     }
     if (url.hostname === "v3-cinemeta.strem.io" &&
@@ -1474,7 +1474,7 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         overview: "Description from overview",
         released: "2023-04-05",
         duration: 104,
-        rating: { score: 8.7 },
+        imdb_rating: 8.7,
         content_rating: "PG-13",
         country: [{ english_name: "United States" }],
         language: [{ value: "English" }],
@@ -2576,7 +2576,7 @@ test("series details accept TV_SHOW and preserve alternate artwork and air dates
         id: 81234, type: "TV_SHOW", title: "Detail Alias Series",
         poster_url: "https://img.test/detail-series-poster.jpg",
         backgroundImage: "https://img.test/detail-series-backdrop.jpg",
-        first_air_date: "2024-11-03", imdb_imdb_rating: 8.1
+        first_air_date: "2024-11-03", imdb_rating: 8.1
       }, sections: [] });
     }
     throw new Error("Unexpected mocked request: " + url.href);
@@ -2968,7 +2968,7 @@ test("CinemaBox native movie metadata wins conflicts while alternate aliases nor
     assert.equal(meta.releaseInfo, "2004");
     assert.equal(meta.released, "2004-06-18");
     assert.equal(meta.runtime, "124");
-    assert.equal(meta.imdbRating, "7.4");
+    assert.equal(meta.imdbRating, "9.1", "IMDb rating should come from Cinemeta when the native value is only a TMDB vote average");
     assert.deepEqual(meta.genres, ["Drama", "Mystery"]);
     assert.deepEqual(meta.director, ["External Director"],
       "external metadata should fill native fields that CinemaBox does not provide");
@@ -3048,7 +3048,7 @@ test("catalog previews normalize CinemaBox poster, backdrop, summary, and date a
       backdrop_url: "https://img.test/backdrop-url.jpg",
       summary: "Preview summary from CinemaBox",
       releaseYear: "2019", releaseDate: "2019-08-21",
-      runtime: 111, vote_average: 7.8,
+      runtime: 111, imdb_rating: 7.8,
       genres: [{ name: "Adventure" }, { label: "Family" }]
     },
     {
