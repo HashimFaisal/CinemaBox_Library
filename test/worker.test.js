@@ -202,9 +202,10 @@ test("manifest preserves native CinemaBox home shelves and adds verified source 
   assert.ok(manifest.catalogs.every(catalog =>
     !catalog.name.endsWith(" - أفلام") && !catalog.name.endsWith(" - مسلسلات")
   ), "media type labels should not be left at the end of catalog names");
-  assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
+  assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 3 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
+    catalog.extra[2].name === "genre" && catalog.extra[2].isRequired === false &&
     catalog.pageSize === 100));
   assert.ok(manifest.resources.some(resource => resource.name === "catalog"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
@@ -1242,8 +1243,8 @@ test("short home preview shelves continue through the section pagination endpoin
     assert.equal(secondResponse.status, 200);
     const secondBody = await secondResponse.json();
     assert.equal(secondBody.metas.length, 0);
-    assert.equal(pageOneCalls, 1, "the real first source page should be requested");
-    assert.equal(moreCalls, 1, "the next source page should be requested once");
+    assert.equal(pageOneCalls, 2, "skip-only pagination reconstructs the source offset from page one");
+    assert.equal(moreCalls, 2, "skip-only pagination replays the required source pages");
     assert.equal(firstBody.metas.at(-1).id, "tt8000219");
   } finally {
     globalThis.fetch = originalFetch;
@@ -2489,8 +2490,8 @@ test("paged CinemaBox catalogs preserve order and deduplicate overlapping source
       [...pages[1], ...pages[2].slice(5), ...pages[3], ...pages[4], ...pages[5]]
         .map(item => item.title)
     );
-    assert.deepEqual(requestedPages, [1, 2, 3, 4, 5],
-      "the cached continuation should serve the remaining five without refetching source pages");
+    assert.deepEqual(requestedPages, [1, 2, 3, 4, 5, 1, 2, 3, 4, 5],
+      "skip is reconstructed from CinemaBox pages without a cached continuation cursor");
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.caches = originalCaches;
