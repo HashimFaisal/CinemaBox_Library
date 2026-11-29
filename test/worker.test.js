@@ -1133,6 +1133,68 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
   }
 });
 
+test("series metadata returns every episode across all published seasons", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/shows/shows/dynamic/17950") {
+      return Response.json({
+        post_info: { id: "17950", type: "SERIES", title: "الدبور", current_season_id: 6138 },
+        sections: [{ section_type: "normalPoster", title: "Season cards", data: [
+          { id: 6138, card_type: "seasonPoster", title: "1", season_number: 1 },
+          { id: 6139, card_type: "seasonPoster", title: "2", season_number: 2 }
+        ] }]
+      });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/6138") {
+      return Response.json({ episodes: Array.from({ length: 34 }, (_, index) => ({
+        id: 146037 + index, episode_number: index + 1,
+        title: "Season 1 Episode " + (index + 1)
+      })) });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/6139") {
+      return Response.json({ episodes: Array.from({ length: 35 }, (_, index) => ({
+        id: 146071 + index, episode_number: index + 1,
+        title: "Season 2 Episode " + (index + 1)
+      })) });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.19/series/17950");
+    await globalThis.caches.default.put(cacheKey, Response.json({
+      id: "17950", type: "SERIES", title: "الدبور", _cinemaboxDetails: true,
+      _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17950"
+    }));
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/series/cbx_17950.json"
+    ));
+    assert.equal(response.status, 200);
+    const meta = (await response.json()).meta;
+    assert.equal(meta.videos.length, 69);
+    assert.equal(meta.videos.filter(video => video.season === 1).length, 34);
+    assert.equal(meta.videos.filter(video => video.season === 2).length, 35);
+    assert.deepEqual(
+      [meta.videos[0].episode, meta.videos[33].episode, meta.videos[34].episode, meta.videos[68].episode],
+      [1, 34, 1, 35]
+    );
+    assert.equal(meta.videos[68].id, "cbx_17950:2:35");
+    const saved = await (await globalThis.caches.default.match(cacheKey)).json();
+    assert.equal(saved._cinemaboxSeriesVideos, true);
+    assert.equal(saved._cinemaboxEpisodes.length, 69);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("series metadata stays incomplete when a listed season has no episode response", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
