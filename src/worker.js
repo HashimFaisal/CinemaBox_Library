@@ -236,7 +236,7 @@ function extractSeriesSections(payload) {
   );
   const markerOf = value => String(value?.card_type || value?.cardType ||
     value?.item_type || value?.itemType || value?.content_type ||
-    value?.contentType || value?.type || "").toLowerCase().replace(/[\s_-]+/g, "");
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\\s_-]+/g, "");
   const isSeason = value => {
     const marker = markerOf(value);
     return marker === "season" || marker === "seasonposter" ||
@@ -247,6 +247,18 @@ function extractSeriesSections(payload) {
     return marker === "episode" || marker === "episodecard" ||
       marker === "tvepisode";
   };
+
+  // The official CinemaBox app reads seasons from the LAST_SEASONS shelf
+  // embedded in the dynamic Post response. Data.type is not a reliable
+  // discriminator for rows inside this dedicated shelf.
+  const lastSeasonSections = sections.filter(section =>
+    String(section?.section_type || section?.sectionType || "").trim().toUpperCase() === "LAST_SEASONS"
+  );
+  const publishedSeasonRows = lastSeasonSections.flatMap(section =>
+    rowsOf(section?.data)
+  ).filter(season => season && season.id != null);
+
+  // Preserve compatibility with alternate season shapes already observed.
   const seasonSections = sections.filter(section => {
     const marker = (String(section?.section_type || section?.sectionType || "") + " " +
       String(section?.title || section?.name || "")).toLowerCase();
@@ -267,7 +279,7 @@ function extractSeriesSections(payload) {
   );
   const seasons = [];
   const seasonIds = new Set();
-  for (const season of [...explicitSeasonCards, ...declaredSeasons]) {
+  for (const season of [...publishedSeasonRows, ...explicitSeasonCards, ...declaredSeasons]) {
     const id = String(season.id);
     if (seasonIds.has(id)) continue;
     seasonIds.add(id);
@@ -280,7 +292,7 @@ function extractSeriesSections(payload) {
     ...rowsOf(payload?.data?.episodes), ...rowsOf(payload?.data?.Episodes),
     ...rowsOf(payload?.data?.Episoedes)
   ];
-  return { seasons, directEpisodes };
+  return { seasons, directEpisodes, hasLastSeasonsSection: lastSeasonSections.length > 0 };
 }
 function extractEpisodeRows(payload) {
   const candidates = [
@@ -346,9 +358,11 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
 
   const seasonMap = new Map();
   const directEpisodes = [];
+  let hasLastSeasonsSection = false;
   const mergeSeasonPayload = payload => {
     const extracted = extractSeriesSections(payload);
     directEpisodes.push(...extracted.directEpisodes);
+    hasLastSeasonsSection ||= extracted.hasLastSeasonsSection;
     for (const season of extracted.seasons) {
       const id = String(season.id);
       const previous = seasonMap.get(id) || {};
@@ -357,31 +371,14 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   };
   for (const { payload } of payloads) mergeSeasonPayload(payload);
 
-  // CinemaBox can return only current_season_id in the unscoped response.
-  // Request the current season's detail once to obtain the full Seasons shelf
-  // (and the API's differently-cased Episoedes section when it is present).
+  // The official app gets the complete season shelf from this same dynamic
+  // response; there is no separate season-list endpoint or scoped request.
   const currentSeasonId = info.current_season_id ?? info.currentSeasonId;
-  if (currentSeasonId != null && seasonMap.size <= 1) {
-    for (const base of [...new Set([...payloads.map(entry => entry.base), ...API_BASES])]) {
-      try {
-        const scoped = await fetchJson(base + path + "?season_id=" +
-          encodeURIComponent(String(currentSeasonId)), { language });
-        const candidate = scoped?.post_info || scoped?.postInfo;
-        if (candidate && String(candidate.id) === sourceId &&
-            normalizeMediaType(candidate) === "series") {
-          info = mergeCinemaBoxInfo(info, candidate);
-          payloads.push({ base, payload: scoped });
-        }
-        mergeSeasonPayload(scoped);
-        if (seasonMap.size > 1) break;
-      } catch (error) { lastError = error; }
-    }
-  }
 
   // A series with no published season shelf can still expose its current season.
   // Keep that fallback, but do not mark it complete: it cannot prove all seasons
   // have been discovered.
-  const hasPublishedSeasonList = seasonMap.size > 1 ||
+  const hasPublishedSeasonList = hasLastSeasonsSection ||
     payloads.some(({ payload }) => extractSeriesSections(payload).seasons.length > 0);
   if (!seasonMap.size && (directEpisodes.length || currentSeasonId != null)) {
     seasonMap.set(currentSeasonId == null ? "current" : String(currentSeasonId), {
@@ -406,7 +403,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   for (let index = 0; index < seasons.length; index++) {
     const season = seasons[index];
     const seasonId = season.id == null ? null : String(season.id);
-    const seasonNumber = Number(
+    let seasonNumber = Number(
       season.season_number ?? season.seasonNumber ?? season.number ??
       String(season.title || season.name || "").match(/\d+/)?.[0]
     ) || index + 1;
@@ -428,6 +425,12 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
       rows = hostEpisodeRows;
       seasonResolved = rows.length > 0;
     }
+
+    // Some player feeds carry the authoritative season_number on MediaInfo.
+    const playerSeasonNumber = rows.map(episode =>
+      Number(episode?.season_number ?? episode?.seasonNumber)
+    ).find(value => Number.isInteger(value) && value > 0);
+    if (playerSeasonNumber) seasonNumber = playerSeasonNumber;
 
     if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
       rows = season.directEpisodes;
@@ -497,8 +500,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   seasons.forEach((season, index) => {
     const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
       String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
-    const poster = season.image || season.poster || season.thumbnail ||
-      season.image_url || season.poster_url || season.poster_path ||
+    const poster = season.image || season.poster || season.thumbnail ||      season.image_url || season.poster_url || season.poster_path ||
       season.cover || season.cover_image || season.style?.image;
     if (poster) seasonPosters[String(number)] = poster;
   });
@@ -997,8 +999,7 @@ function genreNames(info, item) {
         }
       }
     } else if (typeof source === "string") values.push(...source.split(/[,|]/));
-  }
-  return [...new Set(values.map(value => String(value).trim()).filter(Boolean))];
+  }  return [...new Set(values.map(value => String(value).trim()).filter(Boolean))];
 }
 function matchesGenre(info, item, selectedGenre) {
   if (!selectedGenre) return true;
@@ -1497,8 +1498,7 @@ export default {
         "accept-language": "ar",
         "user-agent": "okhttp/4.12.0",
         "device-model": "Android",
-        "device-os-version": "16",
-        "device-store": "Cinema Box",
+        "device-os-version": "16",        "device-store": "Cinema Box",
         "app-version": "4.6.12",
         "x-hide-sensitive-content": "true",
         "x-local-before": "false",
