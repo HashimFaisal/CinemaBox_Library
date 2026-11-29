@@ -457,12 +457,16 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
     _cinemaboxSourceId: String(sourceId)
   };
   await caches.default.put(key, json(record, 200, { "cache-control": "public, max-age=3600" }));
-  const directTmdb = String(info.tmdb_id || info.tmdbId || info.tmdb?.id || "");
-  if (/^\d+$/.test(directTmdb)) {
+  const externalIds = [
+    String(info.imdb_id || info.imdb || ""),
+    /^\d+$/.test(String(info.tmdb_id || info.tmdbId || info.tmdb?.id || ""))
+      ? "tmdb:" + String(info.tmdb_id || info.tmdbId || info.tmdb?.id) : ""
+  ].filter(Boolean);
+  await Promise.all(externalIds.map(externalId => {
     const externalKey = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
-      encodeURIComponent(type) + "/tmdb%3A" + encodeURIComponent(directTmdb), requestUrl).toString());
-    await caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
-  }
+      encodeURIComponent(type) + "/" + encodeURIComponent(externalId.toLowerCase()), requestUrl).toString());
+    return caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
+  }));
 }
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
   // Nuvio clients differ: some advance skip by returned items, others by pageSize.
@@ -701,6 +705,36 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
   return { metas: collected.slice(skip, skip + PAGE_SIZE) };
 }
+async function loadCachedExternalSourceMeta(type, id, requestUrl) {
+  if (typeof caches === "undefined" || !caches.default) return null;
+  const key = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(id.toLowerCase()), requestUrl).toString());
+  const cached = await caches.default.match(key);
+  if (!cached) return null;
+  let info;
+  try { info = await cached.json(); } catch (_) { return null; }
+  let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  const sourceId = info?._cinemaboxSourceId;
+  if (type === "series" && sourceId && !episodes) {
+    const resolved = await getSeriesDetails({ id: sourceId });
+    if (resolved) {
+      info = resolved.info;
+      episodes = resolved.episodes;
+      await writeSourceMeta(type, sourceId, info, requestUrl, true, episodes, resolved.complete);
+    }
+  } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
+    const details = await getDetails({ id: sourceId }, type).catch(() => null);
+    if (details) {
+      info = { ...details, _cinemaboxDetails: true, _cinemaboxSourceId: sourceId };
+      await writeSourceMeta(type, sourceId, info, requestUrl, true);
+    }
+  }
+  const kind = String(info?.type || "").toUpperCase();
+  const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
+    ["TV", "SERIES", "SHOW"].includes(kind);
+  if (!valid) return null;
+  return buildSourceMeta(id, type, info, requestUrl, episodes);
+}
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
   const cache = caches.default;
@@ -904,9 +938,12 @@ export default {
           return json({ meta: buildSourceMeta(id, type, info, request.url, episodes) });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
-      if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });
-      try { return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json")); }
-      catch (_) { return json({ meta: null }); }
+      if (!/^tt\\d{7,10}$/i.test(id)) return json({ meta: null });
+      try {
+        const nativeMeta = await loadCachedExternalSourceMeta(type, id, request.url);
+        if (nativeMeta) return json({ meta: nativeMeta });
+        return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json"));
+      } catch (_) { return json({ meta: null }); }
     }
     return json({ error: "Not found" }, 404);
   }
