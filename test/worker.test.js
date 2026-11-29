@@ -13,6 +13,51 @@ test("health endpoint responds with service identity", async () => {
   assert.equal(body.version, "1.4.38");
 });
 
+test("temporary header diagnostic compares current, Termux, and public APK headers", async () => {
+  const originalFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const headers = init.headers || {};
+    seen.push({ url: String(input), headers: { ...headers } });
+    const userAgent = headers["user-agent"];
+    const status = userAgent === "okhttp/4.12.0" && headers["device-model"] === "Android" ? 403 :
+      userAgent === "okhttp/4.12.0" ? 200 : 404;
+    const payload = {
+      post_info: { id: 17950, title: "Header Test Series" },
+      sections: [{ data: [
+        { id: 6138, card_type: "seasonPoster" },
+        { id: 6139, card_type: "seasonPoster" }
+      ] }]
+    };
+    return new Response(JSON.stringify(payload), {
+      status,
+      headers: { "content-type": "application/json", server: "test-upstream" }
+    });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/__debug/header-compare/17950"));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.equal(body.diagnostic, "temporary-header-compare-17950-v1");
+    assert.deepEqual(body.results.map(result => result.label), [
+      "current_worker_headers", "termux_success_headers", "apk_public_headers"
+    ]);
+    assert.deepEqual(body.results.map(result => result.status), [404, 200, 403]);
+    assert.deepEqual(body.results[1].seasonIds, ["6138", "6139"]);
+    assert.equal(seen.length, 3);
+    assert.equal(seen[1].headers["user-agent"], "okhttp/4.12.0");
+    assert.equal(seen[1].headers["device-store"], "Cinema Box");
+    assert.equal(seen[1].headers["device-id"], undefined);
+    assert.equal(seen[2].headers["device-id"], undefined);
+    assert.equal(seen[2].headers["x-isp-id"], undefined);
+    assert.equal(seen[2].headers["x-ip"], undefined);
+    assert.equal(seen[2].headers["x-city"], undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("manifest preserves the eleven native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
