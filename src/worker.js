@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.18",
+  version: "1.4.19",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -130,10 +130,11 @@ const MANIFEST = {
   // Only the ten shelves sourced from CinemaBox's own home screen are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
   catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
-    id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
+    id, type, name: catalogDisplayName(name, type),
     extra: [
       { name: "skip", isRequired: false },
-      { name: "search", isRequired: false }
+      { name: "search", isRequired: false },
+      { name: "genre", isRequired: false, options: GENRE_OPTIONS }
     ]
   }))
 };
