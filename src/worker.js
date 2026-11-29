@@ -502,6 +502,21 @@ function metadataPeople(value, requestUrl) {
     };
   }).filter(Boolean);
 }
+function metadataCreditCards(value, requestUrl) {
+  const richPeople = metadataPeople(value, requestUrl);
+  if (richPeople.length) {
+    return richPeople.map(({ name, character, photo }) => ({
+      name,
+      ...(character ? { character } : {}),
+      ...(photo ? { photo } : {})
+    }));
+  }
+  return metadataTextList(value).map(name => ({ name }));
+}
+function firstRichPeopleSource(values) {
+  return values.find(value => metadataPeople(value, "https://example.invalid").length > 0) ??
+    firstMetadataValue(...values);
+}
 function normalizedImdbRating(info) {
   const raw = info?.imdbRating ?? info?.imdb_rating;
   if (raw == null || raw === "") return undefined;
@@ -520,12 +535,15 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const cast = metadataTextList(castSource);
   // Keep text cast names and rich actor cards independent: CinemaBox may return
   // cast as strings while actors contains the corresponding profile objects.
-  const actorPeople = metadataPeople(info.actors, requestUrl);
-  const castPeople = actorPeople.length ? actorPeople : metadataPeople(info.cast, requestUrl);
-  const directorPeople = metadataPeople(firstMetadataValue(info.directors, info.director), requestUrl)
-    .map(({ name, photo }) => ({ name, ...(photo ? { photo } : {}) }));
-  const writerPeople = metadataPeople(firstMetadataValue(info.writers, info.writer), requestUrl)
-    .map(({ name, photo }) => ({ name, ...(photo ? { photo } : {}) }));
+  const castPeople = metadataCreditCards(
+    firstRichPeopleSource([info.actors, info.cast]), requestUrl
+  );
+  const directorPeople = metadataCreditCards(
+    firstRichPeopleSource([info.directors, info.director]), requestUrl
+  );
+  const writerPeople = metadataCreditCards(
+    firstRichPeopleSource([info.writers, info.writer]), requestUrl
+  );
   const ratingValue = normalizedImdbRating(info);
   const certification = firstMetadataValue(info.age_rating, info.ageRating, info.certification,
     info.content_rating, info.contentRating, info.maturity_rating, info.maturityRating,
