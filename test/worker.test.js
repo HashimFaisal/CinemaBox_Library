@@ -3299,3 +3299,56 @@ test("all 49 public catalogs resolve their configured source route and isolate m
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("native home discovery merges shelves from both hosts when the primary host is incomplete", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname + url.pathname);
+    if (url.pathname === "/api/v4/home" && url.hostname === "pucinema.albox.co") {
+      return Response.json({ Discover: { sections: [
+        { id: "shared-movies", title: "Movies", data: [
+          { id: 9501, type: "MOVIE", title: "Primary preview movie" }
+        ] }
+      ] } });
+    }
+    if (url.pathname === "/api/v4/home" && url.hostname === "cinema.albox.co") {
+      return Response.json({ Discover: { sections: [
+        { id: "shared-movies", title: "Movies", data: [
+          { id: 9501, type: "MOVIE", poster_url: "https://img.test/enriched.jpg" },
+          { id: 9502, type: "MOVIE", title: "Secondary-only movie" }
+        ] },
+        { id: "secondary-featured", title: "Featured Movies", data: [
+          { id: 9503, type: "MOVIE", title: "Secondary featured movie" }
+        ] }
+      ] } });
+    }
+    if (url.pathname === "/api/v4/home/section/shared-movies/more" ||
+        url.pathname === "/api/v4/home/section/secondary-featured/more") {
+      return Response.json({ results: [], pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const movies = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(movies.status, 200);
+    const movieMetas = (await movies.json()).metas;
+    assert.deepEqual(movieMetas.map(item => item.id), ["cbx_9501", "cbx_9502"]);
+    assert.equal(movieMetas[0].poster, "https://img.test/enriched.jpg");
+    assert.ok(calls.includes("pucinema.albox.co/api/v4/home"));
+    assert.ok(calls.includes("cinema.albox.co/api/v4/home"));
+
+    const featured = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-featured-movies.json"
+    ));
+    assert.equal(featured.status, 200);
+    const featuredMetas = (await featured.json()).metas;
+    assert.deepEqual(featuredMetas.map(item => item.id), ["cbx_9503"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
