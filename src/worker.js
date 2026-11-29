@@ -113,7 +113,7 @@ async function cinemaBoxSearch(type, term, page, filters = {}) {
     try {
       const data = await fetchJson(base + path);
       const rows = (Array.isArray(data.results) ? data.results : []).filter(item =>
-        item && item.id != null && accepted.includes(String(item.type || "").toUpperCase()));
+        item && item.id != null && matchesMediaType(item, type));
       return { rows, currentPage: Number(data.pagination?.current_page) || page,
         totalPages: Number(data.pagination?.total_pages) || 0 };
     } catch (error) { lastError = error; }
@@ -708,7 +708,9 @@ async function getHomeReleaseYear(item, type, requestUrl) {
         ["TV", "SERIES", "SHOW"].includes(kind);
       if (!valid) continue;
       year = yearOf(info.release_date || info.releaseDate || info.release_year ||
-        info.releaseYear || info.first_air_date || info.firstAirDate || info.premiered || info.year);
+        info.releaseYear || info.first_air_date || info.firstAirDate ||
+        info.air_date || info.airDate || info.premiere_date || info.premiereDate ||
+        info.premiered || info.year || info.release_info || info.releaseInfo || info.release);
       if (year) break;
     } catch (_) {}
   }
