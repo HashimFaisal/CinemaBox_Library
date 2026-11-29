@@ -627,6 +627,7 @@ test("short home preview shelves continue through the section pagination endpoin
   const firstPage = makeItems(100, 11);
   const secondPage = makeItems(200, 20);
   let moreCalls = 0;
+  let pageOneCalls = 0;
 
   globalThis.fetch = async input => {
     const url = new URL(String(input));
@@ -637,6 +638,14 @@ test("short home preview shelves continue through the section pagination endpoin
       }] } });
     }
     if (url.pathname === "/api/v4/home/section/104/more") {
+      const page = Number(url.searchParams.get("page_number") || 1);
+      if (page === 1) {
+        pageOneCalls++;
+        return Response.json({
+          results: firstPage,
+          pagination: { current_page: 1, total_pages: 2 }
+        });
+      }
       moreCalls++;
       return Response.json({
         results: secondPage,
@@ -668,7 +677,8 @@ test("short home preview shelves continue through the section pagination endpoin
     assert.equal(secondResponse.status, 200);
     const secondBody = await secondResponse.json();
     assert.equal(secondBody.metas.length, 11);
-    assert.equal(moreCalls, 1);
+    assert.equal(pageOneCalls, 1, "the real first source page should be requested");
+    assert.equal(moreCalls, 1, "the next source page should be requested once");
     assert.equal(secondBody.metas[0].id, "tt8000209");
   } finally {
     globalThis.fetch = originalFetch;
