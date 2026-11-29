@@ -1244,6 +1244,54 @@ export default {
     }
     // Temporary, fixed-scope diagnostic for series 17950. Uses the same
     // app-compatible fetcher and parsing path as the real metadata endpoint.
+    // Temporary structural diagnostic for the pucinema series payload.
+    if (url.pathname === "/__debug/pucinema-structure/17950") {
+      try {
+        const payload = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/17950");
+        const summarizeRows = value => {
+          const rows = Array.isArray(value) ? value :
+            Array.isArray(value?.data) ? value.data :
+            Array.isArray(value?.items) ? value.items :
+            Array.isArray(value?.results) ? value.results : [];
+          return {
+            count: rows.length,
+            sample: rows.slice(0, 3).map(row => ({
+              id: row?.id ?? null,
+              title: row?.title ?? row?.name ?? null,
+              type: row?.type ?? null,
+              card_type: row?.card_type ?? row?.cardType ?? null,
+              item_type: row?.item_type ?? row?.itemType ?? null,
+              keys: row && typeof row === "object" ? Object.keys(row).slice(0, 35) : []
+            }))
+          };
+        };
+        const sections = Array.isArray(payload?.sections) ? payload.sections :
+          Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+        return json({
+          diagnostic: "temporary-pucinema-structure-17950-v1",
+          topLevelKeys: Object.keys(payload || {}),
+          postInfoKeys: Object.keys(payload?.post_info || {}),
+          postInfoSeasonFields: {
+            seasons: summarizeRows(payload?.post_info?.seasons),
+            seasonsCamel: summarizeRows(payload?.post_info?.season),
+            items: summarizeRows(payload?.post_info?.items)
+          },
+          topLevelSeasons: summarizeRows(payload?.seasons),
+          dataSeasons: summarizeRows(payload?.data?.seasons),
+          sections: sections.map(section => ({
+            title: section?.title ?? section?.name ?? null,
+            section_type: section?.section_type ?? section?.sectionType ?? null,
+            keys: Object.keys(section || {}).slice(0, 30),
+            data: summarizeRows(section?.data),
+            items: summarizeRows(section?.items),
+            results: summarizeRows(section?.results)
+          }))
+        }, 200, { "cache-control": "no-store" });
+      } catch (error) {
+        return json({ diagnostic: "temporary-pucinema-structure-17950-v1",
+          error: String(error?.message || error) }, 502, { "cache-control": "no-store" });
+      }
+    }
     if (url.pathname === "/__debug/series/17950") {
       const checks = [];
       for (const base of API_BASES) {
