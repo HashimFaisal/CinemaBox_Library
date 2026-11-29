@@ -751,6 +751,16 @@ const catalogDataDeps = {
 const fetchHomeSectionPage = (sectionId, pageNumber) =>
   fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps);
 async function fetchPagedSourcePage(catalog, pageNumber) {
+  if (catalog.source === "search") {
+    const page = await cinemaBoxSearch(catalog.type, "", pageNumber, {
+      categoryId: String(catalog.categoryId)
+    });
+    return {
+      items: page.rows,
+      currentPage: page.currentPage,
+      totalPages: page.totalPages
+    };
+  }
   return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps);
 }
 async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
@@ -982,7 +992,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
 async function buildCinemaBoxCatalog(requestUrl, catalog, extras) {
   // Keep CinemaBox-specific source selection behind the addon catalog boundary.
   // Nuvio only sees a catalog request and the normalized { metas } response.
-  if (["collection", "category", "genre"].includes(catalog.source)) {
+  if (["collection", "category", "genre", "search"].includes(catalog.source)) {
     return buildPagedSourceCatalog(requestUrl, catalog, extras);
   }
   if (catalog.source === "home" ||
