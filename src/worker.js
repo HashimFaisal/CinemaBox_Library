@@ -1,5 +1,6 @@
 import { buildPagedSourceCatalog as buildNuvioPagedSourceCatalog, fetchHomeSectionPage as fetchNuvioHomeSectionPage, fetchPagedSourcePage as fetchNuvioPagedSourcePage } from "./catalog/catalog-data.js";
 import { CURATED_CATALOGS, HOME_CATALOGS, MANIFEST, PAGE_SIZE, VERIFIED_SOURCE_CATALOGS } from "./catalog/catalog-definitions.js";
+import { extractHomeSections as parseHomeSections, extractSectionItems as parseSectionItems, matchesHomeSection as matchesNuvioHomeSection, matchesMediaType } from "./catalog/catalog-parser.js";
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const SOURCE_PAGE_SIZE = 25;
@@ -365,29 +366,6 @@ async function fetchCinemaBoxHome() {
   }
   throw lastError || new Error("CinemaBox home API unavailable");
 }
-function extractHomeSections(payload) {
-  // The official CinemaBox Android app exposes shelves under Discover.sections.
-  // Keep the older shapes as fallbacks for API variants and cached responses.
-  const candidates = [
-    payload?.Discover?.sections, payload?.discover?.sections,
-    payload?.data?.Discover?.sections, payload?.data?.discover?.sections,
-    payload, payload?.data, payload?.sections, payload?.result,
-    payload?.data?.sections, payload?.result?.sections
-  ];
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
-  }
-  return [];
-}
-function extractSectionItems(section) {
-  const candidates = [section?.data, section?.items, section?.results, section?.shows];
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
-    if (Array.isArray(candidate?.data)) return candidate.data;
-    if (Array.isArray(candidate?.results)) return candidate.results;
-  }
-  return [];
-}
 function metadataGenres(info, item) {
   const values = [];
   for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
@@ -422,7 +400,7 @@ const catalogDataDeps = {
   apiBases: API_BASES,
   fetchJson,
   pageSize: PAGE_SIZE,
-  extractSectionItems
+  extractSectionItems: parseSectionItems
 };
 const fetchHomeSectionPage = (sectionId, pageNumber) =>
   fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps);
@@ -603,19 +581,6 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
     imdbRating: rating == null ? undefined : String(rating)
   };
 }
-function matchesHomeSection(section, catalog) {
-  const title = normalizeTitle(section?.title || section?.name || "");
-  const exactNames = Array.isArray(catalog.sectionNames)
-    ? catalog.sectionNames.map(normalizeTitle) : [];
-  const keyword = normalizeTitle(catalog.sectionKeyword || "");
-  if (!exactNames.includes(title) && !(keyword && title.includes(keyword))) return false;
-  const words = new Set(title.split(" "));
-  const movieLabel = ["movie", "movies", "film", "films", "افلام"].some(word => words.has(word));
-  const seriesLabel = ["series", "show", "shows", "مسلسل", "مسلسلات"].some(word => words.has(word));
-  if (movieLabel && catalog.type !== "movie") return false;
-  if (seriesLabel && catalog.type !== "series") return false;
-  return true;
-}
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
@@ -628,8 +593,8 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     let section = null;
     if (!state || !state.sectionId) {
       home = await fetchCinemaBoxHome();
-      const sections = extractHomeSections(home);
-      section = sections.find(entry => matchesHomeSection(entry, catalog));
+      const sections = parseHomeSections(home);
+      section = sections.find(entry => matchesNuvioHomeSection(entry, catalog, normalizeTitle));
       if (!section || section.id == null) return { metas: [] };
       state = {
         sectionId: String(section.id),
@@ -645,9 +610,9 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
-        const sections = extractHomeSections(home);
+        const sections = parseHomeSections(home);
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
-          sections.find(entry => matchesHomeSection(entry, catalog));
+          sections.find(entry => matchesNuvioHomeSection(entry, catalog, normalizeTitle));
         if (!section) { state.done = true; break; }
         // Home shelves often expose only a small preview in /home. Try the
         // real paginated page 1 for every native shelf, not just its later pages.
@@ -657,14 +622,14 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
           sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1);
           if (!sourcePage.items.length) {
             sourcePage = {
-              items: extractSectionItems(section),
+              items: parseSectionItems(section),
               currentPage: 1,
               totalPages: Number(section.pagination?.total_pages) || 0
             };
           }
         } catch (_) {
           sourcePage = {
-            items: extractSectionItems(section),
+            items: parseSectionItems(section),
             currentPage: 1,
             totalPages: Number(section.pagination?.total_pages) || 0
           };
@@ -715,17 +680,13 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   }
 
   const home = await fetchCinemaBoxHome();
-  const sections = extractHomeSections(home);
+  const sections = parseHomeSections(home);
   const candidates = [];
   const seenSourceIds = new Set();
   for (const section of sections) {
-    for (const item of extractSectionItems(section)) {
+    for (const item of parseSectionItems(section)) {
       if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
-      const kind = String(item.type || item.show_type || "").toUpperCase();
-      const validType = catalog.type === "movie"
-        ? (!kind || ["MOVIE", "FILM"].includes(kind))
-        : (!kind || ["SERIES", "TV", "SHOW"].includes(kind));
-      if (!validType) continue;
+      if (!matchesMediaType(item, catalog.type, true)) continue;
       seenSourceIds.add(String(item.id));
       candidates.push(item);
     }
@@ -759,11 +720,8 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
     if (!rows.length) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
       const info = await getDetails(item, type).catch(() => null) || item;
-      const kind = String(info.type || item.type || "").toUpperCase();
-      const validType = type === "movie"
-        ? ["MOVIE", "FILM"].includes(kind)
-        : ["TV", "SERIES", "SHOW"].includes(kind);
-      if (!validType || !matchesCuratedCatalog(catalog, info, item) ||
+      if (!matchesMediaType({ type: info.type || item.type }, type) ||
+          !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
       return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
     });
