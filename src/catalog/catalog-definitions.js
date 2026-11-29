@@ -5,11 +5,6 @@ const SEARCHABLE_CATALOG_IDS = new Set([
   "cinemabox-category-movies",
   "cinemabox-category-series"
 ]);
-const GENRE_CATALOG_IDS = new Set([
-  ...HOME_CATALOGS.map(catalog => catalog.id),
-  "cinemabox-category-movies",
-  "cinemabox-category-series"
-]);
 export const HOME_CATALOGS = [
   { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionId: 104, sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
   { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionId: 105, sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
@@ -24,6 +19,11 @@ export const HOME_CATALOGS = [
   { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 47 },
   { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
 ];
+const GENRE_CATALOG_IDS = new Set([
+  ...HOME_CATALOGS.map(catalog => catalog.id),
+  "cinemabox-category-movies",
+  "cinemabox-category-series"
+]);
 export const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
   { id: "latest-series", type: "series", name: "أحدث المسلسلات", sort: "release_date", categoryId: "20" },
