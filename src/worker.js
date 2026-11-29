@@ -879,24 +879,21 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const selectedGenre = String(extras.genre || "").trim();
   const isNativeSection = catalog.source === "home" || (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0);
   if (isNativeSection) {
-    let state = await readShelfState(requestUrl, catalog.id, skip);
-    // Nuvio advances catalog requests with the number of returned metas.
-    // If the edge cache has no continuation cursor, rebuild that exact offset
-    // from the native shelf pages instead of silently serving page one again.
-    let remainingSkip = state?.sectionId ? 0 : skip;
+    let state = null;
+    // Stateless Nuvio-style pagination: skip is the sole page position.
+    // Re-read upstream pages from the beginning; Cloudflare cache is not a cursor.
+    let remainingSkip = skip;
     let home = null;
     let section = null;
-    if (!state || !state.sectionId) {
-      home = await fetchCinemaBoxHome();
-      const sections = parseHomeSections(home);
-      section = resolveHomeCatalogSection(sections, catalog);
-      if (!section || section.id == null) return { metas: [] };
-      state = {
-        sectionId: String(section.id),
-        pageId: String(section.id),
-        nextPage: 1, buffer: [], seenSourceIds: [], done: false
-      };
-    }
+    home = await fetchCinemaBoxHome();
+    const sections = parseHomeSections(home);
+    section = resolveHomeCatalogSection(sections, catalog);
+    if (!section || section.id == null) return { metas: [] };
+    state = {
+      sectionId: String(section.id),
+      pageId: String(section.id),
+      nextPage: 1, buffer: [], seenSourceIds: [], done: false
+    };
     state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
     state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
     state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
@@ -904,7 +901,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const seenMeta = new Set(state.seenMetaIds.map(String));
     let scannedPages = 0;
     while ((remainingSkip > 0 || state.buffer.length < PAGE_SIZE) &&
-        !state.done && scannedPages < 12) {
+        !state.done && scannedPages < 1000) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
@@ -985,7 +982,6 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
     state.seenMetaIds = [...seenMeta].slice(-1000);
-    await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
     return { metas };
   }
 
