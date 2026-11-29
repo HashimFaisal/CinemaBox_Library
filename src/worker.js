@@ -919,14 +919,16 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
             sourcePage = {
               items: parseSectionItems(section),
               currentPage: 1,
-              totalPages: Number(section.pagination?.total_pages) || 0
+              totalPages: Number(section.pagination?.total_pages) || 0,
+              previewOnly: true
             };
           }
         } catch (_) {
           sourcePage = {
             items: parseSectionItems(section),
             currentPage: 1,
-            totalPages: Number(section.pagination?.total_pages) || 0
+            totalPages: Number(section.pagination?.total_pages) || 0,
+            previewOnly: true
           };
         }
       } else {
@@ -962,9 +964,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         return true;
       });
       state.buffer.push(...uniqueMapped);
-      // Reconstruct Nuvio's requested skip offset when continuation cache state
-      // is missing. Consume mapped metas, not raw CinemaBox rows, because Nuvio
-      // advances skip using the metas array returned by the addon.
+      // A shelf that only exposes its /home preview has no further source pages.
+      if (sourcePage.previewOnly) state.done = true;
+      // Reconstruct Nuvio's requested skip offset from mapped metas, because
+      // Nuvio advances skip using the metas array returned by the addon.
       if (remainingSkip > 0) {
         const consumed = Math.min(remainingSkip, state.buffer.length);
         if (consumed > 0) {
