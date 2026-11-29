@@ -243,7 +243,7 @@ async function getSeriesDetails(item) {
       seen.add(unique);
       const runtimeValue = episode?.runtime ?? episode?.duration ?? null;
       const runtimeNumber = runtimeValue == null ? null :
-        (Number(runtimeValue) || Number(String(runtimeValue).match(/\\d+/)?.[0]) || null);
+        (Number(runtimeValue) || Number(String(runtimeValue).match(/\d+/)?.[0]) || null);
       const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
       const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
       const seasonPoster = season.image || season.poster || season.thumbnail ||
@@ -260,7 +260,7 @@ async function getSeriesDetails(item) {
           String(episode?.available).toLowerCase() === "false"),
         runtime: runtimeNumber || undefined,
         rating: Number.isFinite(ratingNumber) && ratingNumber > 0 ? ratingNumber : undefined,
-        imdbId: /^tt\\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
+        imdbId: /^tt\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
         imdbSeason: Number.isInteger(Number(episode?.imdbSeason)) ? Number(episode.imdbSeason) : undefined,
         imdbEpisode: Number.isInteger(Number(episode?.imdbEpisode)) ? Number(episode.imdbEpisode) : undefined
       });
@@ -270,7 +270,7 @@ async function getSeriesDetails(item) {
   const seasonPosters = {};
   seasons.forEach((season, index) => {
     const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
-      String(season.title || season.name || "").match(/\\d+/)?.[0]) || index + 1;
+      String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
     const poster = season.image || season.poster || season.thumbnail ||
       season.image_url || season.poster_url || season.style?.image;
     if (poster) seasonPosters[String(number)] = poster;
