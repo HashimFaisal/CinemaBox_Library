@@ -1010,7 +1010,8 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         language: [{ value: "English" }],
         genres: [{ name: "Drama" }, { name: "Mystery" }],
         trailers: [{ id: "cbx-trailer", key: "CinemaBoxKey123", site: "YouTube", type: "Trailer" }],
-        links: [{ name: "CinemaBox IMDb", category: "imdb", url: "https://www.imdb.com/title/tt7654321/" }]
+        links: [{ name: "CinemaBox IMDb", category: "imdb", url: "https://www.imdb.com/title/tt7654321/" }],
+        behaviorHints: { hasScheduledVideos: true, defaultVideoId: "cbx_18889:1:1" }
       }});
     }
     throw new Error("Unexpected mocked request: " + url.href);
@@ -1047,6 +1048,9 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
        name: "CinemaBox IMDb", category: "imdb",
        url: "https://www.imdb.com/title/tt7654321/"
      }], "CinemaBox metadata links should be preserved for Nuvio");
+     assert.deepEqual(meta.behaviorHints, {
+       hasScheduledVideos: true, defaultVideoId: "cbx_18889:1:1"
+     }, "Nuvio behavior hints should be preserved from CinemaBox");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
