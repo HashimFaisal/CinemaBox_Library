@@ -641,7 +641,7 @@ async function getHomeReleaseYear(item, type, requestUrl) {
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
   return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
-    matchesGenre, yearOf, getHomeReleaseYear, findImdbMeta,
+    matchesGenre, yearOf, dateTextOf, getHomeReleaseYear, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   });
 }
