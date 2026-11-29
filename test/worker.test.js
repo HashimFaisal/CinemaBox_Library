@@ -1179,6 +1179,8 @@ test("series metadata merges partial episode lists from both API hosts", async (
     assert.equal(response.status, 200);
     const meta = (await response.json()).meta;
     assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [[1, 1], [1, 2]]);
+    assert.equal(meta.videos[0].thumbnail, "https://cdn6.albox.co/enriched-episode-1.jpg");
+    assert.equal(meta.videos[0].overview, "Filled by alternate host");
     assert.ok(calls.includes("pucinema.albox.co/api/v4/shows/seasons/player/6301"));
     assert.ok(calls.includes("cinema.albox.co/api/v4/shows/seasons/player/6301"));
   } finally {
