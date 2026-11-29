@@ -145,7 +145,7 @@ function extractSeriesSections(payload) {
   );
   const markerOf = value => String(value?.card_type || value?.cardType ||
     value?.item_type || value?.itemType || value?.content_type ||
-    value?.contentType || value?.type || "").toLowerCase().replace(/[\\s_-]+/g, "");
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\s_-]+/g, "");
   const isSeason = value => {
     const marker = markerOf(value);
     return marker === "season" || marker === "seasonposter" ||
