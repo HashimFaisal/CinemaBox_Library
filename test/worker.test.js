@@ -3421,23 +3421,28 @@ test("native home discovery merges shelves from both hosts when the primary host
 });
 
 
-test("complete movie catalogs pass search and genre filters to CinemaBox native search", async () => {
+test("complete movie and series catalogs pass search and genre filters to CinemaBox native search", async () => {
   const originalFetch = globalThis.fetch;
   const requests = [];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/search") {
+      const categoryId = url.searchParams.get("category_id");
       requests.push({
         host: url.hostname,
         term: url.searchParams.get("term"),
-        categoryId: url.searchParams.get("category_id"),
+        categoryId,
         genre: url.searchParams.get("genre"),
         page: url.searchParams.get("page_number")
       });
+      const movie = categoryId === "18";
       return Response.json({
         results: [{
-          id: 48001, type: "MOVIE", title: "Matrix Action",
-          imdb_id: "tt0133093", year: 1999
+          id: movie ? 48001 : 48002,
+          type: movie ? "MOVIE" : "SERIES",
+          title: movie ? "Matrix Action" : "Gonul Dagi",
+          imdb_id: movie ? "tt0133093" : "tt12400000",
+          year: movie ? 1999 : 2024
         }],
         pagination: { current_page: 1, total_pages: 1 }
       });
@@ -3445,16 +3450,24 @@ test("complete movie catalogs pass search and genre filters to CinemaBox native 
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const response = await worker.fetch(new Request(
+    const movieResponse = await worker.fetch(new Request(
       "https://example.test/catalog/movie/cinemabox-category-movies.json?search=Matrix&genre=Action"
     ));
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    assert.deepEqual(body.metas.map(meta => meta.name), ["Matrix Action"]);
-    assert.equal(requests.length, 2, "both CinemaBox hosts should be queried");
-    assert.ok(requests.every(request =>
+    const seriesResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/series/cinemabox-category-series.json?search=Gonul&genre=Drama"
+    ));
+    assert.equal(movieResponse.status, 200);
+    assert.equal(seriesResponse.status, 200);
+    assert.deepEqual((await movieResponse.json()).metas.map(meta => meta.name), ["Matrix Action"]);
+    assert.deepEqual((await seriesResponse.json()).metas.map(meta => meta.name), ["Gonul Dagi"]);
+    assert.equal(requests.length, 4, "both CinemaBox hosts should be queried for each feed");
+    assert.ok(requests.some(request =>
       request.term === "Matrix" && request.categoryId === "18" &&
       request.genre === "Action" && request.page === "1"
+    ));
+    assert.ok(requests.some(request =>
+      request.term === "Gonul" && request.categoryId === "20" &&
+      request.genre === "Drama" && request.page === "1"
     ));
   } finally {
     globalThis.fetch = originalFetch;
