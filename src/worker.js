@@ -314,6 +314,21 @@ function metadataTextList(value) {
   }
   return [];
 }
+function metadataPeople(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map(entry => {
+    if (!entry || typeof entry !== "object") return null;
+    const name = String(entry.name || entry.title || entry.full_name || "").trim();
+    if (!name) return null;
+    const character = String(entry.character || entry.role || "").trim();
+    const photo = String(entry.photo || entry.image || entry.profile_path || "").trim();
+    return {
+      name,
+      ...(character ? { character } : {}),
+      ...(photo ? { photo } : {})
+    };
+  }).filter(Boolean);
+}
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const country = metadataTextList(info.country || info.countries).join(", ");
   const language = metadataTextList(info.language || info.languages).join(", ");
@@ -322,6 +337,7 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const cast = metadataTextList(info.cast || info.actors);
   const ratingValue = info.rating?.value ?? info.rating?.score ??
     info.imdbRating ?? info.imdb_rating ?? (typeof info.rating === "object" ? undefined : info.rating);
+  const castPeople = metadataPeople(info.cast || info.actors);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdb || undefined,
@@ -349,8 +365,8 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     awards: info.awards || undefined,
     website: info.website || undefined,
     status: info.status || undefined,
-    lastAirDate: info.last_air_date || info.lastAirDate ||
-      info.last_episode_to_air?.air_date || info.last_episode?.release_date || undefined,
+    lastAirDate: dateTextOf(info.last_air_date || info.lastAirDate ||
+      info.last_episode_to_air?.air_date || info.last_episode?.release_date),
     ageRating: info.age_rating || info.ageRating || info.certification || undefined,
     imdbRating: ratingValue == null ? undefined : String(ratingValue)
   };
@@ -359,9 +375,17 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const normalizedSeasonPosters = Object.fromEntries(Object.entries(seasonPosters)
     .map(([season, poster]) => [season, proxyCinemaBoxImage(poster, requestUrl)])
     .filter(([, poster]) => Boolean(poster)));
+  const appExtras = info.app_extras && typeof info.app_extras === "object"
+    ? { ...info.app_extras } : {};
   if (Object.keys(normalizedSeasonPosters).length) {
-    meta.app_extras = { seasonPosters: normalizedSeasonPosters };
+    appExtras.seasonPosters = {
+      ...(appExtras.seasonPosters && typeof appExtras.seasonPosters === "object"
+        ? appExtras.seasonPosters : {}),
+      ...normalizedSeasonPosters
+    };
   }
+  if (castPeople.length) appExtras.cast = castPeople;
+  if (Object.keys(appExtras).length) meta.app_extras = appExtras;
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
       id: id + ":" + video.season + ":" + video.episode,
