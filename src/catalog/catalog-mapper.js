@@ -1,6 +1,6 @@
 export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, deps) {
   const {
-    matchesGenre, yearOf, dateTextOf, getHomeReleaseYear, findImdbMeta,
+    matchesGenre, yearOf, dateTextOf, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   } = deps;
   // Match Nuvio's catalog flow: catalog requests return preview metadata only.
@@ -21,11 +21,8 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     item.premiere_date || item.premiereDate || item.premiered || item.year ||
     item.release_info || item.releaseInfo || item.release || item.year_of_release
   );
-  // Home previews omit release dates for many items. Resolve only missing years,
-  // with the caller's bounded mapLimit concurrency, and cache the small result.
-  if (!year && item.id != null) {
-    year = await getHomeReleaseYear(item, catalog.type, requestUrl);
-  }
+  // Catalog responses stay lightweight previews, matching Nuvio's catalog flow.
+  // Missing release years are not hydrated with per-item detail requests; /meta owns full details.
   const directImdb = String(info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
     item.imdb_id || item.imdbId || item.imdbID || item.imdb || "").trim();
   const directTmdb = String(
