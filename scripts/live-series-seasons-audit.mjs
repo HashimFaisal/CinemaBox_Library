@@ -141,15 +141,65 @@ async function inspectCatalogSearch(host) {
   }
 }
 
+async function inspectSearchSettings(host) {
+  const origin = new URL(host.base).origin;
+  try {
+    const response = await fetch(host.base + "/search/settings", {
+      headers: {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: origin + "/",
+        origin
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    const body = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(body); } catch (_) {}
+    const filters = Array.isArray(payload?.filters) ? payload.filters :
+      Array.isArray(payload?.data?.filters) ? payload.data.filters : [];
+    return {
+      host: host.name,
+      status: response.status,
+      filters: filters.map(filter => ({
+        title: filter.title || null,
+        param: filter.param || null,
+        type: filter.type || null,
+        values: Array.isArray(filter.data) ? filter.data.map(item => ({
+          title: item.title || null,
+          value: item.value ?? null,
+          param: item.param || null
+        })) : [],
+        min: filter.min ?? null,
+        max: filter.max ?? null
+      })),
+      payloadKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+      bodyPreview: payload ? null : body.slice(0, 350)
+    };
+  } catch (error) {
+    return { host: host.name, error: String(error?.message || error) };
+  }
+}
+
 const results = await Promise.all(hosts.flatMap(host =>
   series.map(item => inspect(host, item))
 ));
 const searchResults = await Promise.all(hosts.map(inspectCatalogSearch));
+const searchSettingsResults = await Promise.all(hosts.map(inspectSearchSettings));
 const report = {
   checkedAt: new Date().toISOString(),
-  purpose: "Read-only audit of season-card metadata and the native catalog search route; no playback endpoints are requested.",
+  purpose: "Read-only audit of season metadata, native search, and CinemaBox search filter definitions; no playback endpoints are requested.",
   results,
-  searchResults
+  searchResults,
+  searchSettingsResults
 };
 await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/cinemabox-season-list-audit.json",
@@ -168,4 +218,8 @@ for (const result of results) {
 
 for (const result of searchResults) {
   console.log("SEARCH " + JSON.stringify(result));
+}
+
+for (const result of searchSettingsResults) {
+  console.log("SEARCH_SETTINGS " + JSON.stringify(result));
 }
