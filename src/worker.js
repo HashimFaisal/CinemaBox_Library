@@ -236,7 +236,7 @@ function extractSeriesSections(payload) {
   );
   const markerOf = value => String(value?.card_type || value?.cardType ||
     value?.item_type || value?.itemType || value?.content_type ||
-    value?.contentType || value?.type || "").toLowerCase().replace(/[\\s_-]+/g, "");
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\s_-]+/g, "");
   const isSeason = value => {
     const marker = markerOf(value);
     return marker === "season" || marker === "seasonposter" ||
@@ -324,8 +324,7 @@ async function getDetails(item, type, language = DEFAULT_LANGUAGE) {
 }
 
 // Merge metadata and season discovery across every available CinemaBox API host.
-// Playback retrieval is best-effort per season, with the alternate host and the
-// season-scoped dynamic endpoint used when the player endpoint is unavailable.
+// Episode retrieval is best-effort per season using the official player endpoint.
 async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   const sourceId = String(item.id);
   const path = "/shows/shows/dynamic/" + encodeURIComponent(sourceId);
@@ -497,8 +496,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
 
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
   const seasonPosters = {};
-  seasons.forEach((season, index) => {
-    const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
+  seasons.forEach((season, index) => {    const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
       String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
     const poster = season.image || season.poster || season.thumbnail ||      season.image_url || season.poster_url || season.poster_path ||
       season.cover || season.cover_image || season.style?.image;
@@ -997,8 +995,7 @@ function genreNames(info, item) {
           const name = entry.name || entry.title || entry.label;
           if (name) values.push(String(name));
         }
-      }
-    } else if (typeof source === "string") values.push(...source.split(/[,|]/));
+      }    } else if (typeof source === "string") values.push(...source.split(/[,|]/));
   }  return [...new Set(values.map(value => String(value).trim()).filter(Boolean))];
 }
 function matchesGenre(info, item, selectedGenre) {
@@ -1497,8 +1494,7 @@ export default {
         accept: "application/json",
         "accept-language": "ar",
         "user-agent": "okhttp/4.12.0",
-        "device-model": "Android",
-        "device-os-version": "16",        "device-store": "Cinema Box",
+        "device-model": "Android",        "device-os-version": "16",        "device-store": "Cinema Box",
         "app-version": "4.6.12",
         "x-hide-sensitive-content": "true",
         "x-local-before": "false",
