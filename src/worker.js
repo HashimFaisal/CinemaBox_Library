@@ -92,8 +92,20 @@ function proxyCinemaBoxImage(value, requestUrl) {
 }
 async function fetchJson(url) {
   const origin = new URL(url).origin;
+  // Match the public, non-account-specific headers used by the official CinemaBox
+  // Android client. The cinema.albox.co host returns the published season cards
+  // only when these application headers are present.
   const response = await fetch(url, { headers: {
-    accept: "application/json", "user-agent": "CinemaBox-Library/0.1",
+    accept: "application/json",
+    "accept-language": "ar",
+    "user-agent": "CinemaBox-Library/0.1",
+    "device-id": "cinemabox-library",
+    "device-model": "Android",
+    "device-os-version": "16",
+    "device-store": "googleplay",
+    "app-version": "4.6.12",
+    "x-hide-sensitive-content": "true",
+    "x-local-before": "false",
     referer: origin + "/", origin
   }});
   if (!response.ok) {
