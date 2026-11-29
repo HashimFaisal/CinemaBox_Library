@@ -906,7 +906,7 @@ async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language =
   }
   return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps(language));
 }
-async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE) {
+async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, detailBudget = null) {
   return buildNuvioPagedSourceCatalog(requestUrl, catalog, extras, {
     pageSize: PAGE_SIZE,
     sourcePageSize: SOURCE_PAGE_SIZE,
@@ -915,7 +915,7 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = D
     readShelfState,
     writeShelfStateForNextPage,
     mapLimit,
-    mapHomeItem,
+    mapHomeItem: (...args) => mapHomeItem(...args, false, detailBudget),
     sortByReleaseYearDesc
   });
 }
@@ -952,6 +952,34 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
     return caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
   }));
 }
+async function getCatalogDetails(item, type, requestUrl, language, budget) {
+  if (!budget || !Number.isInteger(budget.remaining) || budget.remaining <= 0 ||
+      item?.id == null) return null;
+  const sourceId = String(item.id);
+  const key = String(type) + ":" + sourceId;
+  if (budget.cache.has(key)) return budget.cache.get(key);
+  budget.remaining--;
+  const pending = (async () => {
+    const cached = await readSourceMeta(type, sourceId, requestUrl);
+    if (cached?._cinemaboxDetails && cached.title) return cached;
+    // The live audit found pucinema is the active metadata host; cinema.albox.co
+    // returned 404 for the same routes. Use one detail request per card and keep
+    // the alternate host for the normal metadata fallback path.
+    try {
+      const data = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/" +
+        encodeURIComponent(sourceId), { language });
+      const info = data?.post_info;
+      if (!info || String(info.id) !== sourceId || !info.title ||
+          normalizeMediaType(info) !== type) return null;
+      await writeSourceMeta(type, sourceId, info, requestUrl, true, null, false);
+      return info;
+    } catch (_) {
+      return null;
+    }
+  })();
+  budget.cache.set(key, pending);
+  return pending;
+}
 function genreNames(info, item) {
   const values = [];
   for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
@@ -972,10 +1000,12 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, detailBudget = null, language = DEFAULT_LANGUAGE) {
   return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
     matchesGenre, yearOf, dateTextOf, findImdbMeta,
-    writeSourceMeta, proxyCinemaBoxImage, genreNames
+    writeSourceMeta, proxyCinemaBoxImage, genreNames,
+    getCatalogDetails: (sourceItem, sourceType) =>
+      getCatalogDetails(sourceItem, sourceType, requestUrl, language, detailBudget)
   });
 }
 function resolveHomeCatalogSection(sections, catalog) {
@@ -987,7 +1017,7 @@ function resolveHomeCatalogSection(sections, catalog) {
   }
   return sections.find(section => matchesNuvioHomeSection(section, catalog, normalizeTitle));
 }
-async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE) {
+async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, detailBudget = null) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
@@ -1076,7 +1106,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         if (validType) seen.add(String(item.id));
         return validType;
       });
-      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl));
+      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl, false, detailBudget, language));
       const uniqueMapped = mapped.filter(meta => {
         if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
         if (selectedSearch && !normalizeTitle(meta.name || "").includes(selectedSearch)) return false;
@@ -1134,18 +1164,19 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
 }
 async function buildCinemaBoxCatalog(requestUrl, catalog, extras, config = {}) {
   const language = normalizeLocale(config.language);
+  const detailBudget = { remaining: PAGE_SIZE, cache: new Map() };
   // Keep CinemaBox-specific source selection behind the addon catalog boundary.
   // Nuvio only sees a catalog request and the normalized { metas } response.
   if (["collection", "category", "genre", "search"].includes(catalog.source)) {
-    return buildPagedSourceCatalog(requestUrl, catalog, extras, language);
+    return buildPagedSourceCatalog(requestUrl, catalog, extras, language, detailBudget);
   }
   if (catalog.source === "home" ||
       (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0)) {
-    return buildHomeCatalog(requestUrl, catalog, extras, language);
+    return buildHomeCatalog(requestUrl, catalog, extras, language, detailBudget);
   }
-  return buildCatalog(requestUrl, catalog.type, extras, catalog, language);
+  return buildCatalog(requestUrl, catalog.type, extras, catalog, language, detailBudget);
 }
-async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAULT_LANGUAGE) {
+async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAULT_LANGUAGE, detailBudget = null) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
@@ -1168,7 +1199,7 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
       if (!matchesMediaType({ type: info.type || item.type }, type) ||
           !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
-      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
+      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl, false, detailBudget, language);
     });
     for (const meta of pageMetas) {
       if (!meta) continue;

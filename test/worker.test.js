@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
+import { mapHomeItem } from "../src/catalog/catalog-mapper.js";
 import { onRequest } from "../functions/[[path]].js";
 import { HOME_CATALOGS, VERIFIED_SOURCE_CATALOGS, MANIFEST } from "../src/catalog/catalog-definitions.js";
 
@@ -3970,4 +3971,43 @@ test("CinemaBox nested rating sources expose only the explicitly IMDb-labeled sc
     globalThis.fetch = originalFetch;
     globalThis.caches = originalCaches;
   }
+});
+
+
+test("catalog cards hydrate missing year and IMDb rating from one CinemaBox detail lookup", async () => {
+  let detailCalls = 0;
+  const item = {
+    id: 501, type: "MOVIE", title: "Card Without Metadata",
+    style: { image: "https://online02.albox.co/shows/card.jpg" }
+  };
+  const meta = await mapHomeItem(item, { type: "movie" }, "", item,
+    "https://example.test", false, {
+      matchesGenre: () => true,
+      yearOf: value => {
+        const date = new Date(Number(value));
+        return Number.isFinite(date.getTime()) ? String(date.getUTCFullYear()) : "";
+      },
+      dateTextOf: value => {
+        const date = new Date(Number(value));
+        return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : String(value);
+      },
+      findImdbMeta: async () => null,
+      writeSourceMeta: async () => {},
+      proxyCinemaBoxImage: value => value,
+      genreNames: () => [],
+      getCatalogDetails: async () => {
+        detailCalls++;
+        return {
+          id: 501, type: "MOVIE", title: "Card Without Metadata",
+          release_date: "946684800000",
+          rating: { value: 6.2, sources: [
+            { title: "IMDb", value: 7.6 },
+            { title: "TMDB", value: 6.2 }
+          ]}
+        };
+      }
+    });
+  assert.equal(detailCalls, 1);
+  assert.equal(meta.releaseInfo, "2000");
+  assert.equal(meta.imdbRating, "7.6");
 });
