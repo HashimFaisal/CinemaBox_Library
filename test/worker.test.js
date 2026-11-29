@@ -63,6 +63,67 @@ test("temporary header diagnostic captures bounded Cloudflare response details",
   }
 });
 
+test("temporary series diagnostic summarizes player response season and episode fields safely", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/17950") {
+      return Response.json({
+        post_info: {
+          id: "17950", type: "SERIES", title: "الدبور",
+          current_season_id: 6138, season_number: 1
+        },
+        sections: [{ title: "مقترحات", section_type: "normalPoster", data: [] }]
+      });
+    }
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/seasons/player/6138") {
+      return Response.json({
+        season: { id: 6138, title: "الموسم الأول", season_number: 1 },
+        data: { episodes: [{
+          id: 146037, title: "الحلقة الأولى", episode_number: 1,
+          season_id: 6138, season_number: 1, videos: [{ url: "https://private.invalid/stream.m3u8" }]
+        }] }
+      });
+    }
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/seasons/player/6139") {
+      return Response.json({ results: [{
+        id: 146071, title: "الحلقة الأولى", episodeNumber: 1,
+        seasonId: 6139, seasonNumber: 2
+      }] });
+    }
+    if (url.hostname === "cinema.albox.co") {
+      return new Response("Not Found", { status: 404 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/__debug/series/17950"
+    ));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.equal(body.diagnostic, "temporary-series-17950-v3");
+    const primary = body.checks.find(check => check.host === "pucinema.albox.co");
+    assert.deepEqual(primary.players.map(player => player.seasonId), ["6138", "6139"]);
+    assert.equal(primary.players[0].episodeCount, 1);
+    assert.deepEqual(primary.players[0].topLevelKeys, ["season", "data"]);
+    assert.deepEqual(primary.players[0].dataKeys, ["episodes"]);
+    assert.equal(primary.players[0].episodeFields.sample[0].season_id, 6138);
+    assert.equal(primary.players[0].episodeFields.sample[0].season_number, 1);
+    assert.equal(primary.players[0].seasonHints.season.id, 6138);
+    assert.equal(primary.players[1].episodeCount, 1);
+    assert.equal(primary.players[1].episodeFields.sample[0].seasonId, undefined);
+    assert.equal(primary.players[1].wrapperArrays.results.count, 1);
+    assert.ok(!JSON.stringify(body).includes("private.invalid"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("manifest preserves the eleven native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
