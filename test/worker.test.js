@@ -183,7 +183,7 @@ test("all eleven native CinemaBox home sections return items without bulk IMDb t
     }
     const pageOne = url.pathname.match(/^\/api\/v4\/home\/section\/(section-\d+)\/more$/);
     if (pageOne) {
-      pageOneCalls.push(pageOne[1]);
+      if (url.hostname === "pucinema.albox.co") pageOneCalls.push(pageOne[1]);
       const section = sections.find(entry => entry.id === pageOne[1]);
       return Response.json({
         results: section.data,
@@ -553,7 +553,7 @@ test("category catalogs continue when CinemaBox caps page_size below the request
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/categories/39/shows/more") {
       const page = Number(url.searchParams.get("page_number"));
-      requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       if (page > 3) return Response.json({ results: [] });
       const movies = Array.from({ length: 3 }, (_, index) => ({
         id: 39000 + page * 10 + index, type: "MOVIE",
