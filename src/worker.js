@@ -880,6 +880,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const isNativeSection = catalog.source === "home" || (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0);
   if (isNativeSection) {
     let state = await readShelfState(requestUrl, catalog.id, skip);
+    // Nuvio advances catalog requests with the number of returned metas.
+    // If the edge cache has no continuation cursor, rebuild that exact offset
+    // from the native shelf pages instead of silently serving page one again.
+    let remainingSkip = state?.sectionId ? 0 : skip;
     let home = null;
     let section = null;
     if (!state || !state.sectionId) {
@@ -899,7 +903,8 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const seen = new Set(state.seenSourceIds.map(String));
     const seenMeta = new Set(state.seenMetaIds.map(String));
     let scannedPages = 0;
-    while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 12) {
+    while ((remainingSkip > 0 || state.buffer.length < PAGE_SIZE) &&
+        !state.done && scannedPages < 12) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
@@ -960,6 +965,16 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         return true;
       });
       state.buffer.push(...uniqueMapped);
+      // Reconstruct Nuvio's requested skip offset when continuation cache state
+      // is missing. Consume mapped metas, not raw CinemaBox rows, because Nuvio
+      // advances skip using the metas array returned by the addon.
+      if (remainingSkip > 0) {
+        const consumed = Math.min(remainingSkip, state.buffer.length);
+        if (consumed > 0) {
+          state.buffer.splice(0, consumed);
+          remainingSkip -= consumed;
+        }
+      }
       // CinemaBox can return fewer rows than requested page_size while
       // still having another page. Without total_pages, continue until empty.
       if (sourcePage.totalPages > 0 && sourcePage.currentPage >= sourcePage.totalPages) {
