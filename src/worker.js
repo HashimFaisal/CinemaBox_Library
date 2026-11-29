@@ -754,7 +754,7 @@ function parseExtras(raw) {
   for (const part of String(raw || "").split("&")) {
     const i = part.indexOf("=");
     if (i < 0) continue;
-    try { out[decodeURIComponent(part.slice(0, i))] = decodeURIComponent(part.slice(i + 1)); }
+    try { out[decodeURIComponent(part.slice(0, i).replace(/\+/g, " "))] = decodeURIComponent(part.slice(i + 1).replace(/\+/g, " ")); }
     catch (_) {}
   }
   return out;
