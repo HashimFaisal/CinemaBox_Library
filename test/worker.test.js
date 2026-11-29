@@ -624,7 +624,7 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
       "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
     ];
     assert.deepEqual(manifest.catalogs.slice(0, 10).map(item => item.id), originalIds);
-    assert.equal(manifest.catalogs.length, 49);
+    assert.equal(manifest.catalogs.length, 50);
 
     for (const [type, id, expectedId, expectedPath] of [
       ["movie", "cinemabox-category-arabic-movies", "tt1234501", "/api/v4/categories/24/shows/more"],
@@ -3281,7 +3281,7 @@ test("native home shelves separate every recognized movie and series type alias"
 });
 
 
-test("all 49 public catalogs resolve their configured source route and isolate media types", async () => {
+test("all 50 public catalogs resolve their configured source route and isolate media types", async () => {
   const originalFetch = globalThis.fetch;
   const catalogs = [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS];
   assert.equal(catalogs.length, 50);
