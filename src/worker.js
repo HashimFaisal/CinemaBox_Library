@@ -753,7 +753,8 @@ async function fetchPagedSourcePage(catalog, pageNumber, state = {}) {
           sectionId: state.sectionId
         };
       } catch (error) {
-        if (Array.isArray(state.seenSourceIds) && state.seenSourceIds.length) {
+        if ((Array.isArray(state.seenSourceIds) && state.seenSourceIds.length) ||
+            (Array.isArray(state.buffer) && state.buffer.length)) {
           return { items: [], currentPage: pageNumber, totalPages: pageNumber, sectionId: state.sectionId };
         }
         throw error;
