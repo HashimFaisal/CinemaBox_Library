@@ -355,14 +355,16 @@ function metadataTextList(value) {
   }
   return [];
 }
-function metadataPeople(value) {
+function metadataPeople(value, requestUrl) {
   if (!Array.isArray(value)) return [];
   return value.map(entry => {
     if (!entry || typeof entry !== "object") return null;
     const name = String(entry.name || entry.title || entry.full_name || "").trim();
     if (!name) return null;
     const character = String(entry.character || entry.role || "").trim();
-    const photo = String(entry.photo || entry.image || entry.profile_path || "").trim();
+    const photoValue = entry.photo || entry.image || entry.profile_path ||
+      entry.profile_image || entry.profilePicture || entry.image_url || "";
+    const photo = proxyCinemaBoxImage(String(photoValue).trim(), requestUrl);
     return {
       name,
       ...(character ? { character } : {}),
@@ -378,7 +380,7 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const cast = metadataTextList(info.cast || info.actors);
   const ratingValue = info.rating?.value ?? info.rating?.score ??
     info.imdbRating ?? info.imdb_rating ?? (typeof info.rating === "object" ? undefined : info.rating);
-  const castPeople = metadataPeople(info.cast || info.actors);
+  const castPeople = metadataPeople(info.cast || info.actors, requestUrl);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdb || undefined,
