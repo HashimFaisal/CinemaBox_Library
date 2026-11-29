@@ -722,7 +722,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
     put: async (request, response) => { cache.set(request.url, response.clone()); }
   }};
   const records = [
-    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, image: "https://img.test/movie.jpg", description: "Movie details" },
+    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: ["Director One"], writer: ["Writer One"], cast: [{ name: "Actor One" }], country: "USA", language: "English", age_rating: "PG-13" },
     { id: "202", type: "TV", title: "TMDB Series", tmdb_id: 1399, image: "https://img.test/series.jpg", description: "Series details",
       sections: [{ section_type: "seasons", title: "Seasons", data: [{ id: 6138, type: "season", title: "1" }] }] }
   ];
@@ -753,6 +753,15 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
       assert.equal(body.meta.type, type);
       assert.equal(body.meta.name, record.title);
       assert.equal(body.meta.description, record.description);
+      if (type === "movie") {
+        assert.equal(body.meta.runtime, "2h 10min");
+        assert.deepEqual(body.meta.director, ["Director One"]);
+        assert.deepEqual(body.meta.writer, ["Writer One"]);
+        assert.deepEqual(body.meta.cast, ["Actor One"]);
+        assert.equal(body.meta.country, "USA");
+        assert.equal(body.meta.language, "English");
+        assert.equal(body.meta.ageRating, "PG-13");
+      }
     }
   } finally {
     globalThis.fetch = originalFetch;
