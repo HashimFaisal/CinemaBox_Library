@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.14",
+  version: "1.4.15",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -641,7 +641,16 @@ function matchesGenre(info, item, selectedGenre) {
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
-  const info = providedInfo || await getDetails(item, catalog.type).catch(() => null) || item;
+  // Native home shelves and paged source feeds pass the catalog row as providedInfo.
+  // That row is only a preview; resolve canonical post_info before building metadata
+  // so release year, description, rating and artwork are not lost.
+  const needsDetails = !providedInfo || providedInfo === item;
+  const fetchedDetails = needsDetails
+    ? await getDetails(item, catalog.type).catch(() => null)
+    : null;
+  const info = fetchedDetails
+    ? mergeCinemaBoxInfo(fetchedDetails, providedInfo || item)
+    : providedInfo || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
@@ -665,7 +674,7 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
   const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
-  await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, info !== item);
+  await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, Boolean(fetchedDetails) || (providedInfo != null && providedInfo !== item));
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: proxyCinemaBoxImage(matched?.poster || image, requestUrl) || undefined,
