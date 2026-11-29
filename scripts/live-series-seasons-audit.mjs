@@ -92,12 +92,12 @@ async function inspect(host, item) {
   }
 }
 
-async function inspectCatalogSearch(host) {
+async function inspectCatalogSearch(host, query) {
   const origin = new URL(host.base).origin;
   const params = new URLSearchParams({
-    term: "Matrix",
-    category_id: "18",
-    genre: "Action",
+    term: query.term,
+    category_id: query.categoryId,
+    genre: query.genre,
     page_size: "5",
     page_number: "1"
   });
@@ -125,6 +125,7 @@ async function inspectCatalogSearch(host) {
     const rows = Array.isArray(payload?.results) ? payload.results : [];
     return {
       host: host.name,
+      query,
       status: response.status,
       resultCount: rows.length,
       sample: rows.slice(0, 3).map(row => ({
@@ -192,7 +193,13 @@ async function inspectSearchSettings(host) {
 const results = await Promise.all(hosts.flatMap(host =>
   series.map(item => inspect(host, item))
 ));
-const searchResults = await Promise.all(hosts.map(inspectCatalogSearch));
+const searchQueries = [
+  { type: "movie", term: "Matrix", categoryId: "18", genre: "Action" },
+  { type: "series", term: "Gonul Dagi", categoryId: "20", genre: "Drama" }
+];
+const searchResults = await Promise.all(hosts.flatMap(host =>
+  searchQueries.map(query => inspectCatalogSearch(host, query))
+));
 const searchSettingsResults = await Promise.all(hosts.map(inspectSearchSettings));
 const report = {
   checkedAt: new Date().toISOString(),
