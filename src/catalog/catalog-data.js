@@ -117,8 +117,7 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
 
 export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps) {
   const {
-    pageSize, sourcePageSize = 25, fetchPage, readShelfState,
-    writeShelfStateForNextPage, mapLimit, mapHomeItem, sortByReleaseYearDesc
+    pageSize, sourcePageSize = 25, fetchPage, mapLimit, mapHomeItem, sortByReleaseYearDesc
   } = deps;
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const sourceKey = catalog.source + ":" + String(
