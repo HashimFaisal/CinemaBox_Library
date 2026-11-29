@@ -3363,7 +3363,7 @@ test("all 50 public catalogs resolve their configured source route and isolate m
     if (expectedPath && url.pathname === expectedPath) {
       if (activeCatalog.source === "search") {
         assert.equal(url.searchParams.get("category_id"), String(activeCatalog.categoryId));
-        assert.equal(url.searchParams.get("term"), "");
+        assert.equal(url.searchParams.get("q"), "");
         assert.equal(url.searchParams.get("page_number"), "1");
       }
       return Response.json({ results: [matchingRow, oppositeRow],
@@ -3457,7 +3457,7 @@ test("complete movie and series catalogs pass search and genre filters to Cinema
       const categoryId = url.searchParams.get("category_id");
       requests.push({
         host: url.hostname,
-        term: url.searchParams.get("term"),
+        term: url.searchParams.get("q"),
         categoryId,
         genre: url.searchParams.get("genre"),
         page: url.searchParams.get("page_number")
