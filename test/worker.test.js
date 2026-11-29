@@ -202,13 +202,18 @@ test("manifest preserves native CinemaBox home shelves and adds verified source 
   assert.ok(manifest.catalogs.every(catalog =>
     !catalog.name.endsWith(" - أفلام") && !catalog.name.endsWith(" - مسلسلات")
   ), "media type labels should not be left at the end of catalog names");
-  assert.ok(manifest.catalogs.every(catalog =>
-    catalog.extra?.[0]?.name === "skip" && catalog.extra[0].isRequired === false
-  ), "every catalog must expose the Nuvio skip cursor");
+  assert.ok(manifest.catalogs.every(catalog => {
+    const skip = catalog.extra.find(extra => extra.name === "skip");
+    return skip && skip.isRequired === false;
+  }), "every catalog must expose the Nuvio skip cursor");
   const searchableIds = manifest.catalogs.filter(catalog =>
     catalog.extra.some(extra => extra.name === "search")
   ).map(catalog => catalog.id);
   assert.deepEqual(searchableIds, ["cinemabox-category-movies", "cinemabox-category-series"]);
+  for (const id of searchableIds) {
+    assert.deepEqual(manifest.catalogs.find(catalog => catalog.id === id)
+      .extra.map(extra => extra.name), ["search", "skip", "genre"]);
+  }
   const movieGenre = manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-new")
     .extra.find(extra => extra.name === "genre");
   const seriesGenre = manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new")
