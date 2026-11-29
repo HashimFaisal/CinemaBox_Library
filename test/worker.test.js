@@ -933,7 +933,9 @@ test("CinemaBox metadata fills missing fields from Cinemeta without replacing so
         poster: "https://img.test/cinemeta-poster.jpg",
         background: "https://img.test/cinemeta-background.jpg",
         description: "Cinemeta description", imdbRating: "8.7",
-        director: ["Director From Cinemeta"], genres: ["Action", "Sci-Fi"]
+        director: ["Director From Cinemeta"], genres: ["Action", "Sci-Fi"],
+         trailers: [{ id: "trailer-1", key: "AbCdEf12345", site: "YouTube", type: "Trailer" }],
+         links: [{ name: "IMDb", category: "imdb", url: "https://www.imdb.com/title/tt0133093/" }]
       }});
     }
     throw new Error("Unexpected mocked request: " + url.href);
@@ -953,6 +955,13 @@ test("CinemaBox metadata fills missing fields from Cinemeta without replacing so
     assert.equal(meta.background, "https://img.test/cinemeta-background.jpg");
     assert.deepEqual(meta.director, ["Director From Cinemeta"]);
     assert.deepEqual(meta.genres, ["Action"]);
+     assert.deepEqual(meta.trailers, [{
+       id: "trailer-1", key: "AbCdEf12345", site: "YouTube", type: "Trailer"
+     }], "supported trailer metadata should be filled from Cinemeta");
+     assert.deepEqual(meta.links, [{
+       name: "IMDb", category: "imdb",
+       url: "https://www.imdb.com/title/tt0133093/"
+     }], "supported metadata links should be filled from Cinemeta");
     assert.ok(calls.includes("v3-cinemeta.strem.io/meta/movie/tt0133093.json"));
 
     const repeatedResponse = await worker.fetch(new Request(
