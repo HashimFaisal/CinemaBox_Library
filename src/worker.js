@@ -1012,13 +1012,16 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   });
 }
 function resolveHomeCatalogSection(sections, catalog) {
-  // Prefer the stable native shelf ID; use title aliases only as a fallback
-  // when CinemaBox changes the upstream shelf identifier.
+  // Match the visible shelf title first. CinemaBox can reorder or reuse numeric
+  // shelf IDs, so an ID-only match can silently route one catalog to another shelf.
+  const byTitle = sections.find(section =>
+    matchesNuvioHomeSection(section, catalog, normalizeTitle));
+  if (byTitle) return byTitle;
+  // Keep the native ID as a fallback for upstream title changes.
   if (catalog.sectionId != null) {
-    const byId = sections.find(section => String(section?.id) === String(catalog.sectionId));
-    if (byId) return byId;
+    return sections.find(section => String(section?.id) === String(catalog.sectionId)) || null;
   }
-  return sections.find(section => matchesNuvioHomeSection(section, catalog, normalizeTitle));
+  return null;
 }
 async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, requestBudget = null) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
