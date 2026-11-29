@@ -124,7 +124,7 @@ export const MANIFEST = {
     { name: "catalog", types: ["movie", "series"] },
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "cbx_"] }
   ],
-  // Only the ten shelves sourced from CinemaBox's own home screen are public.
+  // Only the native home shelves and verified source catalogs are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
   catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
     id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
