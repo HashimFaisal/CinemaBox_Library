@@ -22,6 +22,29 @@ function normalizeTitle(value) {
     .replace(/&/g, " and ").replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
     .trim().replace(/\s+/g, " ");
 }
+function episodeRuntimeMinutes(value) {
+  if (value == null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : null;
+  const raw = String(value).trim().toLowerCase();
+  if (!raw) return null;
+  const clock = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (clock) {
+    const hours = Number(clock[1]);
+    const minutes = Number(clock[2]);
+    const seconds = Number(clock[3] || 0);
+    return hours * 60 + minutes + (seconds >= 30 ? 1 : 0);
+  }
+  const hours = raw.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/);
+  const minutes = raw.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)\b/);
+  const seconds = raw.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/);
+  if (hours || minutes || seconds) {
+    const total = Number(hours?.[1] || 0) * 60 +
+      Number(minutes?.[1] || 0) + Number(seconds?.[1] || 0) / 60;
+    return total > 0 ? Math.round(total) : null;
+  }
+  const numeric = Number(raw);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
 function dateTextOf(value) {
   if (value == null || value === "") return undefined;
   const raw = String(value).trim();
@@ -278,9 +301,7 @@ async function getSeriesDetails(item) {
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
-      const runtimeValue = episode?.runtime ?? episode?.duration ?? null;
-      const runtimeNumber = runtimeValue == null ? null :
-        (Number(runtimeValue) || Number(String(runtimeValue).match(/\d+/)?.[0]) || null);
+      const runtimeNumber = episodeRuntimeMinutes(episode?.runtime ?? episode?.duration);
       const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
       const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
       const seasonPoster = season.image || season.poster || season.thumbnail ||
