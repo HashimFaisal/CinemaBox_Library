@@ -483,14 +483,17 @@ function metadataTextList(value) {
   return [];
 }
 function metadataPeople(value, requestUrl) {
-  if (!Array.isArray(value)) return [];
-  return value.map(entry => {
+  const rows = Array.isArray(value) ? value :
+    value && typeof value === "object" ? [value] : [];
+  return rows.map(entry => {
     if (!entry || typeof entry !== "object") return null;
-    const name = String(entry.name || entry.title || entry.full_name || "").trim();
+    const name = String(entry.name || entry.title || entry.full_name ||
+      entry.fullName || entry.english_name || "").trim();
     if (!name) return null;
     const character = String(entry.character || entry.role || "").trim();
     const photoValue = entry.photo || entry.image || entry.profile_path ||
-      entry.profile_image || entry.profilePicture || entry.image_url || "";
+      entry.profile_image || entry.profilePicture || entry.profile_picture ||
+      entry.image_url || entry.profileUrl || entry.profile_url || "";
     const photo = proxyCinemaBoxImage(String(photoValue).trim(), requestUrl);
     return {
       name,
@@ -499,6 +502,15 @@ function metadataPeople(value, requestUrl) {
     };
   }).filter(Boolean);
 }
+function normalizedImdbRating(info) {
+  const raw = info?.imdbRating ?? info?.imdb_rating;
+  if (raw == null || raw === "") return undefined;
+  const match = String(raw).trim().match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*10)?$/);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  return Number.isFinite(value) && value >= 0 && value <= 10
+    ? String(value) : undefined;
+}
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const country = metadataTextList(firstMetadataValue(info.country, info.countries)).join(", ");
   const language = metadataTextList(firstMetadataValue(info.language, info.languages)).join(", ");
@@ -506,10 +518,18 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const writers = metadataTextList(firstMetadataValue(info.writer, info.writers));
   const castSource = firstMetadataValue(info.cast, info.actors);
   const cast = metadataTextList(castSource);
-  const ratingValue = info.rating?.value ?? info.rating?.score ??
-    info.imdbRating ?? info.imdb_rating ?? info.vote_average ?? info.tmdb_rating ??
-    (typeof info.rating === "object" ? undefined : info.rating);
-  const castPeople = metadataPeople(castSource, requestUrl);
+  // Keep text cast names and rich actor cards independent: CinemaBox may return
+  // cast as strings while actors contains the corresponding profile objects.
+  const actorPeople = metadataPeople(info.actors, requestUrl);
+  const castPeople = actorPeople.length ? actorPeople : metadataPeople(info.cast, requestUrl);
+  const directorPeople = metadataPeople(firstMetadataValue(info.directors, info.director), requestUrl)
+    .map(({ name, photo }) => ({ name, ...(photo ? { photo } : {}) }));
+  const writerPeople = metadataPeople(firstMetadataValue(info.writers, info.writer), requestUrl)
+    .map(({ name, photo }) => ({ name, ...(photo ? { photo } : {}) }));
+  const ratingValue = normalizedImdbRating(info);
+  const certification = firstMetadataValue(info.age_rating, info.ageRating, info.certification,
+    info.content_rating, info.contentRating, info.maturity_rating, info.maturityRating,
+    info.rating_certificate, info.app_extras?.certification);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdbId || info.imdbID || info.imdb || undefined,
@@ -571,7 +591,12 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
       ...normalizedSeasonPosters
     };
   }
+  if (certification != null && certification !== "" && appExtras.certification == null) {
+    appExtras.certification = String(certification);
+  }
   if (castPeople.length) appExtras.cast = castPeople;
+  if (directorPeople.length) appExtras.directors = directorPeople;
+  if (writerPeople.length) appExtras.writers = writerPeople;
   if (Object.keys(appExtras).length) meta.app_extras = appExtras;
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
