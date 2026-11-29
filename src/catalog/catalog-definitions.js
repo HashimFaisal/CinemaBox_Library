@@ -15,9 +15,9 @@ export const HOME_CATALOGS = [
   { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionId: 106, sectionNames: ["Anime", "أنمي", "الأنمي"] },
   { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionId: 118, sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز", "افضل الانميات"] },
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionId: 107, sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
-  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 47 },
-  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 كارتون مميز - مسلسلات", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
+  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام أنمي مدبلجة", source: "category", categoryId: 47 },
+  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 كارتون مميز - أفلام", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
 ];
 const GENRE_CATALOG_IDS = new Set([
   // CinemaBox exposes genre filtering on its native search endpoint only.
@@ -127,7 +127,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.51",
+  version: "1.4.52",
   name: "CinemaBox Library",
   description: "Metadata-only CinemaBox catalog for Nuvio; playback is provided by other addons.",
   types: ["movie", "series"],
@@ -158,7 +158,8 @@ export const MANIFEST = {
     return { id, type, name: catalogDisplayName(name, type), extra };
   }),
   config: [
-    { key: "language", type: "text", title: "Language locale", default: "ar", required: true }
+    { key: "language", type: "text", title: "Language locale", default: "ar", required: true },
+    { key: "region", type: "text", title: "Region", default: "US", required: true }
   ],
   behaviorHints: { configurable: true, adult: false, p2p: false }
 };
