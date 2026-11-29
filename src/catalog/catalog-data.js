@@ -130,6 +130,8 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
   }
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
+  state.bufferSourceIds = Array.isArray(state.bufferSourceIds) ? state.bufferSourceIds : [];
+  while (state.bufferSourceIds.length < state.buffer.length) state.bufferSourceIds.push(null);
   state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
   state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
   const seen = new Set(state.seenSourceIds.map(String));
@@ -142,20 +144,51 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       state.done = true;
       return;
     }
-    const candidates = page.items.filter(item => {
-      if (!item || item.id == null || seen.has(String(item.id))) return false;
-      const valid = matchesMediaType(item, catalog.type);
-      if (valid) seen.add(String(item.id));
-      return valid;
-    });
-    const mapped = await mapLimit(candidates, 6, item =>
-      mapHomeItem(item, catalog, "", item, requestUrl));
-    const uniqueMapped = mapped.filter(meta => {
-      if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
+    const candidates = [];
+    const bufferedIndexes = new Map();
+    for (let index = 0; index < state.bufferSourceIds.length; index++) {
+      const sourceId = state.bufferSourceIds[index];
+      if (sourceId != null) bufferedIndexes.set(String(sourceId), index);
+    }
+    const enrichments = [];
+    for (const item of page.items) {
+      if (!item || item.id == null || !matchesMediaType(item, catalog.type)) continue;
+      const sourceId = String(item.id);
+      if (seen.has(sourceId)) {
+        const bufferedIndex = bufferedIndexes.get(sourceId);
+        if (bufferedIndex != null) enrichments.push({ item, sourceId, bufferedIndex });
+        continue;
+      }
+      seen.add(sourceId);
+      candidates.push({ item, sourceId });
+    }
+    const mappedCandidates = await mapLimit(candidates, 6, entry =>
+      mapHomeItem(entry.item, catalog, "", entry.item, requestUrl));
+    const fillMissingMeta = (target, source) => {
+      for (const [key, value] of Object.entries(source || {})) {
+        if (target[key] == null || target[key] === "" ||
+            (Array.isArray(target[key]) && target[key].length === 0)) {
+          if (value != null && value !== "" &&
+              !(Array.isArray(value) && value.length === 0)) target[key] = value;
+        }
+      }
+      return target;
+    };
+    const mappedEnrichments = await mapLimit(enrichments, 6, entry =>
+      mapHomeItem(entry.item, catalog, "", entry.item, requestUrl));
+    for (let index = 0; index < mappedEnrichments.length; index++) {
+      const meta = mappedEnrichments[index];
+      const target = state.buffer[enrichments[index].bufferedIndex];
+      if (meta && target && meta.id === target.id) fillMissingMeta(target, meta);
+    }
+    for (let index = 0; index < mappedCandidates.length; index++) {
+      const meta = mappedCandidates[index];
+      const sourceId = candidates[index].sourceId;
+      if (!meta || !meta.id || seenMeta.has(String(meta.id))) continue;
       seenMeta.add(String(meta.id));
-      return true;
-    });
-    state.buffer.push(...uniqueMapped);
+      state.buffer.push(meta);
+      state.bufferSourceIds.push(sourceId);
+    }
     // Match Nuvio's skip pagination: a short page is not necessarily the end.
     // CinemaBox may cap page_size below the requested value; only an empty page
     // (handled above) or an explicit total_pages value can end this source.
@@ -190,6 +223,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     scannedPages++;
   }
   const metas = state.buffer.splice(0, pageSize);
+  state.bufferSourceIds.splice(0, metas.length);
   state.seenSourceIds = [...seen].slice(-1000);
   state.seenMetaIds = [...seenMeta].slice(-1000);
   await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
