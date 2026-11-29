@@ -31,3 +31,16 @@ jobs:
           name: cinemabox-live-season-feed-probe
           path: artifacts/cinemabox-live-season-feed-probe.json
           if-no-files-found: ignore
+      - name: Audit live catalog card metadata (first page of each catalog)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          AUDIT_MAX_PAGES: "1"
+        run: node scripts/live-catalog-audit.mjs
+      - name: Upload live catalog metadata audit
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemabox-live-catalog-metadata-audit
+          path: artifacts/live-catalog-audit.json
+          if-no-files-found: ignore
