@@ -889,6 +889,61 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
 });
 
 
+test("CinemaBox metadata fills missing fields from Cinemeta without replacing source values", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname + url.pathname);
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/18890") {
+      return Response.json({ post_info: {
+        id: "18890", type: "MOVIE", title: "CinemaBox Original Title",
+        imdb_id: "tt0133093", description: "CinemaBox description",
+        rating: 8.6, genres: ["Action"]
+      }});
+    }
+    if (url.hostname === "v3-cinemeta.strem.io" &&
+        url.pathname === "/meta/movie/tt0133093.json") {
+      return Response.json({ meta: {
+        id: "tt0133093", type: "movie", name: "Cinemeta Alternate Title",
+        poster: "https://img.test/cinemeta-poster.jpg",
+        background: "https://img.test/cinemeta-background.jpg",
+        description: "Cinemeta description", imdbRating: "8.7",
+        director: ["Director From Cinemeta"], genres: ["Action", "Sci-Fi"]
+      }});
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_18890.json"
+    ));
+    assert.equal(response.status, 200);
+    const meta = (await response.json()).meta;
+    assert.equal(meta.id, "cbx_18890");
+    assert.equal(meta.type, "movie");
+    assert.equal(meta.name, "CinemaBox Original Title");
+    assert.equal(meta.description, "CinemaBox description");
+    assert.equal(meta.imdbRating, "8.6");
+    assert.equal(meta.poster, "https://img.test/cinemeta-poster.jpg");
+    assert.equal(meta.background, "https://img.test/cinemeta-background.jpg");
+    assert.deepEqual(meta.director, ["Director From Cinemeta"]);
+    assert.deepEqual(meta.genres, ["Action"]);
+    assert.ok(calls.includes("v3-cinemeta.strem.io/meta/movie/tt0133093"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("CinemaBox full metadata preserves catalog-supported artwork and detail aliases", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
