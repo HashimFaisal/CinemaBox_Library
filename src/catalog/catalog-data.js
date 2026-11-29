@@ -144,7 +144,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   const seenMeta = new Set(state.seenMetaIds.map(String));
 
   const scanNextSourcePage = async () => {
-    const page = await fetchPage(catalog, state.nextPage);
+    const page = await fetchPage(catalog, state.nextPage, extras);
     state.nextPage++;
     if (!page.items.length) {
       state.done = true;
