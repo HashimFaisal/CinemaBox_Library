@@ -108,17 +108,42 @@ async function cinemaBoxSearch(type, term, page, filters = {}) {
   if (filters.genre && filters.filter !== "genre-scan") params.set("genre", filters.genre);
   if (filters.sort) params.set("sort", filters.sort);
   const path = "/search?" + params.toString();
-  let lastError;
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      const rows = (Array.isArray(data.results) ? data.results : []).filter(item =>
-        item && item.id != null && matchesMediaType(item, type));
-      return { rows, currentPage: Number(data.pagination?.current_page) || page,
-        totalPages: Number(data.pagination?.total_pages) || 0 };
-    } catch (error) { lastError = error; }
+  const results = await Promise.allSettled(API_BASES.map(async base => {
+    const data = await fetchJson(base + path);
+    if (!data || !Array.isArray(data.results)) {
+      throw new Error("CinemaBox search returned an invalid results payload");
+    }
+    const rows = data.results.filter(item =>
+      item && item.id != null && matchesMediaType(item, type));
+    return {
+      rows,
+      currentPage: Number(data.pagination?.current_page) || page,
+      totalPages: Number(data.pagination?.total_pages) || 0
+    };
+  }));
+  const successful = results.filter(result => result.status === "fulfilled")
+    .map(result => result.value);
+  if (!successful.length) {
+    const failed = results.find(result => result.status === "rejected");
+    throw failed?.reason || new Error("CinemaBox API unavailable");
   }
-  throw lastError || new Error("CinemaBox API unavailable");
+
+  // Merge both source hosts in their configured order. Duplicate CinemaBox IDs
+  // are enriched from the secondary host without changing the primary values.
+  const byId = new Map();
+  for (const source of successful) {
+    for (const item of source.rows) {
+      const id = String(item.id);
+      const existing = byId.get(id);
+      byId.set(id, existing ? mergeCinemaBoxInfo(existing, item) : item);
+    }
+  }
+  return {
+    rows: [...byId.values()],
+    currentPage: Math.max(page, ...successful.map(source => source.currentPage)),
+    totalPages: Math.max(0, ...successful.map(source => source.totalPages)),
+    incomplete: successful.length !== API_BASES.length
+  };
 }
 function mergeCinemaBoxInfo(primary, secondary) {
   const merged = { ...(secondary || {}), ...(primary || {}) };
@@ -910,7 +935,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
       collected.length < wantedCount; batch++, nextPage++) {
     const sourcePage = await cinemaBoxSearch(type, term, nextPage, catalog);
     const rows = sourcePage.rows;
-    if (!rows.length) { done = true; break; }
+    if (!rows.length && !sourcePage.incomplete) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
       const info = await getDetails(item, type).catch(() => null) || item;
       if (!matchesMediaType({ type: info.type || item.type }, type) ||
@@ -922,6 +947,11 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
       if (!meta || seen.has(meta.id)) continue;
       seen.add(meta.id);
       collected.push(meta);
+    }
+    if (sourcePage.incomplete) {
+      // Keep this page as the continuation point so the unavailable host is
+      // retried on the next request instead of permanently skipping its rows.
+      break;
     }
     if (sourcePage.totalPages > 0) {
       done = sourcePage.currentPage >= sourcePage.totalPages;
