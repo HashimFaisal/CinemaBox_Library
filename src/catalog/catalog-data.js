@@ -1,20 +1,44 @@
+function mergeHostItems(itemLists) {
+  const seen = new Set();
+  const merged = [];
+  for (const items of itemLists) {
+    for (const item of items) {
+      if (!item || item.id == null) {
+        merged.push(item);
+        continue;
+      }
+      const key = String(item.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 import { matchesMediaType } from "./catalog-parser.js";
 export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
   const { apiBases, fetchJson, pageSize, extractSectionItems } = deps;
   const path = "/home/section/" + encodeURIComponent(sectionId) +
     "/more?page_size=" + pageSize + "&page_number=" + pageNumber;
   let lastError;
+  const pages = [];
   for (const base of apiBases) {
     try {
       const data = await fetchJson(base + path);
-      return {
+      pages.push({
         items: extractSectionItems(data),
         currentPage: Number(data.pagination?.current_page) || pageNumber,
         totalPages: Number(data.pagination?.total_pages) || 0
-      };
+      });
     } catch (error) { lastError = error; }
   }
-  throw lastError || new Error("CinemaBox home section pagination unavailable");
+  if (!pages.length) throw lastError || new Error("CinemaBox home section pagination unavailable");
+  return {
+    items: mergeHostItems(pages.map(page => page.items)),
+    currentPage: Math.max(...pages.map(page => page.currentPage)),
+    totalPages: Math.max(...pages.map(page => page.totalPages))
+  };
 }
 
 export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
@@ -31,18 +55,25 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
       "/more?page_size=" + pageSize + "&page_number=" + pageNumber;
   }
   let lastError;
+  const pages = [];
   for (const base of apiBases) {
     try {
       const data = await fetchJson(base + path);
-      return {
+      pages.push({
         items: Array.isArray(data.results) ? data.results : [],
         currentPage: Number(data.pagination?.current_page) || pageNumber,
         totalPages: Number(data.pagination?.total_pages) || 0,
         info: data.info || null
-      };
+      });
     } catch (error) { lastError = error; }
   }
-  throw lastError || new Error("CinemaBox source catalog unavailable");
+  if (!pages.length) throw lastError || new Error("CinemaBox source catalog unavailable");
+  return {
+    items: mergeHostItems(pages.map(page => page.items)),
+    currentPage: Math.max(...pages.map(page => page.currentPage)),
+    totalPages: Math.max(...pages.map(page => page.totalPages)),
+    info: pages.find(page => page.info)?.info || null
+  };
 }
 
 export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps) {
