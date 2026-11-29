@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/real-cinemabox-api-data-2026-11
+      - rebuild/nuvio-native-catalog-engine
   workflow_dispatch:
 
 jobs:

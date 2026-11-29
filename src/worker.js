@@ -1,143 +1,11 @@
+import { mapHomeItem as mapNuvioCatalogItem } from "./catalog/catalog-mapper.js";
+import { buildPagedSourceCatalog as buildNuvioPagedSourceCatalog, fetchHomeSectionPage as fetchNuvioHomeSectionPage, fetchPagedSourcePage as fetchNuvioPagedSourcePage } from "./catalog/catalog-data.js";
+import { CURATED_CATALOGS, HOME_CATALOGS, MANIFEST, PAGE_SIZE, VERIFIED_SOURCE_CATALOGS } from "./catalog/catalog-definitions.js";
+import { extractHomeSections as parseHomeSections, extractSectionItems as parseSectionItems, matchesHomeSection as matchesNuvioHomeSection, matchesMediaType, normalizeMediaType } from "./catalog/catalog-parser.js";
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
-const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 25;
 const SOURCE_PAGES_PER_REQUEST = 2;
-const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
-const HOME_CATALOGS = [
-  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
-  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
-  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات"] },
-  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها"] },
-  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها"] },
-  { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
-  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
-  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "home", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
-];
-const CURATED_CATALOGS = [
-  { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
-  { id: "latest-series", type: "series", name: "أحدث المسلسلات", sort: "release_date", categoryId: "20" },
-  { id: "movies-2026", type: "movie", name: "أفلام 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "18" },
-  { id: "series-2026", type: "series", name: "مسلسلات 2026", filter: "year", year: "2026", sort: "release_date", categoryId: "20" },
-  { id: "most-viewed-movies", type: "movie", name: "الأكثر مشاهدة - أفلام", sort: "views", categoryId: "18" },
-  { id: "most-viewed-series", type: "series", name: "الأكثر مشاهدة - مسلسلات", sort: "views", categoryId: "20" },
-  ...[
-    { brand: "Apple TV", movieId: null, seriesId: null },
-    { brand: "Netflix", movieId: null, seriesId: 27 },
-    { brand: "HBO", movieId: null, seriesId: 32 },
-    { brand: "Marvel", movieId: 6, seriesId: null },
-    { brand: "Disney", movieId: 25, seriesId: null }
-  ].flatMap(({ brand, movieId, seriesId }) => [
-    { id: brand === "Apple TV" ? "apple-tv-movies" : brand.toLowerCase() + "-movies", type: "movie", name: brand + " أفلام", source: "collection", collectionId: movieId },
-    { id: brand === "Apple TV" ? "apple-tv-series" : brand.toLowerCase() + "-series", type: "series", name: brand + " مسلسلات", source: "collection", collectionId: seriesId }
-  ]),
-  ...[
-    { id: "action", name: "أكشن", genreId: 3 },
-    { id: "adventure", name: "مغامرة", genreId: 4 },
-    { id: "fantasy", name: "فانتازيا", genreId: 5 },
-    { id: "sci-fi", name: "خيال علمي", genreId: 6 },
-    { id: "drama", name: "دراما", genreId: 7 },
-    { id: "romance", name: "رومانسي", genreId: 8 },
-    { id: "crime", name: "جريمة", genreId: 13 },
-    { id: "mystery", name: "غموض", genreId: 15 },
-    { id: "horror", name: "رعب", genreId: 16 },
-    { id: "war", name: "حرب", genreId: 18 },
-    { id: "magic", name: "سحر", genreId: 39 },
-    { id: "suspense", name: "تشويق", genreId: 118 }
-  ].flatMap(({ id, name, genreId }) => [
-    {
-      id: id === "horror" ? "horror-movies" : id + "-movies",
-      type: "movie", name: name + " - أفلام", source: "genre", genreId
-    },
-    {
-      id: id === "horror" ? "horror-series" : id + "-series",
-      type: "series", name: name + " - مسلسلات", source: "genre", genreId
-    }
-  ])
-];
-const VERIFIED_SOURCE_CATALOGS = [
-  ...[
-    { id: 18, slug: "movies", name: "كل الأفلام", types: ["movie"] },
-    { id: 20, slug: "series", name: "كل المسلسلات", types: ["series"] },
-    { id: 24, slug: "arabic-movies", name: "أفلام عربية", types: ["movie"] },
-    { id: 25, slug: "foreign-movies", name: "أفلام أجنبية", types: ["movie"] },
-    { id: 26, slug: "turkish-movies", name: "أفلام تركية", types: ["movie"] },
-    { id: 27, slug: "indian-movies", name: "أفلام هندية", types: ["movie"] },
-    { id: 28, slug: "asian-movies", name: "أفلام آسيوية", types: ["movie"] },
-    { id: 31, slug: "anime-movies", name: "أفلام أنمي", types: ["movie"] },
-    { id: 32, slug: "animation-movies", name: "أفلام أنيميشن", types: ["movie"] },
-    { id: 33, slug: "foreign-series", name: "مسلسلات أجنبية", types: ["series"] },
-    { id: 34, slug: "arabic-series", name: "مسلسلات عربية", types: ["series"] },
-    { id: 35, slug: "turkish-series", name: "مسلسلات تركية", types: ["series"] },
-    { id: 36, slug: "indian-series", name: "مسلسلات هندية", types: ["series"] },
-    { id: 37, slug: "asian-series", name: "مسلسلات آسيوية", types: ["series"] },
-    { id: 8, slug: "anime", name: "الأنمي", types: ["series"] },
-    { id: 9, slug: "tv-shows", name: "برامج التلفزيون", types: ["series"] },
-    { id: 39, slug: "cartoon", name: "الكارتون", types: ["movie", "series"] },
-    { id: 40, slug: "entertainment", name: "الترفيه", types: ["series"] },
-    { id: 41, slug: "talk-shows", name: "برامج حوارية", types: ["movie", "series"] },
-    { id: 42, slug: "game-shows", name: "برامج مسابقات", types: ["movie", "series"] },
-    { id: 43, slug: "biography", name: "السيرة الشخصية", types: ["movie", "series"] },
-    { id: 44, slug: "documentary", name: "وثائقي", types: ["movie", "series"] },
-    { id: 45, slug: "wwe", name: "عروض المصارعة", types: ["movie", "series"] },
-    { id: 46, slug: "plays", name: "مسرحيات", types: ["movie", "series"] },
-    { id: 47, slug: "dubbed-animation-movies", name: "أفلام أنمي مدبلجة", types: ["movie"] },
-    { id: 50, slug: "ramadan", name: "رمضان", types: ["series"] }
-  ].flatMap(({ id, slug, name, types }) => types.map(type => ({
-    id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + (type === "movie" ? "movies" : "series") : ""),
-    type, name: name + (types.length > 1 ? (type === "movie" ? " - أفلام" : " - مسلسلات") : ""),
-    source: "category", categoryId: id
-  }))),
-  { id: "cinemabox-genre-action-series", type: "series", name: "⚡ مسلسلات أكشن", source: "genre", genreId: 3 },
-  { id: "cinemabox-genre-horror-movies", type: "movie", name: "👻 أفلام رعب", source: "genre", genreId: 16 },
-  { id: "cinemabox-genre-horror-series", type: "series", name: "👻 مسلسلات رعب", source: "genre", genreId: 16 },
-  { id: "cinemabox-collection-marvel-movies", type: "movie", name: "🦸 Marvel Studios", source: "collection", collectionId: 6 },
-  { id: "cinemabox-collection-top-250-movies", type: "movie", name: "🏆 أفضل 250 فيلماً", source: "collection", collectionId: 19 }
-];
-function catalogDisplayName(name, type) {
-  const mediaWord = type === "movie"
-    ? "(?:الأفلام|الافلام|أفلام|افلام|فيلم|فيلماً)"
-    : "(?:المسلسلات|مسلسلات|مسلسل)";
-  const canonicalMediaWord = type === "movie" ? "أفلام" : "مسلسلات";
-  const original = String(name || "").trim();
-  const prefix = (original.match(/^[^\p{L}\p{N}]+/u) || [""])[0];
-  const body = original.slice(prefix.length).trim();
-  const trailingMedia = new RegExp("(?:\\s*[-–—|]\\s*|\\s+)(" + mediaWord + ")\\s*$");
-  const match = body.match(trailingMedia);
-  let cleaned = body;
-  if (body === "أحدث المسلسلات" || body === "أحدث مسلسلات" ||
-      body === "الاحدث المسلسلات" || body === "الاحدث مسلسلات") return prefix + "الأحدث";
-  if (match && !new RegExp("^" + mediaWord + "(?:\\s|$)").test(body)) {
-    cleaned = canonicalMediaWord + " " + body.slice(0, match.index).trim();
-  }
-  cleaned = cleaned.replace(/\s*[-–—|]\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (/^(?:أحدث|الاحدث)$/.test(cleaned)) cleaned = "الأحدث";
-  if (/^كل$/.test(cleaned)) cleaned = "الكل";
-  return prefix + (cleaned || body);
-}
-const MANIFEST = {
-  id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.18",
-  name: "CinemaBox Library",
-  description: "CinemaBox native home sections plus verified movie and series catalogs.",
-  types: ["movie", "series"],
-  resources: [
-    { name: "catalog", types: ["movie", "series"] },
-    { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "cbx_"] }
-  ],
-  // Only the ten shelves sourced from CinemaBox's own home screen are public.
-  // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
-  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
-    id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
-    extra: [
-      { name: "skip", isRequired: false },
-      { name: "search", isRequired: false }
-    ]
-  }))
-};
-
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: {
     "content-type": "application/json; charset=utf-8",
@@ -154,10 +22,52 @@ function normalizeTitle(value) {
     .replace(/&/g, " and ").replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
     .trim().replace(/\s+/g, " ");
 }
+function episodeRuntimeMinutes(value) {
+  if (value == null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : null;
+  const raw = String(value).trim().toLowerCase();
+  if (!raw) return null;
+  const clock = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (clock) {
+    const hours = Number(clock[1]);
+    const minutes = Number(clock[2]);
+    const seconds = Number(clock[3] || 0);
+    return hours * 60 + minutes + (seconds >= 30 ? 1 : 0);
+  }
+  const hours = raw.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/);
+  const minutes = raw.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)\b/);
+  const seconds = raw.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/);
+  if (hours || minutes || seconds) {
+    const total = Number(hours?.[1] || 0) * 60 +
+      Number(minutes?.[1] || 0) + Number(seconds?.[1] || 0) / 60;
+    return total > 0 ? Math.round(total) : null;
+  }
+  const numeric = Number(raw);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+function dateTextOf(value) {
+  if (value == null || value === "") return undefined;
+  const raw = String(value).trim();
+  const numericTimestamp = typeof value === "number" ||
+    (typeof value === "string" && /^\d{10,13}$/.test(raw));
+  if (numericTimestamp) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 1000000000) {
+      const timestamp = numeric > 1000000000000 ? numeric : numeric * 1000;
+      const date = new Date(timestamp);
+      if (Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10);
+    }
+  }
+  return raw;
+}
 function yearOf(value) {
   if (value == null || value === "") return "";
   const n = Number(value);
-  if (Number.isFinite(n) && n > 1000000000) return String(new Date(n).getUTCFullYear());
+  if (Number.isFinite(n) && n > 1000000000) {
+    const timestamp = n > 1000000000000 ? n : n * 1000;
+    const date = new Date(timestamp);
+    if (Number.isFinite(date.getTime())) return String(date.getUTCFullYear());
+  }
   const m = String(value).match(/\b(?:19|20)\d{2}\b/);
   return m ? m[0] : "";
 }
@@ -182,11 +92,27 @@ function proxyCinemaBoxImage(value, requestUrl) {
 }
 async function fetchJson(url) {
   const origin = new URL(url).origin;
+  // Match the public, non-account-specific headers used by the official CinemaBox
+  // Android client. The cinema.albox.co host returns the published season cards
+  // only when these application headers are present.
   const response = await fetch(url, { headers: {
-    accept: "application/json", "user-agent": "CinemaBox-Library/0.1",
+    accept: "application/json",
+    "accept-language": "ar",
+    "user-agent": "CinemaBox-Library/0.1",
+    "device-id": "cinemabox-library",
+    "device-model": "Android",
+    "device-os-version": "16",
+    "device-store": "googleplay",
+    "app-version": "4.6.12",
+    "x-hide-sensitive-content": "true",
+    "x-local-before": "false",
     referer: origin + "/", origin
   }});
-  if (!response.ok) throw new Error("Upstream HTTP " + response.status);
+  if (!response.ok) {
+    const error = new Error("Upstream HTTP " + response.status);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 async function cinemaBoxSearch(type, term, page, filters = {}) {
@@ -198,17 +124,46 @@ async function cinemaBoxSearch(type, term, page, filters = {}) {
   if (filters.genre && filters.filter !== "genre-scan") params.set("genre", filters.genre);
   if (filters.sort) params.set("sort", filters.sort);
   const path = "/search?" + params.toString();
-  let lastError;
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      const rows = (Array.isArray(data.results) ? data.results : []).filter(item =>
-        item && item.id != null && accepted.includes(String(item.type || "").toUpperCase()));
-      return { rows, currentPage: Number(data.pagination?.current_page) || page,
-        totalPages: Number(data.pagination?.total_pages) || 0 };
-    } catch (error) { lastError = error; }
+  const results = await Promise.allSettled(API_BASES.map(async base => {
+    const data = await fetchJson(base + path);
+    if (!data || !Array.isArray(data.results)) {
+      throw new Error("CinemaBox search returned an invalid results payload");
+    }
+    const rows = data.results.filter(item =>
+      item && item.id != null && matchesMediaType(item, type));
+    return {
+      rows,
+      currentPage: Number(data.pagination?.current_page) || page,
+      totalPages: Number(data.pagination?.total_pages) || 0
+    };
+  }));
+  const successful = results.filter(result => result.status === "fulfilled")
+    .map(result => result.value);
+  if (!successful.length) {
+    const failed = results.find(result => result.status === "rejected");
+    throw failed?.reason || new Error("CinemaBox API unavailable");
   }
-  throw lastError || new Error("CinemaBox API unavailable");
+
+  // Merge both source hosts in their configured order. Duplicate CinemaBox IDs
+  // are enriched from the secondary host without changing the primary values.
+  const byId = new Map();
+  for (const source of successful) {
+    for (const item of source.rows) {
+      const id = String(item.id);
+      const existing = byId.get(id);
+      byId.set(id, existing ? mergeCinemaBoxInfo(existing, item) : item);
+    }
+  }
+  return {
+    rows: [...byId.values()],
+    currentPage: Math.max(page, ...successful.map(source => source.currentPage)),
+    totalPages: Math.max(0, ...successful.map(source => source.totalPages)),
+    // A 404 means this host does not expose this API route; do not block
+    // pagination when another configured host returned a valid page. Retry
+    // the same page only for transient failures (network errors / 5xx / 429).
+    incomplete: results.some(result => result.status === "rejected" &&
+      Number(result.reason?.status) !== 404)
+  };
 }
 function mergeCinemaBoxInfo(primary, secondary) {
   const merged = { ...(secondary || {}), ...(primary || {}) };
@@ -221,35 +176,69 @@ function mergeCinemaBoxInfo(primary, secondary) {
 function extractSeriesSections(payload) {
   const sections = Array.isArray(payload?.sections) ? payload.sections :
     Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+  const rowsOf = value => {
+    if (Array.isArray(value)) return value;
+    if (Array.isArray(value?.data)) return value.data;
+    if (Array.isArray(value?.items)) return value.items;
+    if (Array.isArray(value?.results)) return value.results;
+    return [];
+  };
   const allRows = sections.flatMap(section =>
-    Array.isArray(section?.data) ? section.data :
-      Array.isArray(section?.items) ? section.items : []
+    rowsOf(section?.data).length ? rowsOf(section.data) :
+      rowsOf(section?.items).length ? rowsOf(section.items) :
+        rowsOf(section?.results)
   );
-  const seasonCards = allRows.filter(card =>
-    card && card.id != null &&
-    String(card.card_type || "").toLowerCase() === "seasonposter"
+  const markerOf = value => String(value?.card_type || value?.cardType ||
+    value?.item_type || value?.itemType || value?.content_type ||
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\s_-]+/g, "");
+  const isSeason = value => {
+    const marker = markerOf(value);
+    return marker === "season" || marker === "seasonposter" ||
+      marker === "tvseason" || marker === "seasoncard";
+  };
+  const isEpisode = value => {
+    const marker = markerOf(value);
+    return marker === "episode" || marker === "episodecard" ||
+      marker === "tvepisode";
+  };
+  const explicitSeasonCards = allRows.filter(card =>
+    card && card.id != null && isSeason(card)
   );
   const seasonSection = sections.find(section => {
-    const marker = (String(section?.section_type || "") + " " +
-      String(section?.title || "")).toLowerCase();
+    const marker = (String(section?.section_type || section?.sectionType || "") + " " +
+      String(section?.title || section?.name || "")).toLowerCase();
     return marker.includes("season") &&
-      (Array.isArray(section?.data) || Array.isArray(section?.items));
+      (Array.isArray(section?.data) || Array.isArray(section?.items) ||
+        Array.isArray(section?.results));
   });
-  const seasons = seasonCards.length ? seasonCards :
-    ((seasonSection?.data || seasonSection?.items || []).filter(season =>
-      season && season.id != null &&
-      (!season.type || String(season.type).toLowerCase() === "season")));
-  const directEpisodes = allRows.filter(episode =>
-    episode && episode.id != null &&
-    (String(episode.card_type || "").toLowerCase() === "episode" ||
-      String(episode.type || "").toLowerCase() === "episode")
-  );
+  const declaredSeasons = [
+    ...rowsOf(payload?.seasons), ...rowsOf(payload?.data?.seasons),
+    ...rowsOf(seasonSection?.data), ...rowsOf(seasonSection?.items),
+    ...rowsOf(seasonSection?.results)
+  ].filter(season => season && season.id != null &&
+    (isSeason(season) || !markerOf(season) ||
+      String(season?.section_type || "").toLowerCase().includes("season")));  const seasons = [];
+  const seasonIds = new Set();
+  for (const season of [...explicitSeasonCards, ...declaredSeasons]) {
+    const id = String(season.id);
+    if (seasonIds.has(id)) continue;
+    seasonIds.add(id);
+    seasons.push(season);
+  }
+  const directEpisodes = [
+    ...allRows.filter(episode => episode && episode.id != null && isEpisode(episode)),
+    ...rowsOf(payload?.episodes), ...rowsOf(payload?.data?.episodes)
+  ];
   return { seasons, directEpisodes };
 }
 function extractEpisodeRows(payload) {
-  if (Array.isArray(payload?.episodes)) return payload.episodes;
-  if (Array.isArray(payload?.data?.episodes)) return payload.data.episodes;
-  if (Array.isArray(payload?.data)) return payload.data;
+  const candidates = [
+    payload?.episodes, payload?.data?.episodes, payload?.results,
+    payload?.data?.results, payload?.data, payload?.items
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+  }
   return extractSeriesSections(payload).directEpisodes;
 }
 async function getDetails(item, type) {
@@ -261,10 +250,7 @@ async function getDetails(item, type) {
       const data = await fetchJson(base + path);
       const info = data?.post_info;
       if (!info || String(info.id) !== String(item.id) || !info.title) continue;
-      const kind = String(info.type || "").toUpperCase();
-      const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-        ["TV", "SERIES", "SHOW"].includes(kind);
-      if (!valid) continue;
+      if (normalizeMediaType(info) !== type) continue;
       merged = mergeCinemaBoxInfo(merged, info);
     } catch (error) { lastError = error; }
   }
@@ -287,7 +273,7 @@ async function getSeriesDetails(item) {
       const payload = await fetchJson(base + path);
       const candidate = payload?.post_info;
       if (!candidate || String(candidate.id) !== sourceId || !candidate.title ||
-          !["TV", "SERIES", "SHOW"].includes(String(candidate.type || "").toUpperCase())) continue;
+          normalizeMediaType(candidate) !== "series") continue;
       info = mergeCinemaBoxInfo(info, candidate);
       payloads.push({ base, payload });
     } catch (error) { lastError = error; }
@@ -333,15 +319,21 @@ async function getSeriesDetails(item) {
     let seasonResolved = false;
 
     if (seasonId != null) {
+      // Collect every successful host response instead of stopping at the first
+      // non-empty one: alternate hosts may expose episodes missing from the primary.
+      const playerRows = [];
       for (const base of API_BASES) {
         try {
           const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
-          rows = extractEpisodeRows(player);
-          seasonResolved = true;
-          if (rows.length) break;
+          const hostRows = extractEpisodeRows(player);
+          if (hostRows.length) playerRows.push(...hostRows);
         } catch (error) { lastError = error; }
       }
+      rows = playerRows;
+      seasonResolved = rows.length > 0;
+
       if (!rows.length) {
+        const detailRows = [];
         for (const base of API_BASES) {
           try {
             const detailUrl = base + path + "?season_id=" + encodeURIComponent(seasonId);
@@ -350,11 +342,12 @@ async function getSeriesDetails(item) {
             if (seasonInfo && String(seasonInfo.id) === sourceId) {
               info = mergeCinemaBoxInfo(info, seasonInfo);
             }
-            rows = extractEpisodeRows(seasonPayload);
-            seasonResolved = true;
-            if (rows.length) break;
+            const hostRows = extractEpisodeRows(seasonPayload);
+            if (hostRows.length) detailRows.push(...hostRows);
           } catch (error) { lastError = error; }
         }
+        rows = detailRows;
+        seasonResolved = rows.length > 0;
       }
     }
     if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
@@ -363,6 +356,9 @@ async function getSeriesDetails(item) {
     }
     if (!seasonResolved) everySeasonResolved = false;
 
+    // Merge duplicate episode records from both API hosts. Keep the first
+    // host's populated values, but fill missing fields from the alternate host.
+    const mergedEpisodeRows = new Map();
     for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
       const episode = rows[episodeIndex];
       const title = String(episode?.title || "");
@@ -370,41 +366,189 @@ async function getSeriesDetails(item) {
       const episodeNumber = Number(
         episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
       ) || episodeIndex + 1;
+      const existing = mergedEpisodeRows.get(episodeNumber);
+      mergedEpisodeRows.set(episodeNumber, existing
+        ? mergeCinemaBoxInfo(existing, episode)
+        : episode);
+    }
+
+    for (const [episodeNumber, episode] of mergedEpisodeRows) {
+      const title = String(episode?.title || "");
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
+      const runtimeNumber = episodeRuntimeMinutes(episode?.runtime ?? episode?.duration);
+      const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
+      const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
+      const seasonPoster = season.image || season.poster || season.thumbnail ||
+        season.image_url || season.poster_url || season.poster_path ||
+        season.cover || season.cover_image || season.style?.image || null;
       collected.push({
         season: seasonNumber,
         episode: episodeNumber,
         title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
-        thumbnail: episode?.image || episode?.thumbnail || undefined,
-        overview: episode?.description || episode?.overview || undefined,
-        released: episode?.release_date || episode?.released || undefined
+        thumbnail: episode?.image || episode?.thumbnail || episode?.poster ||
+          episode?.image_url || episode?.poster_url || episode?.poster_path || undefined,
+        seasonPoster: episode?.seasonPoster || episode?.season_poster || episode?.season_poster_path ||
+          episode?.seasonPosterUrl || seasonPoster || undefined,
+        overview: episode?.description || episode?.overview || episode?.plot || undefined,
+        released: dateTextOf(episode?.release_date || episode?.releaseDate || episode?.released ||
+          episode?.air_date || episode?.airDate),
+        available: !(episode?.available === false || episode?.available === 0 ||
+          String(episode?.available).toLowerCase() === "false"),
+        runtime: runtimeNumber || undefined,
+        rating: Number.isFinite(ratingNumber) && ratingNumber > 0 ? ratingNumber : undefined,
+        imdbId: /^tt\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
+        imdbSeason: episode?.imdbSeason == null || episode.imdbSeason === "" ? undefined :
+          (Number.isInteger(Number(episode.imdbSeason)) && Number(episode.imdbSeason) >= 0
+            ? Number(episode.imdbSeason) : undefined),
+        imdbEpisode: episode?.imdbEpisode == null || episode.imdbEpisode === "" ? undefined :
+          (Number.isInteger(Number(episode.imdbEpisode)) && Number(episode.imdbEpisode) >= 0
+            ? Number(episode.imdbEpisode) : undefined)
       });
     }
   }
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
-  return { info, episodes: collected, complete: everySeasonResolved };
+  const seasonPosters = {};
+  seasons.forEach((season, index) => {
+    const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
+      String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
+    const poster = season.image || season.poster || season.thumbnail ||
+      season.image_url || season.poster_url || season.poster_path ||
+      season.cover || season.cover_image || season.style?.image;
+    if (poster) seasonPosters[String(number)] = poster;
+  });
+  const enrichedInfo = Object.keys(seasonPosters).length
+    ? { ...info, _cinemaboxSeasonPosters: seasonPosters }
+    : info;
+  return { info: enrichedInfo, episodes: collected, complete: everySeasonResolved };
+}
+function firstMetadataValue(...values) {
+  return values.find(value => value != null &&
+    (typeof value !== "string" || value.trim() !== "") &&
+    (!Array.isArray(value) || value.length > 0) &&
+    (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 0));
+}
+function metadataTextList(value) {
+  const textOf = entry => typeof entry === "string" ? entry :
+    entry?.name || entry?.title || entry?.full_name || entry?.english_name ||
+    entry?.original_name || entry?.value || entry?.code || "";
+  if (Array.isArray(value)) return value.map(textOf)
+    .map(value => String(value).trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(/[,|]/).map(value => value.trim()).filter(Boolean);
+  if (value && typeof value === "object") {    const name = textOf(value);
+    return name ? [String(name).trim()] : [];
+  }
+  return [];
+}
+function metadataPeople(value, requestUrl) {
+  if (!Array.isArray(value)) return [];
+  return value.map(entry => {
+    if (!entry || typeof entry !== "object") return null;
+    const name = String(entry.name || entry.title || entry.full_name || "").trim();
+    if (!name) return null;
+    const character = String(entry.character || entry.role || "").trim();
+    const photoValue = entry.photo || entry.image || entry.profile_path ||
+      entry.profile_image || entry.profilePicture || entry.image_url || "";
+    const photo = proxyCinemaBoxImage(String(photoValue).trim(), requestUrl);
+    return {
+      name,
+      ...(character ? { character } : {}),
+      ...(photo ? { photo } : {})
+    };
+  }).filter(Boolean);
 }
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
+  const country = metadataTextList(firstMetadataValue(info.country, info.countries)).join(", ");
+  const language = metadataTextList(firstMetadataValue(info.language, info.languages)).join(", ");
+  const directors = metadataTextList(firstMetadataValue(info.director, info.directors));
+  const writers = metadataTextList(firstMetadataValue(info.writer, info.writers));
+  const castSource = firstMetadataValue(info.cast, info.actors);
+  const cast = metadataTextList(castSource);
+  const ratingValue = info.rating?.value ?? info.rating?.score ??
+    info.imdbRating ?? info.imdb_rating ?? info.vote_average ?? info.tmdb_rating ??
+    (typeof info.rating === "object" ? undefined : info.rating);
+  const castPeople = metadataPeople(castSource, requestUrl);
   const meta = {
     id, type, name: String(info.title || ""),
-    poster: proxyCinemaBoxImage(info.image || info.poster, requestUrl) || undefined,
-    background: proxyCinemaBoxImage(info.background_image, requestUrl) || undefined,
-    description: info.description || undefined,
-    releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined,
+    imdb_id: info.imdb_id || info.imdbId || info.imdbID || info.imdb || undefined,
+    poster: proxyCinemaBoxImage(info.image || info.poster || info.image_url ||
+      info.poster_url || info.poster_path || info.posterImage || info.poster_image ||
+      info.thumbnail || info.thumb || info.cover || info.cover_image || info.coverImage ||
+      info.style?.image, requestUrl) || undefined,
+    background: proxyCinemaBoxImage(info.background_image || info.backgroundImage || info.background ||
+      info.banner || info.backdrop || info.backdrop_path || info.backdropPath ||
+      info.cover_landscape || info.landscape || info.style?.background, requestUrl) || undefined,
+    landscapePoster: proxyCinemaBoxImage(info.landscapePoster || info.landscape_poster || info.landscape_image ||
+      info.landscapeImage, requestUrl) || undefined,
+    logo: proxyCinemaBoxImage(info.logo || info.logo_url || info.style?.logo, requestUrl) || undefined,
+    posterShape: ["square", "landscape", "poster"].includes(String(
+      info.posterShape || info.poster_shape || "").toLowerCase())
+      ? String(info.posterShape || info.poster_shape).toLowerCase() : undefined,
+    description: info.description || info.overview || info.plot || info.synopsis || undefined,
+    releaseInfo: yearOf(info.release_date || info.releaseDate || info.release_year ||
+      info.releaseYear || info.first_air_date || info.firstAirDate || info.air_date ||
+      info.airDate || info.premiere_date || info.premiereDate || info.premiered ||
+      info.release_info || info.releaseInfo || info.release || info.released ||
+      info.year_of_release || info.year) || undefined,
+    released: dateTextOf(info.released || info.release_date || info.releaseDate ||
+      info.first_air_date || info.firstAirDate || info.air_date || info.airDate ||
+      info.premiere_date || info.premiereDate || info.premiered),
+    runtime: (info.runtime ?? info.duration ?? info.length ?? info.episode_runtime) == null
+      ? undefined : String(info.runtime ?? info.duration ?? info.length ?? info.episode_runtime),
     genres: genreNames(info, info),
-    imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
+    director: directors.length ? directors : undefined,
+    writer: writers.length ? writers : undefined,
+    cast: cast.length ? cast : undefined,
+    country: country || undefined,
+    language: language || undefined,
+    awards: info.awards || undefined,
+    website: info.website || undefined,
+    status: info.status || undefined,
+    lastAirDate: dateTextOf(info.last_air_date || info.lastAirDate ||
+      info.last_episode_to_air?.air_date || info.last_episode?.release_date),
+    ageRating: info.age_rating || info.ageRating || info.certification ||
+      info.content_rating || info.contentRating || info.maturity_rating ||
+      info.maturityRating || info.rating_certificate || undefined,
+    imdbRating: ratingValue == null ? undefined : String(ratingValue),
+    trailers: Array.isArray(info.trailers) ? info.trailers : undefined,
+    links: Array.isArray(info.links) ? info.links : undefined,
+    behaviorHints: info.behaviorHints && typeof info.behaviorHints === "object" &&
+      !Array.isArray(info.behaviorHints) ? info.behaviorHints : undefined
   };
+  const seasonPosters = info._cinemaboxSeasonPosters &&
+    typeof info._cinemaboxSeasonPosters === "object" ? info._cinemaboxSeasonPosters : {};
+  const normalizedSeasonPosters = Object.fromEntries(Object.entries(seasonPosters)
+    .map(([season, poster]) => [season, proxyCinemaBoxImage(poster, requestUrl)])
+    .filter(([, poster]) => Boolean(poster)));
+  const appExtras = info.app_extras && typeof info.app_extras === "object"
+    ? { ...info.app_extras } : {};
+  if (Object.keys(normalizedSeasonPosters).length) {
+    appExtras.seasonPosters = {
+      ...(appExtras.seasonPosters && typeof appExtras.seasonPosters === "object"
+        ? appExtras.seasonPosters : {}),
+      ...normalizedSeasonPosters
+    };
+  }
+  if (castPeople.length) appExtras.cast = castPeople;
+  if (Object.keys(appExtras).length) meta.app_extras = appExtras;
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
       id: id + ":" + video.season + ":" + video.episode,
       title: video.title,
       season: video.season,
       episode: video.episode,
-      thumbnail: video.thumbnail,
+      thumbnail: proxyCinemaBoxImage(video.thumbnail, requestUrl) || undefined,
+      seasonPoster: proxyCinemaBoxImage(video.seasonPoster, requestUrl) ||
+        normalizedSeasonPosters[String(video.season)] || undefined,
       overview: video.overview,
-      released: video.released
+      released: video.released,
+      available: video.available !== false,
+      runtime: video.runtime,
+      rating: video.rating,
+      imdb_id: video.imdbId,
+      imdbSeason: video.imdbSeason,
+      imdbEpisode: video.imdbEpisode
     }));
   }
   return meta;
@@ -441,7 +585,8 @@ async function findImdbMeta(type, title, year) {
       const score = titleSimilarity(title, meta.name);
       const yearMatch = Boolean(year && yearOf(meta.releaseInfo) === year);
       const rankedScore = score + (yearMatch ? 0.08 : 0);
-      if (score === 1) return meta;
+      // Exact title matches can still be the wrong remake or season-era entry.
+      // Prefer a matching release year before accepting the first exact title.
       if (rankedScore > bestScore) {
         best = meta;
         bestScore = rankedScore;
@@ -499,29 +644,6 @@ async function fetchCinemaBoxHome() {
   }
   throw lastError || new Error("CinemaBox home API unavailable");
 }
-function extractHomeSections(payload) {
-  // The official CinemaBox Android app exposes shelves under Discover.sections.
-  // Keep the older shapes as fallbacks for API variants and cached responses.
-  const candidates = [
-    payload?.Discover?.sections, payload?.discover?.sections,
-    payload?.data?.Discover?.sections, payload?.data?.discover?.sections,
-    payload, payload?.data, payload?.sections, payload?.result,
-    payload?.data?.sections, payload?.result?.sections
-  ];
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
-  }
-  return [];
-}
-function extractSectionItems(section) {
-  const candidates = [section?.data, section?.items, section?.results, section?.shows];
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate;
-    if (Array.isArray(candidate?.data)) return candidate.data;
-    if (Array.isArray(candidate?.results)) return candidate.results;
-  }
-  return [];
-}
 function metadataGenres(info, item) {
   const values = [];
   for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
@@ -533,8 +655,7 @@ function metadataGenres(info, item) {
 }
 function canonicalGenre(value) {
   const normalized = normalizeTitle(value);
-  const aliases = {
-    "sci fi": "science fiction", "scifi": "science fiction",
+  const aliases = {    "sci fi": "science fiction", "scifi": "science fiction",
     "science fiction": "science fiction", "suspense": "thriller",
     "cartoon": "animation", "cartoons": "animation",
     "tv show": "television", "tv shows": "television", "television": "television"
@@ -552,21 +673,28 @@ function matchesCuratedCatalog(catalog, info, item) {
   }
   return true;
 }
-async function fetchHomeSectionPage(sectionId, pageNumber) {
-  const path = "/home/section/" + encodeURIComponent(sectionId) +
-    "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  let lastError;
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      return {
-        items: extractSectionItems(data),
-        currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0
-      };
-    } catch (error) { lastError = error; }
-  }
-  throw lastError || new Error("CinemaBox home section pagination unavailable");
+const catalogDataDeps = {
+  apiBases: API_BASES,
+  fetchJson,
+  pageSize: SOURCE_PAGE_SIZE,
+  extractSectionItems: parseSectionItems
+};
+const fetchHomeSectionPage = (sectionId, pageNumber) =>
+  fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps);
+async function fetchPagedSourcePage(catalog, pageNumber) {
+  return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps);
+}
+async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
+  return buildNuvioPagedSourceCatalog(requestUrl, catalog, extras, {
+    pageSize: PAGE_SIZE,
+    sourcePageSize: SOURCE_PAGE_SIZE,
+    fetchPage: fetchPagedSourcePage,
+    readShelfState,
+    writeShelfStateForNextPage,
+    mapLimit,
+    mapHomeItem,
+    sortByReleaseYearDesc
+  });
 }
 async function readShelfState(requestUrl, catalogId, skip) {
   if (typeof caches === "undefined" || !caches.default) return null;
@@ -606,12 +734,16 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
     _cinemaboxSourceId: String(sourceId)
   };
   await caches.default.put(key, json(record, 200, { "cache-control": "public, max-age=3600" }));
-  const directTmdb = String(info.tmdb_id || info.tmdbId || info.tmdb?.id || "");
-  if (/^\d+$/.test(directTmdb)) {
+  const externalIds = [
+    String(info.imdb_id || info.imdbId || info.imdbID || info.imdb || ""),
+    /^\d+$/.test(String(info.tmdb_id || info.tmdbId || info.tmdb?.id || ""))
+      ? "tmdb:" + String(info.tmdb_id || info.tmdbId || info.tmdb?.id) : ""
+  ].filter(Boolean);
+  await Promise.all(externalIds.map(externalId => {
     const externalKey = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
-      encodeURIComponent(type) + "/tmdb%3A" + encodeURIComponent(directTmdb), requestUrl).toString());
-    await caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
-  }
+      encodeURIComponent(type) + "/" + encodeURIComponent(externalId.toLowerCase()), requestUrl).toString());
+    return caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
+  }));
 }
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
   // Nuvio clients differ: some advance skip by returned items, others by pageSize.
@@ -660,12 +792,13 @@ async function getHomeReleaseYear(item, type, requestUrl) {
       const data = await fetchJson(base + path);
       const info = data?.post_info;
       if (!info || String(info.id) !== sourceId || !info.title) continue;
-      const kind = String(info.type || "").toUpperCase();
-      const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-        ["TV", "SERIES", "SHOW"].includes(kind);
-      if (!valid) continue;
+      // Use the same media-type alias normalizer as catalog parsing so
+      // TV_SHOW / FEATURE_FILM metadata can still hydrate missing release years.
+      if (normalizeMediaType(info) !== type) continue;
       year = yearOf(info.release_date || info.releaseDate || info.release_year ||
-        info.releaseYear || info.first_air_date || info.premiered || info.year);
+        info.releaseYear || info.first_air_date || info.firstAirDate ||
+        info.air_date || info.airDate || info.premiere_date || info.premiereDate ||
+        info.premiered || info.year || info.release_info || info.releaseInfo || info.release);
       if (year) break;
     } catch (_) {}
   }
@@ -678,145 +811,12 @@ async function getHomeReleaseYear(item, type, requestUrl) {
   return year;
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
-  // Match Nuvio's catalog flow: catalog requests return preview metadata only.
-  // Full CinemaBox post_info and series videos are resolved by the /meta resource
-  // when the user opens an item, so one unavailable detail endpoint cannot hide a shelf.
-  const info = providedInfo || item;
-  if (!matchesGenre(info, item, selectedGenre)) return null;
-  const title = String(info.title || item.title || item.name || "").trim();
-  if (!title) return null;
-  let year = yearOf(
-    info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
-    info.first_air_date || info.premiered || info.year ||
-    item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
-    item.first_air_date || item.premiered || item.year
-  );
-  // Home previews omit release dates for many items. Resolve only missing years,
-  // with the caller's bounded mapLimit concurrency, and cache the small result.
-  if (!year && item.id != null) {
-    year = await getHomeReleaseYear(item, catalog.type, requestUrl);
-  }
-  const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
-  const directTmdb = String(
-    info.tmdb_id || info.tmdbId || info.tmdb?.id ||
-    item.tmdb_id || item.tmdbId || item.tmdb?.id || ""
-  ).trim();
-  const matched = /^tt\d{7,10}$/i.test(directImdb)
-    ? { id: directImdb, name: title }
-    : /^\d+$/.test(directTmdb)
-      ? { id: "tmdb:" + directTmdb, name: title }
-      : resolveImdb ? await findImdbMeta(catalog.type, title, year) : null;
-  // Prefer public IMDb/TMDB IDs, but never drop a valid CinemaBox shelf item
-  // just because external title matching failed. The cbx_ prefix is declared
-  // by this catalog's meta resource and resolves through the source-meta route.
-  const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
-  if (!outputId) return null;
-  const image = info.image || info.poster || item.image || item.poster || item.style?.image;
-  const background = info.background_image || item.background_image || item.style?.background;
-  const rating = info.rating?.value ?? info.rating ?? info.imdbRating ??
-    item.rating?.value ?? item.rating ?? item.imdbRating;
-  const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
-  // Only TMDB IDs need a source-to-TMDB lookup record. cbx_ IDs resolve their
-  // full source metadata lazily in /meta, avoiding one cache write per catalog card.
-  if (String(outputId).startsWith("tmdb:")) {
-    await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, false);
-  }
-  return {
-    id: outputId, type: catalog.type, name: matched?.name || title,
-    poster: proxyCinemaBoxImage(matched?.poster || image, requestUrl) || undefined,
-    background: proxyCinemaBoxImage(matched?.background || background, requestUrl) || undefined,
-    description: info.description || item.description || undefined,
-    releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
-    genres: genreNames(info, item),
-    imdbRating: rating == null ? undefined : String(rating)
-  };
-}
-function matchesHomeSection(section, catalog) {
-  const title = normalizeTitle(section?.title || section?.name || "");
-  const exactNames = Array.isArray(catalog.sectionNames)
-    ? catalog.sectionNames.map(normalizeTitle) : [];
-  const keyword = normalizeTitle(catalog.sectionKeyword || "");
-  if (!exactNames.includes(title) && !(keyword && title.includes(keyword))) return false;
-  const words = new Set(title.split(" "));
-  const movieLabel = ["movie", "movies", "film", "films", "افلام"].some(word => words.has(word));
-  const seriesLabel = ["series", "show", "shows", "مسلسل", "مسلسلات"].some(word => words.has(word));
-  if (movieLabel && catalog.type !== "movie") return false;
-  if (seriesLabel && catalog.type !== "series") return false;
-  return true;
-}
-async function fetchPagedSourcePage(catalog, pageNumber) {
-  let path;
-  if (catalog.source === "category") {
-    path = "/categories/" + encodeURIComponent(catalog.categoryId) +
-      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  } else if (catalog.source === "genre") {
-    path = "/shows/genres/" + encodeURIComponent(catalog.genreId) +
-      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  } else {
-    path = "/shows/collections/" + encodeURIComponent(catalog.collectionId) +
-      "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  }
-  let lastError;
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      return {
-        items: Array.isArray(data.results) ? data.results : [],
-        currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0,
-        info: data.info || null
-      };
-    } catch (error) { lastError = error; }
-  }
-  throw lastError || new Error("CinemaBox source catalog unavailable");
-}
-async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
-  const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
-  let state = await readShelfState(requestUrl, catalog.id, skip);
-  const sourceKey = catalog.source + ":" + String(
-    catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
-  );
-  if (!state || state.sourceKey !== sourceKey) {
-    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], done: false };
-  }
-  state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
-  state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
-  const seen = new Set(state.seenSourceIds.map(String));
-  let scannedPages = 0;
-  while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
-    const page = await fetchPagedSourcePage(catalog, state.nextPage);
-    state.nextPage++;
-    scannedPages++;
-    if (!page.items.length) { state.done = true; break; }
-    const candidates = page.items.filter(item => {
-      if (!item || item.id == null || seen.has(String(item.id))) return false;
-      const kind = String(item.type || item.show_type || "").toUpperCase();
-      const valid = catalog.type === "movie"
-        ? ["MOVIE", "FILM"].includes(kind)
-        : ["SERIES", "TV", "SHOW"].includes(kind);
-      if (valid) seen.add(String(item.id));
-      return valid;
-    });
-    const mapped = await mapLimit(candidates, 6, item =>
-      mapHomeItem(item, catalog, "", item, requestUrl));
-    state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
-    if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
-      state.done = true;
-    }
-  }
-  const metas = state.buffer.splice(0, PAGE_SIZE);
-  state.seenSourceIds = [...seen].slice(-1000);
-  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
-  return { metas };
+  return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
+    matchesGenre, yearOf, dateTextOf, getHomeReleaseYear, findImdbMeta,
+    writeSourceMeta, proxyCinemaBoxImage, genreNames
+  });
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
-  // The home Cartoon shelf is only a small preview. Use the verified native
-  // category feed so Nuvio receives the full paginated cartoon series catalog.
-  if (catalog.id === "cinemabox-cartoon") {
-    return buildPagedSourceCatalog(requestUrl, {
-      ...catalog, source: "category", categoryId: 39
-    }, extras);
-  }
   if (catalog.filter === "iraq-trending") return { metas: [] };
   if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
@@ -828,8 +828,8 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     let section = null;
     if (!state || !state.sectionId) {
       home = await fetchCinemaBoxHome();
-      const sections = extractHomeSections(home);
-      section = sections.find(entry => matchesHomeSection(entry, catalog));
+      const sections = parseHomeSections(home);
+      section = sections.find(entry => matchesNuvioHomeSection(entry, catalog, normalizeTitle));
       if (!section || section.id == null) return { metas: [] };
       state = {
         sectionId: String(section.id),
@@ -839,15 +839,17 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     }
     state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
     state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
+    state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
     const seen = new Set(state.seenSourceIds.map(String));
+    const seenMeta = new Set(state.seenMetaIds.map(String));
     let scannedPages = 0;
-    while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
+    while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 12) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
-        const sections = extractHomeSections(home);
+        const sections = parseHomeSections(home);
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
-          sections.find(entry => matchesHomeSection(entry, catalog));
+          sections.find(entry => matchesNuvioHomeSection(entry, catalog, normalizeTitle));
         if (!section) { state.done = true; break; }
         // Home shelves often expose only a small preview in /home. Try the
         // real paginated page 1 for every native shelf, not just its later pages.
@@ -857,14 +859,14 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
           sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1);
           if (!sourcePage.items.length) {
             sourcePage = {
-              items: extractSectionItems(section),
+              items: parseSectionItems(section),
               currentPage: 1,
               totalPages: Number(section.pagination?.total_pages) || 0
             };
           }
         } catch (_) {
           sourcePage = {
-            items: extractSectionItems(section),
+            items: parseSectionItems(section),
             currentPage: 1,
             totalPages: Number(section.pagination?.total_pages) || 0
           };
@@ -872,8 +874,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       } else {
         try {
           sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage);
-        } catch (error) {
-          // Some native home shelves expose only their preview items and reject
+        } catch (error) {          // Some native home shelves expose only their preview items and reject
           // the paginated route. Keep the valid preview instead of failing the
           // entire catalog; still surface the error when no items were mapped.
           if (state.buffer.length > 0) {
@@ -889,43 +890,42 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       if (!sourceItems.length) { state.done = true; break; }
       const candidates = sourceItems.filter(item => {
         if (!item || item.id == null || seen.has(String(item.id))) return false;
-        const kind = String(item.type || item.show_type || "").toUpperCase();
-        const validType = catalog.type === "movie"
-          ? (!kind || ["MOVIE", "FILM"].includes(kind))
-          : (!kind || ["SERIES", "TV", "SHOW"].includes(kind));
+        // Use the shared alias normalizer so media_type/content_type and
+        // FEATURE_FILM/TV_SHOW cannot leak into the opposite native shelf.
+        const normalizedType = normalizeMediaType(item);
+        const validType = !normalizedType || normalizedType === catalog.type;
         if (validType) seen.add(String(item.id));
         return validType;
       });
       const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl));
-      state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
-      if (sourcePage.totalPages > 0) {
-        if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
-      } else if (currentPage > 1 && sourceItems.length < PAGE_SIZE) {
-        // The first home response is only a preview shelf (often 3–12 items),
-        // not proof that the paginated section has ended. Only infer the end
-        // from a short response after requesting the section pagination route.
+      const uniqueMapped = mapped.filter(meta => {
+        if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
+        seenMeta.add(String(meta.id));
+        return true;
+      });
+      state.buffer.push(...uniqueMapped);
+      // CinemaBox can return fewer rows than requested page_size while
+      // still having another page. Without total_pages, continue until empty.
+      if (sourcePage.totalPages > 0 && sourcePage.currentPage >= sourcePage.totalPages) {
         state.done = true;
       }
       if (currentPage >= 100) { state.done = true; break; }
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
+    state.seenMetaIds = [...seenMeta].slice(-1000);
     await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
     return { metas };
   }
 
   const home = await fetchCinemaBoxHome();
-  const sections = extractHomeSections(home);
+  const sections = parseHomeSections(home);
   const candidates = [];
   const seenSourceIds = new Set();
   for (const section of sections) {
-    for (const item of extractSectionItems(section)) {
+    for (const item of parseSectionItems(section)) {
       if (!item || item.id == null || seenSourceIds.has(String(item.id))) continue;
-      const kind = String(item.type || item.show_type || "").toUpperCase();
-      const validType = catalog.type === "movie"
-        ? (!kind || ["MOVIE", "FILM"].includes(kind))
-        : (!kind || ["SERIES", "TV", "SHOW"].includes(kind));
-      if (!validType) continue;
+      if (!matchesMediaType(item, catalog.type, true)) continue;
       seenSourceIds.add(String(item.id));
       candidates.push(item);
     }
@@ -947,7 +947,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   const genre = catalog.id;
   const state = await readCatalogState(requestUrl, type, term, genre);
   const collected = Array.isArray(state.metas) ? state.metas : [];
-  const seen = new Set(collected.map(meta => meta.id));
+  const collectedIndex = new Map(collected.map((meta, index) => [meta.id, index]));
   let nextPage = Math.max(1, Number(state.nextPage) || 1);
   let done = Boolean(state.done);
 
@@ -956,21 +956,30 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
       collected.length < wantedCount; batch++, nextPage++) {
     const sourcePage = await cinemaBoxSearch(type, term, nextPage, catalog);
     const rows = sourcePage.rows;
-    if (!rows.length) { done = true; break; }
+    if (!rows.length && !sourcePage.incomplete) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
       const info = await getDetails(item, type).catch(() => null) || item;
-      const kind = String(info.type || item.type || "").toUpperCase();
-      const validType = type === "movie"
-        ? ["MOVIE", "FILM"].includes(kind)
-        : ["TV", "SERIES", "SHOW"].includes(kind);
-      if (!validType || !matchesCuratedCatalog(catalog, info, item) ||
+      if (!matchesMediaType({ type: info.type || item.type }, type) ||
+          !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
       return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
     });
     for (const meta of pageMetas) {
-      if (!meta || seen.has(meta.id)) continue;
-      seen.add(meta.id);
+      if (!meta) continue;
+      const existingIndex = collectedIndex.get(meta.id);
+      if (existingIndex != null) {
+        // A retry can reveal fields from the host that failed on the prior
+        // request. Enrich the stored preview instead of dropping that update.
+        collected[existingIndex] = mergeCinemaBoxInfo(collected[existingIndex], meta);
+        continue;
+      }
+      collectedIndex.set(meta.id, collected.length);
       collected.push(meta);
+    }
+    if (sourcePage.incomplete) {
+      // Keep this page as the continuation point so the unavailable host is
+      // retried on the next request instead of permanently skipping its rows.
+      break;
     }
     if (sourcePage.totalPages > 0) {
       done = sourcePage.currentPage >= sourcePage.totalPages;
@@ -980,7 +989,103 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   }
 
   await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
-  return { metas: collected.slice(skip, skip + PAGE_SIZE) };
+  return { metas: collected.slice(skip, skip + PAGE_SIZE), _incomplete: !done };
+}
+function mergeExternalMetaFallback(sourceMeta, externalMeta) {
+  if (!sourceMeta || !externalMeta || typeof externalMeta !== "object") return sourceMeta;
+  const merged = { ...sourceMeta };
+  const fallbackFields = [
+    "name", "poster", "background", "logo", "description", "releaseInfo", "released",
+    "runtime", "genres", "director", "writer", "cast", "country", "language",
+    "awards", "website", "status", "lastAirDate", "ageRating", "imdbRating",
+    "trailers", "links"
+  ];
+  for (const field of fallbackFields) {
+    const current = merged[field];
+    const missing = current == null || current === "" ||
+      (Array.isArray(current) && current.length === 0);
+    const fallback = externalMeta[field];
+    if (missing && fallback != null && fallback !== "" &&
+        (!Array.isArray(fallback) || fallback.length > 0)) {
+      merged[field] = fallback;
+    }
+  }
+  // Source identity and native CinemaBox episode data always remain authoritative.
+  merged.id = sourceMeta.id;
+  merged.type = sourceMeta.type;
+  merged.name = sourceMeta.name || externalMeta.name || "";
+  if (sourceMeta.videos?.length) merged.videos = sourceMeta.videos;
+  if (sourceMeta.app_extras) merged.app_extras = sourceMeta.app_extras;
+  return merged;
+}
+async function fetchCachedCinemetaMeta(type, imdbId, requestUrl) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const key = cache ? new Request(new URL(
+    "/__internal/cinemeta-meta/" + MANIFEST.version + "/" + encodeURIComponent(type) +
+      "/" + encodeURIComponent(imdbId.toLowerCase()),
+    requestUrl
+  ).toString()) : null;
+  if (cache && key) {
+    const cached = await cache.match(key);
+    if (cached) {
+      try {
+        const payload = await cached.json();
+        if (payload?.meta?.type === type) return payload;
+      } catch (_) {}
+    }
+  }
+  const payload = await fetchJson(
+    CINEMETA + "/meta/" + type + "/" + encodeURIComponent(imdbId) + ".json"
+  );
+  if (cache && key && payload?.meta?.type === type) {
+    await cache.put(key, json(payload, 200, { "cache-control": "public, max-age=3600" }));
+  }
+  return payload;
+}
+async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl) {
+  const directId = String(info?.imdb_id || info?.imdbId || info?.imdbID || info?.imdb || "").trim();
+  let imdbId = /^tt\d{7,10}$/i.test(directId) ? directId : "";
+  if (!imdbId) {
+    const match = await findImdbMeta(type, sourceMeta.name, sourceMeta.releaseInfo).catch(() => null);
+    if (/^tt\d{7,10}$/i.test(String(match?.id || ""))) imdbId = match.id;
+  }
+  if (!imdbId) return sourceMeta;
+  try {
+    const payload = await fetchCachedCinemetaMeta(type, imdbId, requestUrl);
+    const externalMeta = payload?.meta;
+    if (!externalMeta || externalMeta.type !== type) return sourceMeta;
+    return mergeExternalMetaFallback(sourceMeta, externalMeta);
+  } catch (_) {
+    return sourceMeta;
+  }
+}
+async function loadCachedExternalSourceMeta(type, id, requestUrl) {
+  if (typeof caches === "undefined" || !caches.default) return null;
+  const key = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(id.toLowerCase()), requestUrl).toString());
+  const cached = await caches.default.match(key);
+  if (!cached) return null;
+  let info;
+  try { info = await cached.json(); } catch (_) { return null; }
+  let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  const sourceId = info?._cinemaboxSourceId;
+  if (type === "series" && sourceId && !episodes) {
+    const resolved = await getSeriesDetails({ id: sourceId });
+    if (resolved) {
+      info = resolved.info;
+      episodes = resolved.episodes;
+      await writeSourceMeta(type, sourceId, info, requestUrl, true, episodes, resolved.complete);
+    }
+  } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
+    const details = await getDetails({ id: sourceId }, type).catch(() => null);
+    if (details) {
+      info = { ...details, _cinemaboxDetails: true, _cinemaboxSourceId: sourceId };
+      await writeSourceMeta(type, sourceId, info, requestUrl, true);
+    }
+  }
+  if (normalizeMediaType(info) !== type) return null;
+  const sourceMeta = buildSourceMeta(id, type, info, requestUrl, episodes);
+  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl);
 }
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
@@ -988,8 +1093,7 @@ async function cachedResponse(request, loader) {
   const keyUrl = new URL(request.url);
   keyUrl.searchParams.set("__catalog_version", MANIFEST.version);
   const key = new Request(keyUrl.toString(), request);
-  const hit = await cache.match(key);
-  if (hit) return hit;
+  const hit = await cache.match(key);  if (hit) return hit;
   const response = await loader();
   if (response.ok && !String(response.headers.get("cache-control") || "").includes("no-store")) await cache.put(key, response.clone());
   return response;
@@ -1005,53 +1109,473 @@ export default {
     if (url.pathname === "/manifest.json") return json(MANIFEST, 200,
       { "cache-control": "public, max-age=300, s-maxage=3600" });
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
-    // Temporary, fixed-scope upstream diagnostic for series 17950.
+    // Temporary Hrins comparison for series 17950. Values from the network
+    // status response are forwarded upstream but never exposed in this diagnostic.
+    // Temporary fixed-scope diagnostic: compare direct-IP routing with the public hostname.
+    // Temporary fixed-scope header comparison for series 17950.
+    // No account token, device identifier, ISP identity, IP, or city is forwarded.
+    if (url.pathname === "/__debug/header-compare/17950") {
+      const endpoint = "https://cinema.albox.co/api/v4/shows/shows/dynamic/17950";
+      const origin = "https://cinema.albox.co";
+      const currentWorkerHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: origin + "/",
+        origin
+      };
+      // Exact non-personal headers from the successful Termux request.
+      const termuxHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "okhttp/4.12.0",
+        "app-version": "4.6.12",
+        "device-store": "Cinema Box",
+        referer: origin + "/",
+        origin
+      };
+      // APK-style public app headers only. Deliberately omit Device-ID and
+      // Hrins-derived X-ISP-ID, X-IP, and X-City values.
+      const appPublicHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "okhttp/4.12.0",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "Cinema Box",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: origin + "/",
+        origin
+      };
+      async function probe(label, headers) {
+        try {
+          const response = await fetch(endpoint, { headers });
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [], directEpisodes: [] };
+          const bodyPreview = payload ? undefined : body
+            .replace(/<script[\s\S]*?<\/script>/gi, " ")
+            .replace(/<style[\s\S]*?<\/style>/gi, " ")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/\s+/g, " ").trim().slice(0, 240);
+          return {
+            label,
+            status: response.status,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            cfMitigated: response.headers.get("cf-mitigated"),
+            cfCacheStatus: response.headers.get("cf-cache-status"),
+            cfVisitor: response.headers.get("cf-visitor"),
+            retryAfter: response.headers.get("retry-after"),
+            location: response.headers.get("location"),
+            validJson: Boolean(payload && typeof payload === "object"),
+            title: payload?.post_info?.title || null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            seasonCount: extracted.seasons.length,
+            bodyPreview
+          };
+        } catch (error) {
+          return { label, error: String(error?.message || error).slice(0, 180) };
+        }
+      }
+      const results = [];
+      results.push(await probe("current_worker_headers", currentWorkerHeaders));
+      results.push(await probe("termux_success_headers", termuxHeaders));
+      results.push(await probe("apk_public_headers", appPublicHeaders));
+      return json({
+        diagnostic: "temporary-header-compare-17950-v2",
+        results
+      }, 200, { "cache-control": "no-store" });
+    }
+    if (url.pathname === "/__debug/direct-ip/17950") {
+      const targets = [
+        { label: "https_direct_ip", url: "https://194.135.90.198/api/v4/shows/shows/dynamic/17950" },
+        { label: "http_direct_ip", url: "http://194.135.90.198/api/v4/shows/shows/dynamic/17950" }
+      ];
+      const probes = await Promise.all(targets.map(async target => {
+        try {
+          const response = await fetch(target.url, { headers: {
+            host: "cinema.albox.co",
+            accept: "application/json",
+            "accept-language": "ar",
+            "user-agent": "CinemaBox-Library/0.1",
+            "device-id": "cinemabox-library",
+            "device-model": "Android",
+            "device-os-version": "16",
+            "device-store": "googleplay",
+            "app-version": "4.6.12",
+            "x-hide-sensitive-content": "true",
+            "x-local-before": "false",
+            referer: "https://cinema.albox.co/",
+            origin: "https://cinema.albox.co"
+          }});
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [] };
+          return {
+            label: target.label,
+            status: response.status,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            title: payload?.post_info?.title || null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            bodyPreview: payload ? undefined : body.slice(0, 220)
+          };
+        } catch (error) {
+          return { label: target.label, error: String(error?.message || error).slice(0, 240) };
+        }
+      }));
+      return json({ diagnostic: "temporary-direct-ip-17950-v1", probes },
+        200, { "cache-control": "no-store" });
+    }
+    if (url.pathname === "/__debug/hrins/17950") {
+      const baseHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: "https://statuscheck.albox.co/",
+        origin: "https://statuscheck.albox.co"
+      };
+      let hrins = null;
+      let hrinsCheck;
+      try {
+        const response = await fetch("https://statuscheck.albox.co/", { headers: baseHeaders });
+        const body = await response.text();
+        let parsed = null;
+        try { parsed = JSON.parse(body); } catch (_) {}
+        hrinsCheck = {
+          status: response.status,
+          contentType: response.headers.get("content-type"),
+          server: response.headers.get("server"),
+          cfRay: response.headers.get("cf-ray"),
+          parsed: Boolean(parsed),
+          bodyPreview: parsed ? undefined : body.slice(0, 250)
+        };
+        if (response.ok && parsed && typeof parsed === "object") hrins = parsed;
+      } catch (error) {
+        hrinsCheck = { error: String(error?.message || error).slice(0, 180) };
+      }
+      const hrinsStatus = hrins?.status === true;
+      const headersWithHrins = {
+        ...baseHeaders,
+        referer: "https://cinema.albox.co/",
+        origin: "https://cinema.albox.co",
+        "x-local-before": String(hrinsStatus)
+      };
+      if (hrins?.id != null) headersWithHrins["x-isp-id"] = String(hrins.id);
+      if (hrins?.ip) headersWithHrins["x-ip"] = String(hrins.ip);
+      if (hrins?.city) headersWithHrins["x-city"] = String(hrins.city);
+      async function probeCinemaBox(label, headers) {
+        try {
+          const response = await fetch("https://cinema.albox.co/api/v4/shows/shows/dynamic/17950", { headers });
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [] };
+          return {
+            label, status: response.status,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            title: payload?.post_info?.title || null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            bodyPreview: payload ? undefined : body.slice(0, 180)
+          };
+        } catch (error) {
+          return { label, error: String(error?.message || error).slice(0, 180) };
+        }
+      }
+      const probes = await Promise.all([
+        probeCinemaBox("without_hrins_headers", {
+          ...baseHeaders,
+          referer: "https://cinema.albox.co/",
+          origin: "https://cinema.albox.co"
+        }),
+        hrins ? probeCinemaBox("with_hrins_headers", headersWithHrins) :
+          Promise.resolve({ label: "with_hrins_headers", skipped: "Hrins response unavailable" })
+      ]);
+      return json({
+        diagnostic: "temporary-hrins-compare-v1",
+        hrinsCheck,
+        hrinsSummary: hrins ? {
+          status: hrins.status === true,
+          hasIspId: hrins.id != null,
+          hasIp: Boolean(hrins.ip),
+          hasCity: Boolean(hrins.city),
+          companyPresent: Boolean(hrins.company),
+          countryPresent: Boolean(hrins.country)
+        } : null,
+        probes
+      }, 200, { "cache-control": "no-store" });
+    }
+    // Temporary, fixed-scope diagnostic for series 17950. Uses the same
+    // app-compatible fetcher and parsing path as the real metadata endpoint.
+    // Temporary structural diagnostic for the pucinema series payload.
+    // Temporary fixed-scope diagnostic: compare the website's HTTP API
+    // configuration with HTTPS and the library's current Android headers.
+    if (url.pathname === "/__debug/cinemabox-scheme/17950") {
+      const apiPath = "/api/v4/shows/shows/dynamic/17950";
+      const webHeaders = scheme => ({
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+        "App-Version": "1.10.1",
+        "Device-Store": "Cinema Box",
+        "x-device-brand": "android",
+        referer: scheme + "://cinema.albox.co/show/17950",
+        origin: scheme + "://cinema.albox.co"
+      });
+      const appHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: "https://cinema.albox.co/",
+        origin: "https://cinema.albox.co"
+      };
+      async function probe(label, scheme, headers) {
+        try {
+          const response = await fetch(scheme + "://cinema.albox.co" + apiPath, { headers });
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [] };
+          return {
+            label,
+            status: response.status,
+            statusText: response.statusText,
+            finalUrl: response.url || null,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            title: payload?.post_info?.title || null,
+            currentSeasonId: payload?.post_info?.current_season_id ?? null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            bodyPreview: payload ? undefined : body.slice(0, 240)
+          };
+        } catch (error) {
+          return { label, error: String(error?.message || error).slice(0, 240) };
+        }
+      }
+      const results = await Promise.all([
+        probe("http_website_headers", "http", webHeaders("http")),
+        probe("https_website_headers", "https", webHeaders("https")),
+        probe("https_current_library_headers", "https", appHeaders)
+      ]);
+      return json({
+        diagnostic: "temporary-cinemabox-scheme-17950-v1",
+        results
+      }, 200, { "cache-control": "no-store" });
+    }
+    if (url.pathname === "/__debug/pucinema-structure/17950") {
+      try {
+        const payload = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/17950");
+        const summarizeRows = value => {
+          const rows = Array.isArray(value) ? value :
+            Array.isArray(value?.data) ? value.data :
+            Array.isArray(value?.items) ? value.items :
+            Array.isArray(value?.results) ? value.results : [];
+          return {
+            count: rows.length,
+            sample: rows.slice(0, 3).map(row => ({
+              id: row?.id ?? null,
+              title: row?.title ?? row?.name ?? null,
+              type: row?.type ?? null,
+              card_type: row?.card_type ?? row?.cardType ?? null,
+              item_type: row?.item_type ?? row?.itemType ?? null,
+              keys: row && typeof row === "object" ? Object.keys(row).slice(0, 35) : []
+            }))
+          };
+        };
+        const sections = Array.isArray(payload?.sections) ? payload.sections :
+          Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+        return json({
+          diagnostic: "temporary-pucinema-structure-17950-v1",
+          topLevelKeys: Object.keys(payload || {}),
+          postInfoKeys: Object.keys(payload?.post_info || {}),
+          postInfoSeasonFields: {
+            seasons: summarizeRows(payload?.post_info?.seasons),
+            seasonsCamel: summarizeRows(payload?.post_info?.season),
+            items: summarizeRows(payload?.post_info?.items)
+          },
+          topLevelSeasons: summarizeRows(payload?.seasons),
+          dataSeasons: summarizeRows(payload?.data?.seasons),
+          sections: sections.map(section => ({
+            title: section?.title ?? section?.name ?? null,
+            section_type: section?.section_type ?? section?.sectionType ?? null,
+            keys: Object.keys(section || {}).slice(0, 30),
+            data: summarizeRows(section?.data),
+            items: summarizeRows(section?.items),
+            results: summarizeRows(section?.results)
+          }))
+        }, 200, { "cache-control": "no-store" });
+      } catch (error) {
+        return json({ diagnostic: "temporary-pucinema-structure-17950-v1",
+          error: String(error?.message || error) }, 502, { "cache-control": "no-store" });
+      }
+    }
     if (url.pathname === "/__debug/series/17950") {
       const checks = [];
       for (const base of API_BASES) {
-        const result = { host: new URL(base).hostname, requests: [] };
-        for (const apiPath of [
-          "/shows/shows/dynamic/17950",
-          "/shows/seasons/player/6138",
-          "/shows/seasons/player/6139"
-        ]) {
+        const host = new URL(base).hostname;
+        const entry = { host };
+        try {
+          const payload = await fetchJson(base + "/shows/shows/dynamic/17950");
+          const extracted = extractSeriesSections(payload);
+          entry.dynamic = {
+            title: payload?.post_info?.title || null,
+            type: payload?.post_info?.type || null,
+            seasonIds: extracted.seasons.map(season => ({
+              id: season.id,
+              title: season.title,
+              card_type: season.card_type
+            })),
+            directEpisodes: extracted.directEpisodes.length
+          };
+        } catch (error) {
+          entry.dynamicError = String(error?.message || error).slice(0, 180);
+          // Capture the upstream response details for this fixed diagnostic only.
+          // Do not change the shared fetchJson behavior or production resolution.
           try {
-            const origin = new URL(base).origin;
-            const response = await fetch(base + apiPath, { headers: {
-              accept: "application/json", "user-agent": "CinemaBox-Library/0.1",
+            const diagnosticUrl = base + "/shows/shows/dynamic/17950";
+            const origin = new URL(diagnosticUrl).origin;
+            const rawResponse = await fetch(diagnosticUrl, { headers: {
+              accept: "application/json",
+              "accept-language": "ar",
+              "user-agent": "CinemaBox-Library/0.1",
+              "device-id": "cinemabox-library",
+              "device-model": "Android",
+              "device-os-version": "16",
+              "device-store": "googleplay",
+              "app-version": "4.6.12",
+              "x-hide-sensitive-content": "true",
+              "x-local-before": "false",
               referer: origin + "/", origin
             }});
-            const entry = {
-              path: apiPath, status: response.status,
-              contentType: response.headers.get("content-type") || ""
+            const rawBody = await rawResponse.text();
+            entry.dynamicResponse = {
+              status: rawResponse.status,
+              statusText: rawResponse.statusText,
+              contentType: rawResponse.headers.get("content-type"),
+              server: rawResponse.headers.get("server"),
+              cfRay: rawResponse.headers.get("cf-ray"),
+              body: rawBody.slice(0, 700)
             };
-            if (response.ok) {
-              const payload = await response.json();
-              if (apiPath.includes("/dynamic/")) {
-                entry.title = payload?.post_info?.title || null;
-                entry.type = payload?.post_info?.type || null;
-                const section = (payload?.sections || []).find(item =>
-                  String(item?.title || "").toLowerCase().includes("season"));
-                entry.seasonIds = Array.isArray(section?.data)
-                  ? section.data.map(item => item?.id).filter(id => id != null) : [];
-              } else {
-                const rows = Array.isArray(payload?.episodes) ? payload.episodes :
-                  Array.isArray(payload?.data?.episodes) ? payload.data.episodes :
-                  Array.isArray(payload?.data) ? payload.data : [];
-                entry.episodes = rows.length;
-              }
-            } else {
-              entry.body = (await response.text()).slice(0, 180);
-            }
-            result.requests.push(entry);
-          } catch (error) {
-            result.requests.push({ path: apiPath, error: String(error?.message || error).slice(0, 180) });
+          } catch (diagnosticError) {
+            entry.dynamicResponseError = String(diagnosticError?.message || diagnosticError).slice(0, 180);
           }
         }
-        checks.push(result);
+        entry.players = [];
+        for (const seasonId of ["6138", "6139"]) {
+          try {
+            const player = await fetchJson(base + "/shows/seasons/player/" + seasonId);
+            const episodes = extractEpisodeRows(player);
+            const summarizeRows = value => {
+              const rows = Array.isArray(value) ? value :
+                Array.isArray(value?.data) ? value.data :
+                Array.isArray(value?.items) ? value.items :
+                Array.isArray(value?.results) ? value.results : [];
+              return {
+                count: rows.length,
+                sample: rows.slice(0, 2).map(row => ({
+                  keys: row && typeof row === "object" ? Object.keys(row).filter(key =>
+                    !/video|stream|url|token|auth|source/i.test(key)).slice(0, 40) : [],
+                  id: row?.id ?? null,
+                  title: row?.title ?? row?.name ?? null,
+                  episode_number: row?.episode_number ?? row?.episodeNumber ?? null,
+                  season_number: row?.season_number ?? row?.seasonNumber ?? null,
+                  season_id: row?.season_id ?? row?.seasonId ?? null,
+                  type: row?.type ?? null,
+                  card_type: row?.card_type ?? row?.cardType ?? null
+                }))
+              };
+            };
+            entry.players.push({
+              seasonId,
+              topLevelKeys: Object.keys(player || {}),
+              dataKeys: player?.data && !Array.isArray(player.data) ?
+                Object.keys(player.data) : [],
+              episodeCount: episodes.length,
+              episodeFields: summarizeRows(episodes),
+              wrapperArrays: {
+                episodes: summarizeRows(player?.episodes),
+                dataEpisodes: summarizeRows(player?.data?.episodes),
+                results: summarizeRows(player?.results),
+                dataResults: summarizeRows(player?.data?.results),
+                items: summarizeRows(player?.items)
+              },
+              seasonHints: (() => {
+                const season = player?.season ?? player?.data?.season ?? null;
+                const seasonInfo = player?.season_info ?? player?.seasonInfo ??
+                  player?.data?.season_info ?? player?.data?.seasonInfo ?? null;
+                const summarizeSeason = value => value && typeof value === "object" ? {
+                  keys: Object.keys(value).filter(key =>
+                    !/video|stream|url|token|auth|source/i.test(key)).slice(0, 30),
+                  id: value.id ?? null,
+                  title: value.title ?? value.name ?? null,
+                  season_number: value.season_number ?? value.seasonNumber ?? value.number ?? null
+                } : value == null ? null : String(value).slice(0, 80);
+                return {
+                  season: summarizeSeason(season),
+                  seasonInfo: summarizeSeason(seasonInfo)
+                };
+              })()
+            });
+          } catch (error) {
+            entry.players.push({
+              seasonId,
+              error: String(error?.message || error).slice(0, 180)
+            });
+          }
+        }
+        checks.push(entry);
       }
-      return json({ diagnostic: "temporary-series-17950", version: MANIFEST.version, checks },
-        200, { "cache-control": "no-store" });
+      let resolved = null;
+      try {
+        const result = await getSeriesDetails({ id: "17950" });
+        resolved = result ? {
+          title: result.info?.title || null,
+          episodes: result.episodes.length,
+          seasons: [...new Set(result.episodes.map(episode => episode.season))],
+          bySeason: Object.fromEntries([...new Set(result.episodes.map(episode => episode.season))]
+            .map(season => [String(season), result.episodes.filter(episode => episode.season === season).length])),
+          complete: result.complete
+        } : null;
+      } catch (error) {
+        resolved = { error: String(error?.message || error).slice(0, 240) };
+      }
+      return json({
+        diagnostic: "temporary-series-17950-v3",
+        version: MANIFEST.version,
+        checks,
+        libraryResolution: resolved
+      }, 200, { "cache-control": "no-store" });
     }
     if (url.pathname === "/_image") {
       const rawImageUrl = url.searchParams.get("url") || "";
@@ -1076,8 +1600,7 @@ export default {
         });
         const contentType = upstream.headers.get("content-type") || "";
         if (!contentType.toLowerCase().startsWith("image/")) {
-          return new Response("Upstream did not return an image", {
-            status: 502, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
+          return new Response("Upstream did not return an image", {            status: 502, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
           });
         }
         const headers = new Headers(upstream.headers);
@@ -1115,7 +1638,12 @@ export default {
               ? await buildPagedSourceCatalog(request.url, nativeCatalog, extras)
               : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
-          return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=600, s-maxage=3600" : "no-store" });
+          const incomplete = Boolean(result?._incomplete);
+          const { _incomplete, ...catalogPayload } = result || { metas: [] };
+          return json(catalogPayload, 200, {
+            "cache-control": incomplete ? "no-store" :
+              catalogPayload.metas.length ? "public, max-age=600, s-maxage=3600" : "no-store"
+          });
         } catch (error) {
           return json({
             error: "upstream_unavailable",
@@ -1149,11 +1677,11 @@ export default {
             }
           }
           if (!info) return json({ meta: null, error: "source_meta_missing", sourceId });
-          const kind = String(info.type || "").toUpperCase();
-          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-            ["TV", "SERIES", "SHOW"].includes(kind);
-          if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
-          return json({ meta: buildSourceMeta(id, type, info, request.url, episodes) });
+          const kind = normalizeMediaType(info);
+          if (kind !== type) return json({ meta: null, error: "source_type_mismatch", sourceType: info.type || null });
+          const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
+          return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (/^tmdb:\d+$/i.test(id)) {
@@ -1179,15 +1707,18 @@ export default {
               await caches.default.put(externalKey, json(info, 200, { "cache-control": "public, max-age=3600" }));
             }
           }
-          const kind = String(info?.type || "").toUpperCase();
-          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) : ["TV", "SERIES", "SHOW"].includes(kind);
-          if (!valid) return json({ meta: null, error: "source_type_mismatch" });
-          return json({ meta: buildSourceMeta(id, type, info, request.url, episodes) });
+          if (normalizeMediaType(info) !== type) return json({ meta: null, error: "source_type_mismatch" });
+          const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
+          return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (!/^tt\d{7,10}$/i.test(id)) return json({ meta: null });
-      try { return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json")); }
-      catch (_) { return json({ meta: null }); }
+      try {
+        const nativeMeta = await loadCachedExternalSourceMeta(type, id, request.url);
+        if (nativeMeta) return json({ meta: nativeMeta });
+        return json(await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(id) + ".json"));
+      } catch (_) { return json({ meta: null }); }
     }
     return json({ error: "Not found" }, 404);
   }
