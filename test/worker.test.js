@@ -3308,7 +3308,9 @@ test("all 50 public catalogs resolve their configured source route and isolate m
     }
 
     let expectedPath = "";
-    if (activeCatalog.source === "category") {
+    if (activeCatalog.source === "search") {
+      expectedPath = "/api/v4/search";
+    } else if (activeCatalog.source === "category") {
       expectedPath = "/api/v4/categories/" + activeCatalog.categoryId + "/shows/more";
     } else if (activeCatalog.source === "genre") {
       expectedPath = "/api/v4/shows/genres/" + activeCatalog.genreId + "/shows/more";
@@ -3316,6 +3318,9 @@ test("all 50 public catalogs resolve their configured source route and isolate m
       expectedPath = "/api/v4/shows/collections/" + activeCatalog.collectionId + "/more";
     }
     if (expectedPath && url.pathname === expectedPath) {
+      if (activeCatalog.source === "search") {
+        assert.equal(url.searchParams.get("category_id"), String(activeCatalog.categoryId));
+      }
       return Response.json({ results: [matchingRow, oppositeRow],
         pagination: { current_page: 1, total_pages: 1 } });
     }
