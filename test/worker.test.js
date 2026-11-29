@@ -684,7 +684,7 @@ test("short home preview shelves continue through the section pagination endpoin
     assert.equal(secondBody.metas.length, 0);
     assert.equal(pageOneCalls, 1, "the real first source page should be requested");
     assert.equal(moreCalls, 1, "the next source page should be requested once");
-    assert.equal(firstBody.metas.at(-1).id, "tt8000209");
+    assert.equal(firstBody.metas.at(-1).id, "tt8000219");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
