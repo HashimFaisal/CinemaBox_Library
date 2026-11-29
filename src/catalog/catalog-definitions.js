@@ -131,7 +131,8 @@ export const MANIFEST = {
     id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
     extra: [
       { name: "skip", isRequired: false },
-      { name: "search", isRequired: false }
+      { name: "search", isRequired: false },
+      { name: "genre", isRequired: false }
     ]
   }))
 };
