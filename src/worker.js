@@ -413,19 +413,19 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
     let seasonResolved = false;
 
     if (seasonId != null) {
-      // Prefer the primary successful host. Try another host only if the
-      // first one fails or returns no episodes, keeping Worker subrequests low.
+      // Merge each available host's season feed. One host can expose only
+      // part of a season, so the second host may add missing episode records.
+      const hostEpisodeRows = [];
       for (const base of availableBases) {
         try {
           const player = await fetchJson(base + "/shows/seasons/player/" +
             encodeURIComponent(seasonId), { language });
-          rows = extractEpisodeRows(player);
-          if (rows.length) {
-            seasonResolved = true;
-            break;
-          }
+          const hostRows = extractEpisodeRows(player);
+          if (hostRows.length) hostEpisodeRows.push(...hostRows);
         } catch (error) { lastError = error; }
       }
+      rows = hostEpisodeRows;
+      seasonResolved = rows.length > 0;
     }
 
     if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
