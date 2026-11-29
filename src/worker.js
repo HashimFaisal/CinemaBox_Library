@@ -440,6 +440,7 @@ async function fetchPagedSourcePage(catalog, pageNumber) {
 async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
   return buildNuvioPagedSourceCatalog(requestUrl, catalog, extras, {
     pageSize: PAGE_SIZE,
+    sourcePageSize: SOURCE_PAGE_SIZE,
     fetchPage: fetchPagedSourcePage,
     readShelfState,
     writeShelfStateForNextPage,
