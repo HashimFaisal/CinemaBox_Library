@@ -256,65 +256,70 @@ async function getSeriesDetails(item) {
       const seasons = seasonCards.length ? seasonCards :
         (seasonSection?.data || []).filter(season =>
           season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
-      const episodeSection = sections.find(section => {
-        const marker = String(section?.section_type || "").toLowerCase();
-        return marker === "episodes" && Array.isArray(section?.data);
-      });
+      const episodeSection = sections.find(section =>
+        String(section?.section_type || "").toLowerCase() === "episodes" &&
+        Array.isArray(section?.data)
+      );
       const directEpisodes = (episodeSection?.data || []).filter(episode =>
         episode && episode.id != null &&
         (String(episode.card_type || "").toLowerCase() === "episode" ||
-          String(episode.type || "").toLowerCase() === "episode"));
-      // A current-season fallback is safe only when the API explicitly exposes
-      // episode cards. It must not be used to guess a multi-season series list.
+          String(episode.type || "").toLowerCase() === "episode")
+      );
+      // Use current_season_id only when the API explicitly exposes episode
+      // cards; otherwise it could silently omit earlier seasons.
       const resolvedSeasons = seasons.length ? seasons :
-        (directEpisodes.length && info.current_season_id != null ? [{
-          id: info.current_season_id,
+        (directEpisodes.length ? [{
+          id: info.current_season_id ?? null,
           season_number: Number(info.season_number) || 1,
           directEpisodes
         }] : []);
       if (!resolvedSeasons.length) continue;
+
       const collected = [];
       const seen = new Set();
       let allSeasonsResolved = true;
-      for (let index = 0; index < seasons.length; index++) {
-        const season = seasons[index];
-        const seasonId = String(season.id);
+      for (let index = 0; index < resolvedSeasons.length; index++) {
+        const season = resolvedSeasons[index];
+        const seasonId = season.id == null ? null : String(season.id);
         const seasonNumber = Number(
           season.season_number ?? season.seasonNumber ?? season.number ?? season.title ?? season.name
         ) || index + 1;
-        try {
-          const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
-          let rows = Array.isArray(player?.episodes) ? player.episodes :
-            Array.isArray(player?.data?.episodes) ? player.data :
-            Array.isArray(player?.data) ? player.data : [];
-          if (!rows.length && Array.isArray(season.directEpisodes)) rows = season.directEpisodes;
-          if (!rows.length) allSeasonsResolved = false;
-          for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
-            const episode = rows[episodeIndex];
-            const title = String(episode?.title || "");
-            const titleNumber = title.match(/episode\\s*0*(\\d+)/i)?.[1];
-            const episodeNumber = Number(
-              episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
-            ) || episodeIndex + 1;
-            const unique = seasonNumber + ":" + episodeNumber;
-            if (seen.has(unique)) continue;
-            seen.add(unique);
-            collected.push({
-              season: seasonNumber,
-              episode: episodeNumber,
-              title: String(episode?.title || ("Episode " + String(episodeNumber).padStart(2, "0"))),
-              thumbnail: episode?.image || episode?.thumbnail || undefined,
-              overview: episode?.description || episode?.overview || undefined,
-              released: episode?.release_date || episode?.released || undefined
-            });
+        let rows = [];
+        if (seasonId != null) {
+          try {
+            const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
+            rows = Array.isArray(player?.episodes) ? player.episodes :
+              Array.isArray(player?.data?.episodes) ? player.data.episodes :
+              Array.isArray(player?.data) ? player.data : [];
+          } catch (error) {
+            if (!Array.isArray(season.directEpisodes) || !season.directEpisodes.length) {
+              lastError = error;
+            }
           }
-        } catch (error) {
-          if (Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
-            rows = season.directEpisodes;
-          } else {
-            lastError = error;
-            allSeasonsResolved = false;
-          }
+        }
+        if (!rows.length && Array.isArray(season.directEpisodes)) rows = season.directEpisodes;
+        if (!rows.length) {
+          allSeasonsResolved = false;
+          continue;
+        }
+        for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
+          const episode = rows[episodeIndex];
+          const title = String(episode?.title || "");
+          const titleNumber = title.match(/episode\\s*0*(\\d+)/i)?.[1];
+          const episodeNumber = Number(
+            episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
+          ) || episodeIndex + 1;
+          const unique = seasonNumber + ":" + episodeNumber;
+          if (seen.has(unique)) continue;
+          seen.add(unique);
+          collected.push({
+            season: seasonNumber,
+            episode: episodeNumber,
+            title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
+            thumbnail: episode?.image || episode?.thumbnail || undefined,
+            overview: episode?.description || episode?.overview || undefined,
+            released: episode?.release_date || episode?.released || undefined
+          });
         }
       }
       collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
@@ -324,6 +329,7 @@ async function getSeriesDetails(item) {
   if (lastError) throw lastError;
   return null;
 }
+
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const meta = {
     id, type, name: String(info.title || ""),
