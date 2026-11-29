@@ -1164,10 +1164,10 @@ export default {
           try { payload = JSON.parse(body); } catch (_) {}
           const extracted = payload ? extractSeriesSections(payload) : { seasons: [], directEpisodes: [] };
           const bodyPreview = payload ? undefined : body
-            .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
-            .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+            .replace(/<script[\s\S]*?<\/script>/gi, " ")
+            .replace(/<style[\s\S]*?<\/style>/gi, " ")
             .replace(/<[^>]*>/g, " ")
-            .replace(/\\s+/g, " ").trim().slice(0, 240);
+            .replace(/\s+/g, " ").trim().slice(0, 240);
           return {
             label,
             status: response.status,
