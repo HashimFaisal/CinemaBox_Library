@@ -344,7 +344,7 @@ test("native home shelf catalog returns preview metadata without fetching full p
         image: "https://img.test/preview.jpg", background_image: "https://img.test/backdrop.jpg",
         landscapePoster: "https://img.test/landscape.jpg", logo: "https://img.test/logo.png",
         posterShape: "landscape", released: "2023-04-15", runtime: 112, status: "Released",
-        description: "Preview description", rating: 8.4, genres: ["Drama"]
+        description: "Preview description", imdb_rating: 8.4, genres: ["Drama"]
       }]
     }] } });
     if (url.pathname.includes("/shows/shows/dynamic/")) {
@@ -2576,7 +2576,7 @@ test("series details accept TV_SHOW and preserve alternate artwork and air dates
         id: 81234, type: "TV_SHOW", title: "Detail Alias Series",
         poster_url: "https://img.test/detail-series-poster.jpg",
         backgroundImage: "https://img.test/detail-series-backdrop.jpg",
-        first_air_date: "2024-11-03", imdb_rating: 8.1
+        first_air_date: "2024-11-03", imdb_imdb_rating: 8.1
       }, sections: [] });
     }
     throw new Error("Unexpected mocked request: " + url.href);
