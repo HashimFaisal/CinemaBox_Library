@@ -200,7 +200,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   if (skip > 0) {
     let remainingToSkip = skip;
     let reconstructedPages = 0;
-    while (remainingToSkip > 0 && !state.done && reconstructedPages < 1000) {
+    while (remainingToSkip > 0 && !state.done && reconstructedPages < 12) {
       await scanNextSourcePage();
       reconstructedPages++;
       const consumed = Math.min(remainingToSkip, state.buffer.length);
