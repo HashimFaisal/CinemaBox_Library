@@ -750,11 +750,13 @@ const catalogDataDeps = {
 };
 const fetchHomeSectionPage = (sectionId, pageNumber) =>
   fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps);
-async function fetchPagedSourcePage(catalog, pageNumber) {
+async function fetchPagedSourcePage(catalog, pageNumber, extras = {}) {
   if (catalog.source === "search") {
-    const page = await cinemaBoxSearch(catalog.type, "", pageNumber, {
-      categoryId: String(catalog.categoryId)
-    });
+    const page = await cinemaBoxSearch(catalog.type, String(extras.search || ""),
+      pageNumber, {
+        categoryId: String(catalog.categoryId),
+        genre: String(extras.genre || "")
+      });
     return {
       items: page.rows,
       currentPage: page.currentPage,
