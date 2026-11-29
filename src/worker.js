@@ -637,12 +637,59 @@ async function writeCatalogState(requestUrl, type, term, genre, state) {
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
 async function fetchCinemaBoxHome() {
-  let lastError;
-  for (const base of API_BASES) {
-    try { return await fetchJson(base + "/home"); }
-    catch (error) { lastError = error; }
+  const results = await Promise.allSettled(API_BASES.map(async base => ({
+    base, payload: await fetchJson(base + "/home")
+  })));
+  const successful = results.filter(result => result.status === "fulfilled")
+    .map(result => result.value);
+  if (!successful.length) {
+    const failed = results.find(result => result.status === "rejected");
+    throw failed?.reason || new Error("CinemaBox home API unavailable");
   }
-  throw lastError || new Error("CinemaBox home API unavailable");
+
+  // The two public hosts can expose different home shelves. A successful but
+  // incomplete response from the primary host must not hide shelves available
+  // on the secondary host. Preserve primary ordering and enrich duplicates.
+  const sections = [];
+  const indexes = new Map();
+  for (const { payload } of successful) {
+    for (const section of parseHomeSections(payload)) {
+      const id = section?.id == null ? "" : String(section.id);
+      const title = normalizeTitle(section?.title || section?.name || "");
+      const key = id ? "id:" + id : title ? "title:" + title : "";
+      const index = key ? indexes.get(key) : undefined;
+      if (index == null) {
+        const copy = { ...section };
+        const items = parseSectionItems(section);
+        if (items.length) copy.data = items.map(item => ({ ...item }));
+        const nextIndex = sections.push(copy) - 1;
+        if (key) indexes.set(key, nextIndex);
+        continue;
+      }
+
+      const current = sections[index];
+      const merged = { ...section, ...current };
+      const items = [...parseSectionItems(current)];
+      const itemIndexes = new Map(items.filter(item => item?.id != null)
+        .map((item, itemIndex) => [String(item.id), itemIndex]));
+      for (const item of parseSectionItems(section)) {
+        if (item?.id == null) {
+          items.push(item);
+          continue;
+        }
+        const existingIndex = itemIndexes.get(String(item.id));
+        if (existingIndex == null) {
+          itemIndexes.set(String(item.id), items.length);
+          items.push({ ...item });
+        } else {
+          items[existingIndex] = mergeCinemaBoxInfo(items[existingIndex], item);
+        }
+      }
+      merged.data = items;
+      sections[index] = merged;
+    }
+  }
+  return { Discover: { sections } };
 }
 function metadataGenres(info, item) {
   const values = [];
