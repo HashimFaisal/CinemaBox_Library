@@ -1160,7 +1160,7 @@ test("series metadata merges partial episode lists from both API hosts", async (
         ] });
       }
       return Response.json({ episodes: [
-        { id: 63011, episode_number: 1, title: "Episode 1" },
+        { id: 63011, episode_number: 1, title: "Episode 1", image: "https://cdn6.albox.co/enriched-episode-1.jpg", description: "Filled by alternate host" },
         { id: 63012, episode_number: 2, title: "Episode 2" }
       ] });
     }
