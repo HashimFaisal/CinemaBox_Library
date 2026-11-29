@@ -1852,7 +1852,7 @@ test("native home shelves continue through full source pages when pagination tot
     const body = await response.json();
     assert.equal(body.metas.length, 60,
       "all source items should be returned even without pagination.total_pages");
-    assert.deepEqual(requestedPages, [1, 2, 3]);
+    assert.deepEqual(requestedPages, [1, 2, 3, 4]);
     assert.equal(new Set(body.metas.map(meta => meta.id)).size, 60,
       "pagination must not duplicate source items");
   } finally {
