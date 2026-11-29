@@ -157,12 +157,16 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
     pagination: { total_pages: 1 },
     data: [{ id, type, title: itemTitle }]
   }));
+  const pageOneCalls = [];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections } });
-    if (url.pathname === "/api/v4/home/section/section-1010/more") {
+    const pageOne = url.pathname.match(/^\/api\/v4\/home\/section\/(section-\d+)\/more$/);
+    if (pageOne) {
+      pageOneCalls.push(pageOne[1]);
+      const section = sections.find(entry => entry.id === pageOne[1]);
       return Response.json({
-        results: [{ id: "1010", type: "SERIES", title: "Cartoon Series", imdb_id: "tt2010000" }],
+        results: section.data,
         pagination: { current_page: 1, total_pages: 1 }
       });
     }
@@ -204,6 +208,7 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
       assert.equal(body.metas.length, 1, id);
       assert.ok(/^(?:tt\d{7,10}|tmdb:\d+|cbx_\w+)$/.test(body.metas[0].id), id);
     }
+    assert.equal(pageOneCalls.length, 10, "all ten native shelves should request their real first page");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -622,6 +627,7 @@ test("short home preview shelves continue through the section pagination endpoin
   const firstPage = makeItems(100, 11);
   const secondPage = makeItems(200, 20);
   let moreCalls = 0;
+  let pageOneCalls = 0;
 
   globalThis.fetch = async input => {
     const url = new URL(String(input));
@@ -632,6 +638,14 @@ test("short home preview shelves continue through the section pagination endpoin
       }] } });
     }
     if (url.pathname === "/api/v4/home/section/104/more") {
+      const page = Number(url.searchParams.get("page_number") || 1);
+      if (page === 1) {
+        pageOneCalls++;
+        return Response.json({
+          results: firstPage,
+          pagination: { current_page: 1, total_pages: 2 }
+        });
+      }
       moreCalls++;
       return Response.json({
         results: secondPage,
@@ -663,7 +677,8 @@ test("short home preview shelves continue through the section pagination endpoin
     assert.equal(secondResponse.status, 200);
     const secondBody = await secondResponse.json();
     assert.equal(secondBody.metas.length, 11);
-    assert.equal(moreCalls, 1);
+    assert.equal(pageOneCalls, 1, "the real first source page should be requested");
+    assert.equal(moreCalls, 1, "the next source page should be requested once");
     assert.equal(secondBody.metas[0].id, "tt8000209");
   } finally {
     globalThis.fetch = originalFetch;
@@ -1003,8 +1018,8 @@ test("native home shelves keep preview items when the source rejects pagination"
       assert.ok(body.metas.every(meta => meta.id.startsWith(expectedPrefix)), id);
       assert.equal(body.error, undefined, id);
     }
-    assert.equal(paginationAttempts.length, 4,
-      "both API hosts should be attempted for each unsupported shelf pagination request");
+    assert.equal(paginationAttempts.length, 8,
+      "both API hosts should be attempted for page 1 and page 2 of each unsupported shelf");
   } finally {
     globalThis.fetch = originalFetch;
   }

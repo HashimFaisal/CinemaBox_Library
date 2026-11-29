@@ -842,12 +842,20 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
           sections.find(entry => matchesHomeSection(entry, catalog));
         if (!section) { state.done = true; break; }
-        if (catalog.id === "cinemabox-cartoon") {
-          // The Cartoon home shelf exposes only a three-item preview in /home.
-          // Load its real first page just like subsequent pages so the catalog
-          // starts with the complete, correctly paginated source list.
+        // Home shelves often expose only a small preview in /home. Try the
+        // real paginated page 1 for every native shelf, not just its later pages.
+        // Some curated shelves reject /more entirely, so preserve their preview
+        // as a safe fallback rather than failing or returning an empty catalog.
+        try {
           sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1);
-        } else {
+          if (!sourcePage.items.length) {
+            sourcePage = {
+              items: extractSectionItems(section),
+              currentPage: 1,
+              totalPages: Number(section.pagination?.total_pages) || 0
+            };
+          }
+        } catch (_) {
           sourcePage = {
             items: extractSectionItems(section),
             currentPage: 1,
