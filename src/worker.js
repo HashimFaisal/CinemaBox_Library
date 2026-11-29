@@ -301,17 +301,27 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const directors = metadataTextList(info.director || info.directors);
   const writers = metadataTextList(info.writer || info.writers);
   const cast = metadataTextList(info.cast || info.actors);
-  const rating = info.rating?.value ?? info.rating ?? info.imdbRating;
+  const ratingValue = info.rating?.value ?? info.rating?.score ??
+    info.imdbRating ?? info.imdb_rating ?? (typeof info.rating === "object" ? undefined : info.rating);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdb || undefined,
-    poster: proxyCinemaBoxImage(info.image || info.poster, requestUrl) || undefined,
-    background: proxyCinemaBoxImage(info.background_image, requestUrl) || undefined,
-    logo: proxyCinemaBoxImage(info.logo, requestUrl) || undefined,
-    description: info.description || undefined,
+    poster: proxyCinemaBoxImage(info.image || info.poster || info.image_url ||
+      info.poster_url || info.style?.image, requestUrl) || undefined,
+    background: proxyCinemaBoxImage(info.background_image || info.background ||
+      info.banner || info.style?.background, requestUrl) || undefined,
+    landscapePoster: proxyCinemaBoxImage(info.landscapePoster || info.landscape_poster, requestUrl) || undefined,
+    logo: proxyCinemaBoxImage(info.logo || info.style?.logo, requestUrl) || undefined,
+    posterShape: ["square", "landscape", "poster"].includes(String(
+      info.posterShape || info.poster_shape || "").toLowerCase())
+      ? String(info.posterShape || info.poster_shape).toLowerCase() : undefined,
+    description: info.description || info.overview || info.plot || undefined,
     releaseInfo: yearOf(info.release_date || info.releaseDate || info.release_year ||
-      info.releaseYear || info.first_air_date || info.premiered || info.year) || undefined,
-    runtime: info.runtime == null ? undefined : String(info.runtime),
+      info.releaseYear || info.first_air_date || info.firstAirDate || info.premiered || info.year) || undefined,
+    released: (info.released || info.release_date || info.releaseDate ||
+      info.first_air_date || info.firstAirDate) == null ? undefined :
+      String(info.released || info.release_date || info.releaseDate || info.first_air_date || info.firstAirDate),
+    runtime: (info.runtime ?? info.duration) == null ? undefined : String(info.runtime ?? info.duration),
     genres: genreNames(info, info),
     director: directors.length ? directors : undefined,
     writer: writers.length ? writers : undefined,
@@ -324,7 +334,7 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     lastAirDate: info.last_air_date || info.lastAirDate ||
       info.last_episode_to_air?.air_date || info.last_episode?.release_date || undefined,
     ageRating: info.age_rating || info.ageRating || info.certification || undefined,
-    imdbRating: rating == null ? undefined : String(rating)
+    imdbRating: ratingValue == null ? undefined : String(ratingValue)
   };
   const seasonPosters = info._cinemaboxSeasonPosters &&
     typeof info._cinemaboxSeasonPosters === "object" ? info._cinemaboxSeasonPosters : {};
