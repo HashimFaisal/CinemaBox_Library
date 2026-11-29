@@ -343,13 +343,15 @@ async function getSeriesDetails(item) {
   return { info: enrichedInfo, episodes: collected, complete: everySeasonResolved };
 }
 function metadataTextList(value) {
-  if (Array.isArray(value)) return value.map(entry =>
-    typeof entry === "string" ? entry : entry?.name || entry?.title || entry?.full_name || ""
-  ).map(value => String(value).trim()).filter(Boolean);
+  const textOf = entry => typeof entry === "string" ? entry :
+    entry?.name || entry?.title || entry?.full_name || entry?.english_name ||
+    entry?.original_name || entry?.value || entry?.code || "";
+  if (Array.isArray(value)) return value.map(textOf)
+    .map(value => String(value).trim()).filter(Boolean);
   if (typeof value === "string") return value.split(/[,|]/).map(value => value.trim()).filter(Boolean);
   if (value && typeof value === "object") {
-    const name = value.name || value.title || value.full_name;
-    return name ? [String(name)] : [];
+    const name = textOf(value);
+    return name ? [String(name).trim()] : [];
   }
   return [];
 }
