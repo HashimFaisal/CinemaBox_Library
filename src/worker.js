@@ -560,7 +560,18 @@ function firstRichPeopleSource(values) {
     firstMetadataValue(...values);
 }
 function normalizedImdbRating(info) {
-  const raw = info?.imdbRating ?? info?.imdb_rating;
+  const sourceLists = [
+    info?.rating?.sources,
+    info?.ratings,
+    info?.ratingSources,
+    info?.rating_sources
+  ];
+  const imdbSource = sourceLists.flatMap(value => Array.isArray(value) ? value : [])
+    .find(source => /\bimdb\b/i.test(String(
+      source?.title || source?.name || source?.source || source?.provider || ""
+    )));
+  const raw = info?.imdbRating ?? info?.imdb_rating ??
+    imdbSource?.value ?? imdbSource?.rating;
   if (raw == null || raw === "") return undefined;
   const match = String(raw).trim().match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*10)?$/);
   if (!match) return undefined;
@@ -589,7 +600,8 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const ratingValue = normalizedImdbRating(info);
   const certification = firstMetadataValue(info.age_rating, info.ageRating, info.certification,
     info.content_rating, info.contentRating, info.maturity_rating, info.maturityRating,
-    info.rating_certificate, info.app_extras?.certification);
+    info.rating_certificate, info.rating?.age, info.rating?.certificate,
+    info.rating?.certification, info.app_extras?.certification);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdbId || info.imdbID || info.imdb || undefined,
@@ -628,9 +640,7 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     status: info.status || undefined,
     lastAirDate: dateTextOf(info.last_air_date || info.lastAirDate ||
       info.last_episode_to_air?.air_date || info.last_episode?.release_date),
-    ageRating: info.age_rating || info.ageRating || info.certification ||
-      info.content_rating || info.contentRating || info.maturity_rating ||
-      info.maturityRating || info.rating_certificate || undefined,
+    ageRating: certification || undefined,
     imdbRating: ratingValue == null ? undefined : String(ratingValue),
     trailers: Array.isArray(info.trailers) ? info.trailers : undefined,
     links: Array.isArray(info.links) ? info.links : undefined,

@@ -3929,3 +3929,45 @@ test("incomplete CinemaBox seasons are supplemented by matching Cinemeta episode
     globalThis.caches = originalCaches;
   }
 });
+
+
+test("CinemaBox nested rating sources expose only the explicitly IMDb-labeled score and age rating", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/17952") {
+      return Response.json({ post_info: {
+        id: 17952,
+        type: "MOVIE",
+        title: "Nested Rating Source Movie",
+        release_date: "946684800000",
+        rating: {
+          value: 6.2,
+          age: "PG-13",
+          sources: [
+            { title: "IMDb", value: 7.6, max_value: 10 },
+            { title: "TMDB", value: 6.2, max_value: 10 }
+          ]
+        }
+      }});
+    }
+    if (url.hostname === "cinema.albox.co") return new Response("Not found", { status: 404 });
+    if (url.hostname === "v3-cinemeta.strem.io") return Response.json({ metas: [] });
+    throw new Error("Unexpected metadata request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/meta/movie/cbx_17952.json"));
+    assert.equal(response.status, 200);
+    const { meta } = await response.json();
+    assert.equal(meta.releaseInfo, "2000");
+    assert.equal(meta.imdbRating, "7.6");
+    assert.equal(meta.ageRating, "PG-13");
+    assert.equal(meta.app_extras.certification, "PG-13");
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});

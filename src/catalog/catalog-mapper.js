@@ -1,3 +1,26 @@
+function imdbRatingFrom(...items) {
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const direct = item.imdbRating ?? item.imdb_rating;
+    const sources = [
+      item.rating?.sources,
+      item.ratings,
+      item.ratingSources,
+      item.rating_sources
+    ].flatMap(value => Array.isArray(value) ? value : []);
+    const imdbSource = sources.find(source => /\bimdb\b/i.test(String(
+      source?.title || source?.name || source?.source || source?.provider || ""
+    )));
+    const raw = direct ?? imdbSource?.value ?? imdbSource?.rating;
+    if (raw == null || raw === "") continue;
+    const match = String(raw).trim().match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*10)?$/);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value >= 0 && value <= 10) return String(value);
+  }
+  return undefined;
+}
+
 export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, deps) {
   const {
     matchesGenre, yearOf, dateTextOf, findImdbMeta,
@@ -75,8 +98,7 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const status = info.status || item.status;
   // Nuvio's imdbRating field is reserved for an IMDb-sourced score.
   // Generic provider ratings and TMDB vote averages must not be mislabeled.
-  const rating = info.imdbRating ?? info.imdb_rating ??
-    item.imdbRating ?? item.imdb_rating;
+  const rating = imdbRatingFrom(info, item);
   const sourceMeta = { ...item, ...info,
     imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id :
       (info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
