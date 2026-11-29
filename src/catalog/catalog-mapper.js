@@ -15,18 +15,19 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
     info.first_air_date || info.firstAirDate || info.air_date || info.airDate ||
     info.premiere_date || info.premiereDate || info.premiered || info.year ||
-    info.release_info || info.releaseInfo || info.release ||
+    info.release_info || info.releaseInfo || info.release || info.year_of_release ||
     item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
     item.first_air_date || item.firstAirDate || item.air_date || item.airDate ||
     item.premiere_date || item.premiereDate || item.premiered || item.year ||
-    item.release_info || item.releaseInfo || item.release
+    item.release_info || item.releaseInfo || item.release || item.year_of_release
   );
   // Home previews omit release dates for many items. Resolve only missing years,
   // with the caller's bounded mapLimit concurrency, and cache the small result.
   if (!year && item.id != null) {
     year = await getHomeReleaseYear(item, catalog.type, requestUrl);
   }
-  const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
+  const directImdb = String(info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
+    item.imdb_id || item.imdbId || item.imdbID || item.imdb || "").trim();
   const directTmdb = String(
     info.tmdb_id || info.tmdbId || info.tmdb?.id ||
     item.tmdb_id || item.tmdbId || item.tmdb?.id || ""
@@ -42,16 +43,22 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
   if (!outputId) return null;
   const image = info.image || info.poster || info.image_url || info.poster_url ||
-    info.poster_path || info.thumbnail || info.thumb ||
+    info.poster_path || info.posterImage || info.poster_image ||
+    info.thumbnail || info.thumb || info.cover || info.cover_image || info.coverImage ||
     item.image || item.poster || item.image_url || item.poster_url ||
-    item.poster_path || item.thumbnail || item.thumb || item.style?.image;
+    item.poster_path || item.posterImage || item.poster_image ||
+    item.thumbnail || item.thumb || item.cover || item.cover_image || item.coverImage ||
+    info.style?.image || item.style?.image;
   const background = info.banner || info.background_image || info.backgroundImage ||
-    info.backdrop || info.backdrop_path || info.background ||
+    info.backdrop || info.backdrop_path || info.backdropPath || info.background ||
+    info.cover_landscape || info.landscape ||
     item.banner || item.background_image || item.backgroundImage ||
-    item.backdrop || item.backdrop_path || item.background || item.style?.background;
+    item.backdrop || item.backdrop_path || item.backdropPath || item.background ||
+    item.cover_landscape || item.landscape || info.style?.background || item.style?.background;
   const landscapePoster = info.landscapePoster || info.landscape_poster ||
-    info.landscape_image || info.landscapeImage ||
-    item.landscapePoster || item.landscape_poster || item.landscape_image || item.landscapeImage;
+    info.landscape_image || info.landscapeImage || info.landscape_poster_url ||
+    item.landscapePoster || item.landscape_poster || item.landscape_image ||
+    item.landscapeImage || item.landscape_poster_url;
   const logo = info.logo || info.logo_url || item.logo || item.logo_url || item.style?.logo;
   const rawPosterShape = String(info.posterShape || info.poster_shape ||
     item.posterShape || item.poster_shape || "").trim().toLowerCase();
@@ -59,31 +66,41 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     ? rawPosterShape : undefined;
   const released = info.released || info.release_date || info.releaseDate ||
     info.first_air_date || info.firstAirDate || info.air_date || info.airDate ||
-    info.premiere_date || info.premiereDate ||
+    info.premiere_date || info.premiereDate || info.premiered ||
     item.released || item.release_date || item.releaseDate ||
     item.first_air_date || item.firstAirDate || item.air_date || item.airDate ||
-    item.premiere_date || item.premiereDate;
-  const runtime = info.runtime ?? item.runtime;
+    item.premiere_date || item.premiereDate || item.premiered;
+  const runtime = info.runtime ?? info.duration ?? info.length ?? info.episode_runtime ??
+    item.runtime ?? item.duration ?? item.length ?? item.episode_runtime;
   const status = info.status || item.status;
-  const rating = info.rating?.value ?? info.rating?.score ?? info.rating ??
-    info.imdbRating ?? info.imdb_rating ??
-    item.rating?.value ?? item.rating?.score ?? item.rating ??
-    item.imdbRating ?? item.imdb_rating;
-  const sourceMeta = { ...info, imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id : (info.imdb_id || info.imdb), tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
+  const rating = info.rating?.value ?? info.rating?.score ??
+    (typeof info.rating === "object" ? undefined : info.rating) ??
+    info.imdbRating ?? info.imdb_rating ?? info.vote_average ?? info.tmdb_rating ??
+    item.rating?.value ?? item.rating?.score ??
+    (typeof item.rating === "object" ? undefined : item.rating) ??
+    item.imdbRating ?? item.imdb_rating ?? item.vote_average ?? item.tmdb_rating;
+  const sourceMeta = { ...item, ...info,
+    imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id :
+      (info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
+        item.imdb_id || item.imdbId || item.imdbID || item.imdb),
+    tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id ||
+      item.tmdb_id || item.tmdbId || item.tmdb?.id
+  };
   // Only TMDB IDs need a source-to-TMDB lookup record. cbx_ IDs resolve their
   // full source metadata lazily in /meta, avoiding one cache write per catalog card.
   if (matched?.id && item.id != null) {
     await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, false);
   }
   return {
-    id: outputId, type: catalog.type, name: matched?.name || title,
-    poster: proxyCinemaBoxImage(matched?.poster || image, requestUrl) || undefined,
+    id: outputId, type: catalog.type, name: title,
+    poster: proxyCinemaBoxImage(image || matched?.poster, requestUrl) || undefined,
     banner: proxyCinemaBoxImage(background, requestUrl) || undefined,
-    background: proxyCinemaBoxImage(matched?.background || background, requestUrl) || undefined,
+    background: proxyCinemaBoxImage(background || matched?.background, requestUrl) || undefined,
     landscapePoster: proxyCinemaBoxImage(landscapePoster, requestUrl) || undefined,
     logo: proxyCinemaBoxImage(logo, requestUrl) || undefined,
     posterShape,
-    description: info.description || item.description || undefined,
+    description: info.description || info.overview || info.plot || info.synopsis ||
+      item.description || item.overview || item.plot || item.synopsis || undefined,
     releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
     released: dateTextOf(released),
     runtime: runtime == null ? undefined : String(runtime),
