@@ -1264,22 +1264,22 @@ test("series details merge season lists across API hosts and fall back per seaso
     calls.push(url.hostname + url.pathname);
     if (url.pathname === "/api/v4/shows/shows/dynamic/555") {
       if (url.hostname === "pucinema.albox.co") return Response.json({
-        post_info: { id: "555", type: "SERIES", title: "Merged Series", description: "Primary description" },
+        post_info: { id: "555", type: "SERIES", title: "Merged Series", description: "Primary description", last_air_date: "2025-06-15" },
         sections: [{ section_type: "seasons", title: "Seasons", data: [
-          { id: 7001, type: "season", title: "Season 1", season_number: 1 }
+          { id: 7001, type: "season", title: "Season 1", season_number: 1, image: "https://cdn6.albox.co/season-1.jpg" }
         ] }]
       });
       if (url.hostname === "cinema.albox.co") return Response.json({
         post_info: { id: "555", type: "SERIES", title: "Merged Series", image: "https://img.test/merged.jpg" },
         sections: [{ section_type: "seasons", title: "Seasons", data: [
           { id: 7001, type: "season", title: "Season 1", season_number: 1 },
-          { id: 7002, type: "season", title: "Season 2", season_number: 2 }
+          { id: 7002, type: "season", title: "Season 2", season_number: 2, image: "https://cdn6.albox.co/season-2.jpg" }
         ] }]
       });
     }
     if (url.pathname === "/api/v4/shows/seasons/player/7001") {
       return Response.json({ episodes: [
-        { id: 1, episode_number: 1, title: "S1 Episode 1" }
+        { id: 1, episode_number: 1, title: "S1 Episode 1", image: "https://cdn6.albox.co/episode-1.jpg", runtime: "42 min", rating: "8.4", released: "2024-02-01", available: false, imdb_id: "tt1234567", imdbSeason: 1, imdbEpisode: 1 }
       ] });
     }
     if (url.pathname === "/api/v4/shows/seasons/player/7002") {
@@ -1306,6 +1306,19 @@ test("series details merge season lists across API hosts and fall back per seaso
     assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [
       [1, 1], [2, 1], [2, 2]
     ]);
+    assert.equal(meta.lastAirDate, "2025-06-15");
+    assert.deepEqual(meta.app_extras.seasonPosters, {
+      "1": "https://cdn6.albox.co/season-1.jpg",
+      "2": "https://cdn6.albox.co/season-2.jpg"
+    });
+    assert.equal(meta.videos[0].thumbnail, "https://cdn6.albox.co/episode-1.jpg");
+    assert.equal(meta.videos[0].seasonPoster, "https://cdn6.albox.co/season-1.jpg");
+    assert.equal(meta.videos[0].runtime, 42);
+    assert.equal(meta.videos[0].rating, 8.4);
+    assert.equal(meta.videos[0].available, false);
+    assert.equal(meta.videos[0].imdb_id, "tt1234567");
+    assert.equal(meta.videos[0].imdbSeason, 1);
+    assert.equal(meta.videos[0].imdbEpisode, 1);
     assert.ok(calls.includes("pucinema.albox.co/api/v4/shows/shows/dynamic/555"));
     assert.ok(calls.includes("cinema.albox.co/api/v4/shows/shows/dynamic/555"));
     assert.ok(calls.includes("cinema.albox.co/api/v4/shows/seasons/player/7002"),
