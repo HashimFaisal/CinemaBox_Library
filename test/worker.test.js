@@ -2559,6 +2559,11 @@ test("search retries the same page when one CinemaBox host fails, then merges re
     assert.deepEqual((await first.json()).metas.map(meta => meta.id), ["cbx_821"]);
     assert.deepEqual(primaryPages, [1]);
     assert.deepEqual(secondaryPages, [1]);
+    const savedStates = [...cache.entries()].filter(([key]) => key.includes("/__internal/catalog-state/"))
+      .map(async ([key, response]) => ({ key, state: await response.clone().json() }));
+    const stateDebug = await Promise.all(savedStates);
+    assert.equal(stateDebug[0]?.state?.done, false, JSON.stringify(stateDebug));
+    assert.equal(stateDebug[0]?.state?.nextPage, 1, JSON.stringify(stateDebug));
 
     secondaryRecovered = true;
     const second = await worker.fetch(new Request(requestUrl));
