@@ -636,6 +636,29 @@ async function writeCatalogState(requestUrl, type, term, genre, state) {
     encodeURIComponent(type) + "/" + encodeURIComponent(term) + "/" + encodeURIComponent(genre || ""));
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
+
+async function readShelfState(requestUrl, catalogId, skip) {
+  if (typeof caches === "undefined" || !caches.default) return null;
+  const url = new URL(requestUrl);
+  const key = new Request(url.origin + "/__internal/shelf-state/" + MANIFEST.version + "/" +
+    encodeURIComponent(catalogId) + "/" + skip);
+  const response = await caches.default.match(key);
+  if (!response) return null;
+  try { return await response.json(); } catch (_) { return null; }
+}
+async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
+  if (typeof caches === "undefined" || !caches.default) return;
+  const url = new URL(requestUrl);
+  const key = new Request(url.origin + "/__internal/shelf-state/" + MANIFEST.version + "/" +
+    encodeURIComponent(catalogId) + "/" + nextSkip);
+  await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
+}
+async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
+  // Accommodate clients that advance by returned item count and by manifest pageSize.
+  const offsets = new Set([skip + metas.length, skip + PAGE_SIZE]);
+  await Promise.all([...offsets].map(offset =>
+    writeShelfState(requestUrl, catalogId, offset, state)));
+}
 async function fetchCinemaBoxHome() {
   const results = await Promise.allSettled(API_BASES.map(async base => ({
     base, payload: await fetchJson(base + "/home")
@@ -736,6 +759,8 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
     pageSize: PAGE_SIZE,
     sourcePageSize: SOURCE_PAGE_SIZE,
     fetchPage: fetchPagedSourcePage,
+    readShelfState,
+    writeShelfStateForNextPage,
     mapLimit,
     mapHomeItem,
     sortByReleaseYearDesc
@@ -811,26 +836,30 @@ function resolveHomeCatalogSection(sections, catalog) {
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
-  if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
+  const selectedSearch = normalizeTitle(extras.search || "");
+  const cacheCatalogId = catalog.id + ":" + selectedSearch + ":" + normalizeTitle(selectedGenre);
   const isNativeSection = catalog.source === "home" || (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0);
   if (isNativeSection) {
-    let state = null;
-    // Stateless Nuvio-style pagination: skip is the sole page position.
-    // Re-read upstream pages from the beginning; Cloudflare cache is not a cursor.
-    let remainingSkip = skip;
+    // Cache only accelerates continuation; skip remains the public Nuvio cursor.
+    // On cache eviction the requested offset is reconstructed from CinemaBox.
+    let state = await readShelfState(requestUrl, cacheCatalogId, skip);
+    const hasMatchingContinuation = Boolean(state && state.sectionId);
+    let remainingSkip = hasMatchingContinuation ? 0 : skip;
     let home = null;
     let section = null;
-    home = await fetchCinemaBoxHome();
-    const sections = parseHomeSections(home);
-    section = resolveHomeCatalogSection(sections, catalog);
-    if (!section || section.id == null) return { metas: [] };
-    state = {
-      sectionId: String(section.id),
-      pageId: String(section.id),
-      nextPage: 1, buffer: [], seenSourceIds: [], done: false
-    };
+    if (!hasMatchingContinuation) {
+      home = await fetchCinemaBoxHome();
+      const sections = parseHomeSections(home);
+      section = resolveHomeCatalogSection(sections, catalog);
+      if (!section || section.id == null) return { metas: [] };
+      state = {
+        sectionId: String(section.id),
+        pageId: String(section.id),
+        nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false
+      };
+    }
     state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
     state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
     state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
@@ -897,6 +926,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl));
       const uniqueMapped = mapped.filter(meta => {
         if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
+        if (selectedSearch && !normalizeTitle(meta.name || "").includes(selectedSearch)) return false;
         seenMeta.add(String(meta.id));
         return true;
       });
@@ -919,15 +949,12 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       }
       if (currentPage >= 100) { state.done = true; break; }
     }
-    if (remainingSkip > 0 && !state.done) {
-      throw new Error("CinemaBox home pagination offset exceeds the safe per-request reconstruction window");
-    }
-    if (!state.done && state.buffer.length < PAGE_SIZE) {
-      throw new Error("CinemaBox home page exceeds the safe per-request reconstruction window");
-    }
-    const metas = state.buffer.splice(0, PAGE_SIZE);
+    // Sparse shelves can exceed the safe scan budget. Return what was found;
+    // the saved continuation lets the next Nuvio skip request resume efficiently.
+    const metas = remainingSkip > 0 ? [] : state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
     state.seenMetaIds = [...seenMeta].slice(-1000);
+    await writeShelfStateForNextPage(requestUrl, cacheCatalogId, skip, metas, state);
     return { metas };
   }
 
