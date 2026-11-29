@@ -139,7 +139,13 @@ async function inspect(host, item, profile) {
         return {
           seasonId,
           status: player.status,
+          topLevelKeys: player.payload && typeof player.payload === "object"
+            ? Object.keys(player.payload) : [],
+          seasonHints: player.payload?.season && typeof player.payload.season === "object"
+            ? player.payload.season : null,
           episodeCount: episodes.length,
+          episodeFieldKeys: episodes[0] && typeof episodes[0] === "object"
+            ? Object.keys(episodes[0]) : [],
           sample: episodes.slice(0, 2).map(row => ({
             title: row.title || row.name || row.episode_title || null,
             episode: row.episode_number ?? row.episodeNumber ?? row.number ?? null
