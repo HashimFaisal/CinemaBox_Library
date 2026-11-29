@@ -117,15 +117,20 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
 
 export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps) {
   const {
-    pageSize, sourcePageSize = 25, fetchPage, mapLimit, mapHomeItem, sortByReleaseYearDesc
+    pageSize, sourcePageSize = 25, fetchPage, readShelfState, writeShelfStateForNextPage,
+    mapLimit, mapHomeItem, sortByReleaseYearDesc
   } = deps;
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const sourceKey = catalog.source + ":" + String(
     catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
   );
-  // Do not persist a continuation cursor: Nuvio's skip is the canonical offset.
-  // Each request reconstructs the requested position from CinemaBox page 1.
-  let state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
+  // Nuvio's skip remains the public cursor. Edge cache is only an optimization:
+  // if it is evicted, reconstruct from the canonical skip offset below.
+  let state = await readShelfState(requestUrl, catalog.id, skip);
+  const hasMatchingContinuation = Boolean(state && state.sourceKey === sourceKey);
+  if (!hasMatchingContinuation) {
+    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
+  }
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
   state.bufferSourceIds = Array.isArray(state.bufferSourceIds) ? state.bufferSourceIds : [];
   while (state.bufferSourceIds.length < state.buffer.length) state.bufferSourceIds.push(null);
@@ -195,9 +200,9 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   };
 
   // Nuvio sends skip as the number of metas returned by the previous request.
-  // Reconstruct the offset and requested page within one bounded upstream budget.
+  // Reconstruct only when the optional edge continuation is unavailable.
   let scannedPages = 0;
-  if (skip > 0) {
+  if (!hasMatchingContinuation && skip > 0) {
     let remainingToSkip = skip;
     while (remainingToSkip > 0 && !state.done && scannedPages < 16) {
       await scanNextSourcePage();
@@ -217,12 +222,13 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     await scanNextSourcePage();
     scannedPages++;
   }
-  if (!state.done && state.buffer.length < pageSize) {
-    throw new Error("CinemaBox catalog page exceeds the safe per-request reconstruction window");
-  }
+  // A sparse mixed category may need more source pages than one Worker
+  // invocation can safely scan. Return the available matching metas and save
+  // the continuation; Nuvio advances skip by the actual metas.length.
   const metas = state.buffer.splice(0, pageSize);
   state.bufferSourceIds.splice(0, metas.length);
   state.seenSourceIds = [...seen].slice(-1000);
   state.seenMetaIds = [...seenMeta].slice(-1000);
+  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
   return { metas };
 }
