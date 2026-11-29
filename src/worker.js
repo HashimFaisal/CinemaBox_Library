@@ -92,9 +92,9 @@ function proxyCinemaBoxImage(value, requestUrl) {
 }
 async function fetchJson(url) {
   const origin = new URL(url).origin;
-  // Match the public, non-account-specific headers used by the official CinemaBox
-  // Android client. The cinema.albox.co host returns the published season cards
-  // only when these application headers are present.
+  // Send non-account-specific application headers accepted by CinemaBox.
+  // The alternate host is checked because it may expose metadata absent on the
+  // primary host; its response is not assumed to contain a season list.
   const response = await fetch(url, { headers: {
     accept: "application/json",
     "accept-language": "ar",
