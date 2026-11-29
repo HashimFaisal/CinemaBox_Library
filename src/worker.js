@@ -708,7 +708,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       state.buffer.push(...sortByReleaseYearDesc(uniqueMapped));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
-      } else if (currentPage > 1 && sourceItems.length < PAGE_SIZE) {
+      } else if (currentPage > 1 && sourceItems.length < SOURCE_PAGE_SIZE) {
         // The first home response is only a preview shelf (often 3–12 items),
         // not proof that the paginated section has ended. Only infer the end
         // from a short response after requesting the section pagination route.
