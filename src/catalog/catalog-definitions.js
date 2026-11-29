@@ -96,7 +96,7 @@ export const VERIFIED_SOURCE_CATALOGS = [
   ].flatMap(({ id, slug, name, types }) => types.map(type => ({
     id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + (type === "movie" ? "movies" : "series") : ""),
     type, name: name + (types.length > 1 ? (type === "movie" ? " - أفلام" : " - مسلسلات") : ""),
-    source: "category", categoryId: id
+    source: id === 18 || id === 20 ? "search" : "category", categoryId: id
   }))),
   { id: "cinemabox-genre-action-series", type: "series", name: "⚡ مسلسلات أكشن", source: "genre", genreId: 3 },
   { id: "cinemabox-genre-horror-movies", type: "movie", name: "👻 أفلام رعب", source: "genre", genreId: 16 },
