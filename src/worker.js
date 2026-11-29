@@ -257,6 +257,9 @@ async function getSeriesDetails(item) {
     }
     if (!seasonResolved) everySeasonResolved = false;
 
+    // Merge duplicate episode records from both API hosts. Keep the first
+    // host's populated values, but fill missing fields from the alternate host.
+    const mergedEpisodeRows = new Map();
     for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
       const episode = rows[episodeIndex];
       const title = String(episode?.title || "");
@@ -264,6 +267,13 @@ async function getSeriesDetails(item) {
       const episodeNumber = Number(
         episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
       ) || episodeIndex + 1;
+      const existing = mergedEpisodeRows.get(episodeNumber);
+      mergedEpisodeRows.set(episodeNumber, existing
+        ? mergeCinemaBoxInfo(existing, episode)
+        : episode);
+    }
+
+    for (const [episodeNumber, episode] of mergedEpisodeRows) {
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
