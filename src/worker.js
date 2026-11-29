@@ -400,7 +400,7 @@ function matchesCuratedCatalog(catalog, info, item) {
 const catalogDataDeps = {
   apiBases: API_BASES,
   fetchJson,
-  pageSize: PAGE_SIZE,
+  pageSize: SOURCE_PAGE_SIZE,
   extractSectionItems: parseSectionItems
 };
 const fetchHomeSectionPage = (sectionId, pageNumber) =>
