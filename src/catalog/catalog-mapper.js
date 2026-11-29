@@ -37,7 +37,20 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
   if (!outputId) return null;
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
-  const background = info.background_image || item.background_image || item.style?.background;
+  const background = info.banner || info.background_image || info.background ||
+    item.banner || item.background_image || item.background || item.style?.background;
+  const landscapePoster = info.landscapePoster || info.landscape_poster ||
+    item.landscapePoster || item.landscape_poster;
+  const logo = info.logo || item.logo || item.style?.logo;
+  const rawPosterShape = String(info.posterShape || info.poster_shape ||
+    item.posterShape || item.poster_shape || "").trim().toLowerCase();
+  const posterShape = ["square", "landscape", "poster"].includes(rawPosterShape)
+    ? rawPosterShape : undefined;
+  const released = info.released || info.release_date || info.releaseDate ||
+    info.first_air_date || item.released || item.release_date || item.releaseDate ||
+    item.first_air_date;
+  const runtime = info.runtime ?? item.runtime;
+  const status = info.status || item.status;
   const rating = info.rating?.value ?? info.rating ?? info.imdbRating ??
     item.rating?.value ?? item.rating ?? item.imdbRating;
   const sourceMeta = { ...info, imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id : (info.imdb_id || info.imdb), tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
@@ -49,9 +62,16 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: proxyCinemaBoxImage(matched?.poster || image, requestUrl) || undefined,
+    banner: proxyCinemaBoxImage(background, requestUrl) || undefined,
     background: proxyCinemaBoxImage(matched?.background || background, requestUrl) || undefined,
+    landscapePoster: proxyCinemaBoxImage(landscapePoster, requestUrl) || undefined,
+    logo: proxyCinemaBoxImage(logo, requestUrl) || undefined,
+    posterShape,
     description: info.description || item.description || undefined,
     releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
+    released: released == null ? undefined : String(released),
+    runtime: runtime == null ? undefined : String(runtime),
+    status: status == null ? undefined : String(status),
     genres: genreNames(info, item),
     imdbRating: rating == null ? undefined : String(rating)
   };
