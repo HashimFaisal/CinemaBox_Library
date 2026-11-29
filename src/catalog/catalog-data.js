@@ -86,9 +86,10 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       return true;
     });
     state.buffer.push(...uniqueMapped);
-    if (page.totalPages > 0
-      ? page.currentPage >= page.totalPages
-      : page.items.length < sourcePageSize) {
+    // Match Nuvio's skip pagination: a short page is not necessarily the end.
+    // CinemaBox may cap page_size below the requested value; only an empty page
+    // (handled above) or an explicit total_pages value can end this source.
+    if (page.totalPages > 0 && page.currentPage >= page.totalPages) {
       state.done = true;
     }
   };
