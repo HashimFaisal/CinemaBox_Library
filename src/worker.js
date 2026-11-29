@@ -1245,6 +1245,68 @@ export default {
     // Temporary, fixed-scope diagnostic for series 17950. Uses the same
     // app-compatible fetcher and parsing path as the real metadata endpoint.
     // Temporary structural diagnostic for the pucinema series payload.
+    // Temporary fixed-scope diagnostic: compare the website's HTTP API
+    // configuration with HTTPS and the library's current Android headers.
+    if (url.pathname === "/__debug/cinemabox-scheme/17950") {
+      const apiPath = "/api/v4/shows/shows/dynamic/17950";
+      const webHeaders = scheme => ({
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+        "App-Version": "1.10.1",
+        "Device-Store": "Cinema Box",
+        "x-device-brand": "android",
+        referer: scheme + "://cinema.albox.co/show/17950",
+        origin: scheme + "://cinema.albox.co"
+      });
+      const appHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: "https://cinema.albox.co/",
+        origin: "https://cinema.albox.co"
+      };
+      async function probe(label, scheme, headers) {
+        try {
+          const response = await fetch(scheme + "://cinema.albox.co" + apiPath, { headers });
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [] };
+          return {
+            label,
+            status: response.status,
+            statusText: response.statusText,
+            finalUrl: response.url || null,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            title: payload?.post_info?.title || null,
+            currentSeasonId: payload?.post_info?.current_season_id ?? null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            bodyPreview: payload ? undefined : body.slice(0, 240)
+          };
+        } catch (error) {
+          return { label, error: String(error?.message || error).slice(0, 240) };
+        }
+      }
+      const results = await Promise.all([
+        probe("http_website_headers", "http", webHeaders("http")),
+        probe("https_website_headers", "https", webHeaders("https")),
+        probe("https_current_library_headers", "https", appHeaders)
+      ]);
+      return json({
+        diagnostic: "temporary-cinemabox-scheme-17950-v1",
+        results
+      }, 200, { "cache-control": "no-store" });
+    }
     if (url.pathname === "/__debug/pucinema-structure/17950") {
       try {
         const payload = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/17950");
