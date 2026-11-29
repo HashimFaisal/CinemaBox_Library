@@ -47,28 +47,31 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
 
 export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps) {
   const {
-    pageSize, fetchPage, readShelfState, writeShelfStateForNextPage,
-    mapLimit, mapHomeItem, sortByReleaseYearDesc
+    pageSize, sourcePageSize = 25, fetchPage, readShelfState,
+    writeShelfStateForNextPage, mapLimit, mapHomeItem, sortByReleaseYearDesc
   } = deps;
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
-  let state = await readShelfState(requestUrl, catalog.id, skip);
   const sourceKey = catalog.source + ":" + String(
     catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
   );
-  if (!state || state.sourceKey !== sourceKey) {
-    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], done: false };
+  let state = await readShelfState(requestUrl, catalog.id, skip);
+  const hasMatchingContinuation = state && state.sourceKey === sourceKey;
+  if (!hasMatchingContinuation) {
+    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
   }
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
   state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
   state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
   const seen = new Set(state.seenSourceIds.map(String));
   const seenMeta = new Set(state.seenMetaIds.map(String));
-  let scannedPages = 0;
-  while (state.buffer.length < pageSize && !state.done && scannedPages < 12) {
+
+  const scanNextSourcePage = async () => {
     const page = await fetchPage(catalog, state.nextPage);
     state.nextPage++;
-    scannedPages++;
-    if (!page.items.length) { state.done = true; break; }
+    if (!page.items.length) {
+      state.done = true;
+      return;
+    }
     const candidates = page.items.filter(item => {
       if (!item || item.id == null || seen.has(String(item.id))) return false;
       const valid = matchesMediaType(item, catalog.type);
@@ -83,9 +86,37 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       return true;
     });
     state.buffer.push(...sortByReleaseYearDesc(uniqueMapped));
-    if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < pageSize) {
+    if (page.totalPages > 0
+      ? page.currentPage >= page.totalPages
+      : page.items.length < sourcePageSize) {
       state.done = true;
     }
+  };
+
+  // Nuvio sends skip as the number of metas returned by the previous request.
+  // If the edge cache has lost its continuation state, rebuild that exact
+  // position from CinemaBox's source pages instead of silently restarting.
+  if (!hasMatchingContinuation && skip > 0) {
+    let remainingToSkip = skip;
+    let reconstructedPages = 0;
+    while (remainingToSkip > 0 && !state.done && reconstructedPages < 1000) {
+      await scanNextSourcePage();
+      reconstructedPages++;
+      const consumed = Math.min(remainingToSkip, state.buffer.length);
+      if (consumed > 0) {
+        state.buffer.splice(0, consumed);
+        remainingToSkip -= consumed;
+      }
+    }
+    if (remainingToSkip > 0 && !state.done) {
+      throw new Error("CinemaBox catalog pagination cursor could not be reconstructed");
+    }
+  }
+
+  let scannedPages = 0;
+  while (state.buffer.length < pageSize && !state.done && scannedPages < 12) {
+    await scanNextSourcePage();
+    scannedPages++;
   }
   const metas = state.buffer.splice(0, pageSize);
   state.seenSourceIds = [...seen].slice(-1000);
