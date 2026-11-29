@@ -12,7 +12,7 @@ test("health endpoint responds with service identity", async () => {
   assert.equal(body.version, "1.4.18");
 });
 
-test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
+test("manifest preserves the eleven native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
@@ -23,9 +23,9 @@ test("manifest preserves the ten native CinemaBox home shelves and adds verified
   const nativeIds = [
     "cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies",
     "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
-    "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
+    "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-cartoon-movies"
   ];
-  assert.equal(manifest.catalogs.length, 48);
+  assert.equal(manifest.catalogs.length, 49);
   assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 48);
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ أفلام ننصح بها");
@@ -139,7 +139,7 @@ test("native home shelves hydrate only missing release years from CinemaBox post
   }
 });
 
-test("all ten native CinemaBox home sections return items without bulk IMDb title searches", async () => {
+test("all eleven native CinemaBox home sections return items without bulk IMDb title searches", async () => {
   const originalFetch = globalThis.fetch;
   const sections = [
     ["Movies", "1001", "MOVIE", "Latest Film"],
@@ -201,7 +201,7 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
     const nativeIds = [
       "cinemabox-movies-new", "cinemabox-series-new", "cinemabox-featured-movies",
       "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
-      "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
+      "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-cartoon-movies"
     ];
     for (const id of nativeIds) {
       const catalog = manifest.catalogs.find(entry => entry.id === id);
@@ -213,6 +213,7 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
       const body = await response.json();
       assert.equal(body.metas.length, 1, id);
       assert.ok(/^(?:tt\d{7,10}|tmdb:\d+|cbx_\w+)$/.test(body.metas[0].id), id);
+      assert.equal(body.metas[0].type, catalog.type, id + " must not mix movie and series entries");
     }
     assert.equal(pageOneCalls.length, 9, "the nine home shelves should request their real first page");
   } finally {
@@ -328,7 +329,7 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
       "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon"
     ];
     assert.deepEqual(manifest.catalogs.slice(0, 10).map(item => item.id), originalIds);
-    assert.equal(manifest.catalogs.length, 48);
+    assert.equal(manifest.catalogs.length, 49);
 
     for (const [type, id, expectedId, expectedPath] of [
       ["movie", "cinemabox-category-arabic-movies", "tt1234501", "/api/v4/categories/24/shows/more"],
@@ -607,7 +608,7 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.equal(manifest.catalogs.length, 48);
+  assert.equal(manifest.catalogs.length, 49);
 });
 
 
