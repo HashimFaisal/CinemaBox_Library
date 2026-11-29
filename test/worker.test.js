@@ -3796,3 +3796,79 @@ test("CinemaBox name-only cast, director, and writer credits still produce Nuvio
     globalThis.caches = originalCaches;
   }
 });
+
+
+test("CinemaBox series metadata discovers every season from the season-scoped detail response", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  const requestedPlayers = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/17950") {
+      const info = {
+        id: 17950, type: "SERIES", title: "الدبور",
+        current_season_id: 6138, release_year: 2007, imdb_rating: "7.6"
+      };
+      if (!url.searchParams.has("season_id")) return Response.json({ post_info: info });
+      return Response.json({
+        post_info: info,
+        sections: [{
+          title: "Seasons",
+          section_type: "seasons",
+          data: [
+            { id: 6138, title: "Season 1", season_number: 1, card_type: "seasonPoster" },
+            { id: 6139, title: "Season 2", season_number: 2, card_type: "seasonPoster" }
+          ]
+        }]
+      });
+    }
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname.startsWith("/api/v4/shows/seasons/player/")) {
+      const seasonId = url.pathname.split("/").at(-1);
+      requestedPlayers.push(seasonId);
+      const count = seasonId === "6138" ? 34 : 35;
+      const season = seasonId === "6138" ? 1 : 2;
+      return Response.json({
+        episodes: Array.from({ length: count }, (_, index) => ({
+          id: 146000 + (season === 1 ? index : 34 + index),
+          title: "Episode " + (index + 1),
+          episode_number: index + 1,
+          image: "https://img.test/episode-" + season + "-" + (index + 1) + ".jpg"
+        }))
+      });
+    }
+    if (url.hostname === "cinema.albox.co") {
+      return new Response("Not found", { status: 404 });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io") {
+      return Response.json({ metas: [] });
+    }
+    throw new Error("Unexpected series metadata request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/series/cbx_17950.json"
+    ));
+    assert.equal(response.status, 200);
+    const { meta } = await response.json();
+    assert.equal(meta.releaseInfo, "2007");
+    assert.equal(meta.imdbRating, "7.6");
+    assert.equal(meta.videos.length, 69);
+    assert.deepEqual(
+      [...new Set(meta.videos.map(video => video.season))],
+      [1, 2]
+    );
+    assert.equal(meta.videos.filter(video => video.season === 1).length, 34);
+    assert.equal(meta.videos.filter(video => video.season === 2).length, 35);
+    assert.equal(meta.videos[0].id, "cbx_17950:1:1");
+    assert.equal(meta.videos.at(-1).id, "cbx_17950:2:35");
+    assert.deepEqual(requestedPlayers, ["6138", "6139"]);
+    assert.equal(meta.videos.some(video => "streams" in video), false,
+      "CinemaBox Library must remain metadata-only");
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
