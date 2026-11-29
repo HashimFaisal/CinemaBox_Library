@@ -1418,3 +1418,51 @@ test("native home shelves preserve CinemaBox source ordering across release year
     else globalThis.caches = originalCaches;
   }
 });
+
+test("native catalogs keep valid CinemaBox items when year and artwork are missing", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  const sourceItems = [
+    { id: "81011", type: "MOVIE", title: "No Year Or Poster" },
+    { id: "81012", type: "MOVIE", title: "Complete Preview", year: 2024,
+      image: "https://img.test/complete.jpg" }
+  ];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "optional-fields-test", title: "Movies", data: sourceItems
+    }] } });
+    if (url.pathname === "/api/v4/home/section/optional-fields-test/more") {
+      return Response.json({ results: sourceItems,
+        pagination: { current_page: 1, total_pages: 1 } });
+    }
+    if (url.pathname === "/api/v4/shows/shows/dynamic/81011") {
+      return new Response("details unavailable", { status: 404 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.metas.map(meta => meta.name),
+      ["No Year Or Poster", "Complete Preview"]);
+    const incomplete = body.metas[0];
+    assert.equal(incomplete.id, "cbx_81011");
+    assert.equal(incomplete.releaseInfo, undefined);
+    assert.equal(incomplete.poster, undefined);
+    assert.equal(body.metas[1].releaseInfo, "2024");
+    assert.equal(body.metas[1].poster, "https://img.test/complete.jpg");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
