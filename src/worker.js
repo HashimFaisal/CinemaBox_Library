@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.17",
+  version: "1.4.18",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -810,6 +810,13 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
   return { metas };
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
+  // The home Cartoon shelf is only a small preview. Use the verified native
+  // category feed so Nuvio receives the full paginated cartoon series catalog.
+  if (catalog.id === "cinemabox-cartoon") {
+    return buildPagedSourceCatalog(requestUrl, {
+      ...catalog, source: "category", categoryId: 39
+    }, extras);
+  }
   if (catalog.filter === "iraq-trending") return { metas: [] };
   if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
