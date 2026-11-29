@@ -28,12 +28,12 @@ test("home diagnostic reports actual upstream sections and their catalog matches
     const body = await response.json();
     assert.equal(body.diagnostic, "home-shelves-v1");
     assert.equal(body.manifestVersion, "1.4.54");
-    assert.equal(body.upstream.length, 1);
-    assert.deepEqual(body.upstream.map(entry => entry.sectionCount), [1]);
+    assert.equal(body.upstream.length, 2);
+    assert.deepEqual(body.upstream.map(entry => entry.sectionCount), [1, 1]);
     assert.deepEqual(body.merged.matchedCatalogs, [
-      "cinemabox-movies-new"
+      "cinemabox-movies-new", "cinemabox-featured-movies"
     ]);
-    assert.deepEqual(body.merged.sections.map(section => section.itemCount), [1]);
+    assert.deepEqual(body.merged.sections.map(section => section.itemCount), [1, 1]);
   } finally {
     globalThis.fetch = originalFetch;
   }
