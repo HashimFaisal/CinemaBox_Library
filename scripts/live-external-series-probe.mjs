@@ -98,11 +98,29 @@ async function inspect(target) {
   };
 }
 const results = await Promise.all(targets.map(inspect));
+const nuvioControlTargets = [
+  { type: "series", title: "Breaking Bad", catalogId: "popular-series" },
+  { type: "movie", title: "The Matrix", catalogId: "popular-movies" }
+];
+const nuvioControls = await Promise.all(nuvioControlTargets.map(async target => {
+  const result = await getJson("https://catalog.nuvio.tv/catalog/" + target.type + "/" +
+    target.catalogId + "/search=" + encodeURIComponent(target.title) +
+    ".json?language=en-US&region=US");
+  return {
+    type: target.type, title: target.title, status: result.status,
+    candidates: Array.isArray(result.payload?.metas)
+      ? result.payload.metas.slice(0, 5).map(meta => ({
+          id: meta.id, name: meta.name, releaseInfo: meta.releaseInfo || null
+        })) : []
+  };
+}));
 const report = {
   checkedAt: new Date().toISOString(),
   purpose: "Read-only check for exact-title external metadata matches and available episode coverage; no playback data is requested or stored.",
-  results
+  results,
+  nuvioControls
 };
 await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/cinemabox-external-series-probe.json", JSON.stringify(report, null, 2) + "\n");
 for (const result of results) console.log("EXTERNAL_SERIES_PROBE=" + JSON.stringify(result));
+for (const result of nuvioControls) console.log("NUVIO_CONTROL_PROBE=" + JSON.stringify(result));
