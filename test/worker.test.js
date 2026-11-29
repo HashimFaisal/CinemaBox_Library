@@ -471,6 +471,43 @@ test("mixed category catalogs fill Nuvio pages across CinemaBox source pages wit
 });
 
 
+test("category catalogs continue when CinemaBox caps page_size below the requested 25 rows", async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedPages = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/39/shows/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPages.push(page);
+      if (page > 3) return Response.json({ results: [] });
+      const movies = Array.from({ length: 3 }, (_, index) => ({
+        id: 39000 + page * 10 + index, type: "MOVIE",
+        title: "Cartoon Movie " + page + " " + index,
+        release_date: "2025-01-01",
+        imdb_id: "tt" + String(3900000 + page * 10 + index)
+      }));
+      const series = Array.from({ length: 17 }, (_, index) => ({
+        id: 39100 + page * 100 + index, type: "SERIES",
+        title: "Cartoon Series " + page + " " + index,
+        release_date: "2025-01-01"
+      }));
+      return Response.json({ results: [...movies, ...series] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-cartoon-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 9);
+    assert.deepEqual(requestedPages, [1, 2, 3, 4]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("sparse mixed categories resume after the 12-source-page scan limit using Nuvio's returned-item skip", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
@@ -1751,6 +1788,39 @@ test("series details merge season lists across API hosts and fall back per seaso
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
+  }
+});
+
+test("native home shelves continue when CinemaBox caps page_size below the requested 25 rows", async () => {
+  const originalFetch = globalThis.fetch;
+  const items = Array.from({ length: 40 }, (_, index) => ({
+    id: String(32000 + index), type: "MOVIE",
+    title: "Capped Page Movie " + index, year: 2025
+  }));
+  const requestedPages = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "movies-capped-page", title: "Movies", data: items.slice(0, 8)
+    }] } });
+    if (url.pathname === "/api/v4/home/section/movies-capped-page/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPages.push(page);
+      const start = (page - 1) * 20;
+      return Response.json({ results: items.slice(start, start + 20) });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 40);
+    assert.deepEqual(requestedPages, [1, 2, 3]);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 
