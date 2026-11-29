@@ -1136,6 +1136,36 @@ export default {
           };
         } catch (error) {
           entry.dynamicError = String(error?.message || error).slice(0, 180);
+          // Capture the upstream response details for this fixed diagnostic only.
+          // Do not change the shared fetchJson behavior or production resolution.
+          try {
+            const diagnosticUrl = base + "/shows/shows/dynamic/17950";
+            const origin = new URL(diagnosticUrl).origin;
+            const rawResponse = await fetch(diagnosticUrl, { headers: {
+              accept: "application/json",
+              "accept-language": "ar",
+              "user-agent": "CinemaBox-Library/0.1",
+              "device-id": "cinemabox-library",
+              "device-model": "Android",
+              "device-os-version": "16",
+              "device-store": "googleplay",
+              "app-version": "4.6.12",
+              "x-hide-sensitive-content": "true",
+              "x-local-before": "false",
+              referer: origin + "/", origin
+            }});
+            const rawBody = await rawResponse.text();
+            entry.dynamicResponse = {
+              status: rawResponse.status,
+              statusText: rawResponse.statusText,
+              contentType: rawResponse.headers.get("content-type"),
+              server: rawResponse.headers.get("server"),
+              cfRay: rawResponse.headers.get("cf-ray"),
+              body: rawBody.slice(0, 700)
+            };
+          } catch (diagnosticError) {
+            entry.dynamicResponseError = String(diagnosticError?.message || diagnosticError).slice(0, 180);
+          }
         }
         entry.players = [];
         for (const seasonId of ["6138", "6139"]) {
