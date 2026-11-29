@@ -62,7 +62,8 @@ export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
       pages.push({
         items: extractSectionItems(data),
         currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0
+        totalPages: Number(data.pagination?.total_pages) || 0,
+        pageSize: Number(data.pagination?.page_size || data.pagination?.per_page || data.pagination?.limit) || extractSectionItems(data).length
       });
     } catch (error) { lastError = error; }
   }
@@ -73,7 +74,8 @@ export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
     // A host with unknown pagination may still have later pages. Do not let
     // another host's smaller total_pages prematurely terminate the merged feed.
     totalPages: pages.every(page => page.totalPages > 0)
-      ? Math.max(...pages.map(page => page.totalPages)) : 0
+      ? Math.max(...pages.map(page => page.totalPages)) : 0,
+    pageSize: Math.max(0, ...pages.map(page => page.pageSize || page.items.length))
   };
 }
 
@@ -99,6 +101,7 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
         items: Array.isArray(data.results) ? data.results : [],
         currentPage: Number(data.pagination?.current_page) || pageNumber,
         totalPages: Number(data.pagination?.total_pages) || 0,
+        pageSize: Number(data.pagination?.page_size || data.pagination?.per_page || data.pagination?.limit) || (Array.isArray(data.results) ? data.results.length : 0),
         info: data.info || null
       });
     } catch (error) { lastError = error; }
@@ -111,21 +114,103 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
     // scanning until the merged response is empty or pagination is confirmed.
     totalPages: pages.every(page => page.totalPages > 0)
       ? Math.max(...pages.map(page => page.totalPages)) : 0,
+    pageSize: Math.max(0, ...pages.map(page => page.pageSize || page.items.length)),
     info: pages.find(page => page.info)?.info || null
   };
 }
 
 export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps) {
   const {
-    pageSize, sourcePageSize = 25, fetchPage, readShelfState,
-    writeShelfStateForNextPage, mapLimit, mapHomeItem, sortByReleaseYearDesc
+    pageSize, sourcePageSize = 25, fetchPage, readShelfState, writeShelfStateForNextPage,
+    mapLimit, mapHomeItem, sortByReleaseYearDesc
   } = deps;
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
+  const selectedSearch = String(extras.search || "").trim();
+  const normalizedSearch = selectedSearch.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const cacheCatalogId = catalog.id + ":" + normalizedSearch + ":" +
+    String(extras.genre || "").trim().toLowerCase();
+  // These shelves need cross-page reconciliation (mixed types or duplicate enrichment).
+  const continuationCategoryIds = new Set(["39", "41", "42", "43", "44", "45", "46", "47"]);
+  const canUseStatelessOffset = catalog.source === "search" ||
+    (catalog.source === "category" && !continuationCategoryIds.has(String(catalog.categoryId)));
   const sourceKey = catalog.source + ":" + String(
     catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
   );
-  let state = await readShelfState(requestUrl, catalog.id, skip);
-  const hasMatchingContinuation = state && state.sourceKey === sourceKey;
+  // Type-specific source feeds can translate Nuvio's numeric skip directly
+  // into CinemaBox page numbers. This path does not depend on Cloudflare cache.
+  // Mixed categories stay on the continuation path because CinemaBox paginates
+  // both media types together before this addon filters the requested type.
+  if (canUseStatelessOffset) {
+    const directResult = await (async () => {
+    let firstPage = null;
+    let nextPage = 1;
+    let remainingSkip = skip;
+    if (skip > 0) {
+      firstPage = await fetchPage(catalog, 1, extras);
+      if (!firstPage.items.length) return { metas: [] };
+      const effectivePageSize = Number(firstPage.pageSize) ||
+        firstPage.items.length || sourcePageSize;
+      if (Number.isInteger(effectivePageSize) && effectivePageSize > 0 &&
+          skip % effectivePageSize === 0 &&
+          !firstPage.items.some(item => !matchesMediaType(item, catalog.type))) {
+        const probeMetas = await mapLimit(firstPage.items, 6, item =>
+          mapHomeItem(item, catalog, "", item, requestUrl));
+        if (!probeMetas.some(meta => !meta)) {
+          nextPage = Math.floor(skip / effectivePageSize) + 1;
+          firstPage = null;
+          remainingSkip = 0;
+        }
+      }
+    }
+    const directMetas = [];
+    const seenSource = new Set();
+    const seenMeta = new Set();
+    let scanned = 0;
+    let done = false;
+    while (directMetas.length < pageSize && !done && scanned < 20) {
+      const page = firstPage || await fetchPage(catalog, nextPage, extras);
+      firstPage = null;
+      nextPage++;
+      scanned++;
+      if (!page.items.length) { done = true; break; }
+      if (page.items.some(item => !matchesMediaType(item, catalog.type))) return null;
+      const candidates = page.items.filter(item => {
+        if (!item || item.id == null || seenSource.has(String(item.id))) return false;
+        seenSource.add(String(item.id));
+        if (catalog.source !== "search" && normalizedSearch) {
+          const searchable = [item.title, item.name, item.original_title, item.original_name]
+            .filter(Boolean).join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+          if (!searchable.includes(normalizedSearch)) return false;
+        }
+        return true;
+      });
+      const mapped = await mapLimit(candidates, 6, item =>
+        mapHomeItem(item, catalog, "", item, requestUrl));
+      if (mapped.some(meta => !meta)) return null;
+      for (const meta of mapped) {
+        if (!meta || !meta.id || seenMeta.has(String(meta.id))) continue;
+        seenMeta.add(String(meta.id));
+        directMetas.push(meta);
+      }
+      if (remainingSkip > 0) {
+        const consumed = Math.min(remainingSkip, directMetas.length);
+        if (consumed > 0) {
+          directMetas.splice(0, consumed);
+          remainingSkip -= consumed;
+        }
+      }
+      if (page.totalPages > 0 && page.currentPage >= page.totalPages) done = true;
+    }
+    if (remainingSkip > 0) return null;
+    return { metas: directMetas.slice(0, pageSize) };
+    })();
+    if (directResult) return directResult;
+  }
+
+  // Nuvio's skip remains the public cursor. Edge cache is only an optimization:
+  // if it is evicted, reconstruct from the canonical skip offset below.
+  let state = await readShelfState(requestUrl, cacheCatalogId, skip);
+  const hasMatchingContinuation = Boolean(state && state.sourceKey === sourceKey);
   if (!hasMatchingContinuation) {
     state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
   }
@@ -138,7 +223,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   const seenMeta = new Set(state.seenMetaIds.map(String));
 
   const scanNextSourcePage = async () => {
-    const page = await fetchPage(catalog, state.nextPage);
+    const page = await fetchPage(catalog, state.nextPage, extras);
     state.nextPage++;
     if (!page.items.length) {
       state.done = true;
@@ -153,6 +238,11 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     const enrichments = [];
     for (const item of page.items) {
       if (!item || item.id == null || !matchesMediaType(item, catalog.type)) continue;
+      if (normalizedSearch && catalog.source !== "search") {
+        const searchable = [item.title, item.name, item.original_title, item.original_name]
+          .filter(Boolean).join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+        if (!searchable.includes(normalizedSearch)) continue;
+      }
       const sourceId = String(item.id);
       if (seen.has(sourceId)) {
         const bufferedIndex = bufferedIndexes.get(sourceId);
@@ -162,6 +252,8 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       seen.add(sourceId);
       candidates.push({ item, sourceId });
     }
+    // CinemaBox's native search endpoint has already applied the selected
+    // genre. Catalog cards omit genre metadata, so do not filter them locally.
     const mappedCandidates = await mapLimit(candidates, 6, entry =>
       mapHomeItem(entry.item, catalog, "", entry.item, requestUrl));
     const fillMissingMeta = (target, source) => {
@@ -198,14 +290,13 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   };
 
   // Nuvio sends skip as the number of metas returned by the previous request.
-  // If the edge cache has lost its continuation state, rebuild that exact
-  // position from CinemaBox's source pages instead of silently restarting.
+  // Reconstruct only when the optional edge continuation is unavailable.
+  let scannedPages = 0;
   if (!hasMatchingContinuation && skip > 0) {
     let remainingToSkip = skip;
-    let reconstructedPages = 0;
-    while (remainingToSkip > 0 && !state.done && reconstructedPages < 1000) {
+    while (remainingToSkip > 0 && !state.done && scannedPages < 20) {
       await scanNextSourcePage();
-      reconstructedPages++;
+      scannedPages++;
       const consumed = Math.min(remainingToSkip, state.buffer.length);
       if (consumed > 0) {
         state.buffer.splice(0, consumed);
@@ -217,15 +308,17 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     }
   }
 
-  let scannedPages = 0;
-  while (state.buffer.length < pageSize && !state.done && scannedPages < 12) {
+  while (state.buffer.length < pageSize && !state.done && scannedPages < 20) {
     await scanNextSourcePage();
     scannedPages++;
   }
+  // A sparse mixed category may need more source pages than one Worker
+  // invocation can safely scan. Return the available matching metas and save
+  // the continuation; Nuvio advances skip by the actual metas.length.
   const metas = state.buffer.splice(0, pageSize);
   state.bufferSourceIds.splice(0, metas.length);
   state.seenSourceIds = [...seen].slice(-1000);
   state.seenMetaIds = [...seenMeta].slice(-1000);
-  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
+  await writeShelfStateForNextPage(requestUrl, cacheCatalogId, skip, metas, state);
   return { metas };
 }

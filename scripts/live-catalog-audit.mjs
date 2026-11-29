@@ -28,6 +28,7 @@ async function getJson(url) {
   return response.json();
 }
 function getPath(c) {
+  if (c.source === "search") return "/search";
   if (c.source === "category") return "/categories/" + c.categoryId + "/shows/more";
   if (c.source === "genre") return "/shows/genres/" + c.genreId + "/shows/more";
   if (c.source === "collection") return "/shows/collections/" + c.collectionId + "/more";
@@ -95,7 +96,15 @@ async function auditOne(host, home, c) {
     for (let page = 1; page <= maxPages; page++) {
       let data;
       try {
-        data = await getJson(host.base + path + "?page_size=" + pageSize + "&page_number=" + page);
+        const params = new URLSearchParams({
+          page_size: String(pageSize),
+          page_number: String(page)
+        });
+        if (c.source === "search") {
+          params.set("term", "");
+          params.set("category_id", String(c.categoryId));
+        }
+        data = await getJson(host.base + path + "?" + params.toString());
       } catch (e) {
         if (c.source === "home" && page === 1) {
           const preview = extractSectionItems(section);

@@ -1,19 +1,29 @@
 export const PAGE_SIZE = 100;
-export const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
+export const MOVIE_GENRE_OPTIONS = ["Drama", "Comedy", "Thriller", "Romance", "Action", "Adventure", "Crime", "Mystery", "Fantasy", "Family", "Sci-Fi", "History", "Music", "Sport", "Supernatural", "Western", "War", "Documentary"];
+export const SERIES_GENRE_OPTIONS = ["Drama", "Comedy", "Thriller", "Romance", "Action", "Adventure", "Crime", "Mystery", "Fantasy", "Family", "Sci-Fi", "History", "Music", "Sport", "Supernatural", "Western", "War", "Documentary"];
+const SEARCHABLE_CATALOG_IDS = new Set([
+  "cinemabox-category-movies",
+  "cinemabox-category-series"
+]);
 export const HOME_CATALOGS = [
-  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
-  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
-  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات", "مسلسلات مميزة"] },
-  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها", "أفلام يجب مشاهدتها"] },
-  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها", "مسلسلات يجب مشاهدتها"] },
-  { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
-  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز", "افضل الانميات"] },
-  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "category", categoryId: 39, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
-  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 47 },
-  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
+  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionId: 104, sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
+  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionId: 105, sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionId: 144, sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
+  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionId: 98, sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات", "مسلسلات مميزة"] },
+  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionId: 112, sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها", "أفلام يجب مشاهدتها"] },
+  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionId: 101, sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها", "مسلسلات يجب مشاهدتها"] },
+  { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionId: 106, sectionNames: ["Anime", "أنمي", "الأنمي"] },
+  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionId: 118, sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز", "افضل الانميات"] },
+  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionId: 107, sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 كارتون مميز - مسلسلات", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
+  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام أنمي مدبلجة", source: "category", categoryId: 47 },
+  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 كارتون مميز - أفلام", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
 ];
+const GENRE_CATALOG_IDS = new Set([
+  // CinemaBox exposes genre filtering on its native search endpoint only.
+  "cinemabox-category-movies",
+  "cinemabox-category-series"
+]);
 export const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
   { id: "latest-series", type: "series", name: "أحدث المسلسلات", sort: "release_date", categoryId: "20" },
@@ -86,7 +96,7 @@ export const VERIFIED_SOURCE_CATALOGS = [
   ].flatMap(({ id, slug, name, types }) => types.map(type => ({
     id: "cinemabox-category-" + slug + (types.length > 1 ? "-" + (type === "movie" ? "movies" : "series") : ""),
     type, name: name + (types.length > 1 ? (type === "movie" ? " - أفلام" : " - مسلسلات") : ""),
-    source: "category", categoryId: id
+    source: id === 18 || id === 20 ? "search" : "category", categoryId: id
   }))),
   { id: "cinemabox-genre-action-series", type: "series", name: "⚡ مسلسلات أكشن", source: "genre", genreId: 3 },
   { id: "cinemabox-genre-horror-movies", type: "movie", name: "👻 أفلام رعب", source: "genre", genreId: 16 },
@@ -117,21 +127,39 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.40",
+  version: "1.4.52",
   name: "CinemaBox Library",
-  description: "CinemaBox native home sections plus verified movie and series catalogs.",
+  description: "Metadata-only CinemaBox catalog for Nuvio; playback is provided by other addons.",
   types: ["movie", "series"],
   resources: [
-    { name: "catalog", types: ["movie", "series"] },
+    "catalog",
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "cbx_"] }
   ],
   // Only the native home shelves and verified source catalogs are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
-  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
-    id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
-    extra: [
-      { name: "skip", isRequired: false },
-      { name: "search", isRequired: false }
-    ]
-  }))
+  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => {
+    const extra = [];
+    // Keep the same extra ordering as Nuvio: search (when supported), skip,
+    // then genre. Do not advertise a feature on a catalog that cannot serve it.
+    if (SEARCHABLE_CATALOG_IDS.has(id)) {
+      extra.push({ name: "search", isRequired: false });
+    }
+    extra.push({ name: "skip", isRequired: false });
+    // Native home shelves and the complete movie/series feeds expose genre
+    // metadata and can apply the same single-selection filter as Nuvio.
+    if (GENRE_CATALOG_IDS.has(id)) {
+      extra.push({
+        name: "genre",
+        isRequired: false,
+        options: type === "movie" ? MOVIE_GENRE_OPTIONS : SERIES_GENRE_OPTIONS,
+        optionsLimit: 1
+      });
+    }
+    return { id, type, name: catalogDisplayName(name, type), extra };
+  }),
+  config: [
+    { key: "language", type: "text", title: "Language locale", default: "ar", required: true },
+    { key: "region", type: "text", title: "Region", default: "US", required: true }
+  ],
+  behaviorHints: { configurable: true, adult: false, p2p: false }
 };
