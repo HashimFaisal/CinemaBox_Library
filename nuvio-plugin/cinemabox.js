@@ -246,6 +246,30 @@ async function getMeta({ id, type }) {
         seasons.push(season);
       }
     }
+
+    const appendEpisodes = (rows, seasonNumber, poster) => {
+      const seen = new Set(videos.map(video => video.id));
+      let fallbackEpisode = 0;
+      for (const episode of rows) {
+        if (!episode || episode.id == null) continue;
+        const episodeId = String(episode.id);
+        if (seen.has(episodeId)) continue;
+        seen.add(episodeId);
+        fallbackEpisode++;
+        videos.push({
+          id: episodeId,
+          title: firstText(episode.title, episode.name, episode.episode_title, episode.original_title) ||
+            ("Episode " + fallbackEpisode),
+          released: firstText(episode.release_date, episode.released, episode.air_date),
+          season: seasonNumber,
+          episode: Number(episode.episode_number ?? episode.episodeNumber ?? episode.number) || fallbackEpisode,
+          overview: firstText(episode.description, episode.overview, episode.plot),
+          thumbnail: firstText(episode.image, episode.poster, episode.thumbnail, episode.image_url),
+          seasonPoster: poster
+        });
+      }
+    };
+
     for (let index = 0; index < seasons.length; index++) {
       const season = seasons[index];
       const seasonNumber = Number(
@@ -254,37 +278,39 @@ async function getMeta({ id, type }) {
       ) || index + 1;
       const poster = firstText(season.poster, season.image, season.image_url, season.cover);
       if (poster) seasonPosters[seasonNumber] = poster;
+      let rows = [];
       const playerResults = await Promise.allSettled(API_BASES.map(base =>
         fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(String(season.id)))
       ));
-      const episodeMap = new Map();
       for (const result of playerResults) {
-        if (result.status !== "fulfilled") continue;
-        for (const episode of arraysFrom(result.value)) {
-          if (!episode || episode.id == null) continue;
-          const key = String(episode.id);
-          if (!episodeMap.has(key)) episodeMap.set(key, episode);
-          else {
-            const current = episodeMap.get(key);
-            for (const [field, value] of Object.entries(episode)) {
-              if ((current[field] == null || current[field] === "") && value != null && value !== "") current[field] = value;
-            }
-          }
+        if (result.status === "fulfilled") rows.push(...arraysFrom(result.value));
+      }
+
+      if (!rows.length) {
+        const detailResults = await Promise.allSettled(API_BASES.map(base =>
+          fetchJson(base + path + "?season_id=" + encodeURIComponent(String(season.id)))
+        ));
+        for (const result of detailResults) {
+          if (result.status === "fulfilled") rows.push(...arraysFrom(result.value));
         }
       }
-      let episodeIndex = 0;
-      for (const episode of episodeMap.values()) {
-        episodeIndex++;
-        videos.push({
-          id: String(episode.id),
-          title: firstText(episode.title, episode.name, episode.episode_title, episode.original_title) || ("Episode " + episodeIndex),
-          released: firstText(episode.release_date, episode.released, episode.air_date),
-          season: seasonNumber,
-          episode: Number(episode.episode_number ?? episode.episodeNumber ?? episode.number) || episodeIndex,
-          overview: firstText(episode.description, episode.overview, episode.plot),
-          thumbnail: firstText(episode.image, episode.poster, episode.thumbnail, episode.image_url),
-          seasonPoster: poster
-        });
+      if (!rows.length) {
+        rows = [
+          ...(Array.isArray(season.episodes) ? season.episodes : []),
+          ...(Array.isArray(season.items) ? season.items : [])
+        ];
+      }
+      appendEpisodes(rows, seasonNumber, poster);
+    }
+
+    if (!videos.length) {
+      const directRows = payloads.flatMap(arraysFrom).filter(episode =>
+        episode && episode.id != null &&
+        (episode.episode_number != null || episode.episodeNumber != null ||
+          String(episode.card_type || episode.cardType || episode.type || "").toLowerCase().includes("episode"))
+      );
+      if (directRows.length) {
+        appendEpisodes(directRows, Number(info.season_number) || 1, undefined);
       }
     }
   }
