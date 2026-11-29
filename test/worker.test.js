@@ -29,7 +29,7 @@ test("temporary header diagnostic captures bounded Cloudflare response details",
         { id: 6139, card_type: "seasonPoster" }
       ] }]
     };
-    return new Response(JSON.stringify(payload), {
+    return new Response(status === 200 ? JSON.stringify(payload) : "<html><body>Cloudflare challenge response</body></html>", {
       status,
       headers: { "content-type": status === 200 ? "application/json" : "text/html", server: status === 200 ? "test-upstream" : "cloudflare", "cf-ray": "test-ray", ...(status === 404 ? { "cf-mitigated": "challenge" } : {}) }
     });
