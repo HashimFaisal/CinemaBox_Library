@@ -865,10 +865,10 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
 }
 async function enrichSourceMetaFromCinemeta(sourceMeta, info, type) {
   const directId = String(info?.imdb_id || info?.imdb || "").trim();
-  let imdbId = /^tt\\d{7,10}$/i.test(directId) ? directId : "";
+  let imdbId = /^tt\d{7,10}$/i.test(directId) ? directId : "";
   if (!imdbId) {
     const match = await findImdbMeta(type, sourceMeta.name, sourceMeta.releaseInfo).catch(() => null);
-    if (/^tt\\d{7,10}$/i.test(String(match?.id || ""))) imdbId = match.id;
+    if (/^tt\d{7,10}$/i.test(String(match?.id || ""))) imdbId = match.id;
   }
   if (!imdbId) return sourceMeta;
   try {
