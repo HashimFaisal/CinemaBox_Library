@@ -912,6 +912,9 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         first_air_date: 1680652800000,
         duration: 104,
         rating: { score: 8.7 },
+        trailers: [{ source: "youtube", type: "Trailer", id: "abc123" }],
+        links: [{ name: "IMDb", category: "imdb", url: "https://www.imdb.com/title/tt1234567/" }],
+        behavior_hints: { default_video_id: "movie-18889", hasScheduledVideos: false },
         genres: [{ name: "Drama" }, { name: "Mystery" }]
       }});
     }
@@ -934,6 +937,9 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
     assert.equal(meta.released, "2023-04-05");
     assert.equal(meta.runtime, "104");
     assert.equal(meta.imdbRating, "8.7");
+    assert.deepEqual(meta.trailers, [{ source: "youtube", type: "Trailer", id: "abc123" }]);
+    assert.deepEqual(meta.links, [{ name: "IMDb", category: "imdb", url: "https://www.imdb.com/title/tt1234567/" }]);
+    assert.deepEqual(meta.behaviorHints, { default_video_id: "movie-18889", hasScheduledVideos: false });
     assert.deepEqual(meta.genres, ["Drama", "Mystery"]);
   } finally {
     globalThis.fetch = originalFetch;
