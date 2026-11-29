@@ -837,7 +837,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
     put: async (request, response) => { cache.set(request.url, response.clone()); }
   }};
   const records = [
-    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, imdb_id: "tt0133093", image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: ["Director One"], writer: ["Writer One"], cast: [{ name: "Actor One", character: "Hero", photo: "https://img.test/actor-one.jpg" }], country: "USA", language: "English", age_rating: "PG-13" },
+    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, imdb_id: "tt0133093", image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: ["Director One"], writer: ["Writer One"], cast: [{ name: "Actor One", character: "Hero", profile_image: "https://online01.albox.co/shows/actor-one.jpg" }], country: "USA", language: "English", age_rating: "PG-13" },
     { id: "202", type: "TV", title: "TMDB Series", tmdb_id: 1399, imdb_id: "tt0944947", image: "https://img.test/series.jpg", description: "Series details",
       sections: [{ section_type: "seasons", title: "Seasons", data: [{ id: 6138, type: "season", title: "1" }] }] }
   ];
@@ -884,8 +884,14 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
         assert.deepEqual(body.meta.director, ["Director One"]);
         assert.deepEqual(body.meta.writer, ["Writer One"]);
         assert.deepEqual(body.meta.cast, ["Actor One"]);
+        const actorPhoto = new URL(body.meta.app_extras.cast[0].photo);
+        assert.equal(actorPhoto.pathname, "/_image",
+          "CinemaBox cast profile artwork should use the image proxy");
+        assert.equal(actorPhoto.searchParams.get("url"),
+          "https://online01.albox.co/shows/actor-one.jpg");
         assert.deepEqual(body.meta.app_extras.cast, [{
-          name: "Actor One", character: "Hero", photo: "https://img.test/actor-one.jpg"
+          name: "Actor One", character: "Hero",
+          photo: body.meta.app_extras.cast[0].photo
         }]);
         assert.equal(body.meta.country, "USA");
         assert.equal(body.meta.language, "English");
