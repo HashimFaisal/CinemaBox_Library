@@ -42,23 +42,26 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   // by this catalog's meta resource and resolves through the source-meta route.
   const outputId = matched?.id || (item.id != null ? "cbx_" + String(item.id) : "");
   if (!outputId) return null;
-  const image = info.image || info.poster || info.image_url || info.poster_url ||
-    info.poster_path || info.posterImage || info.poster_image ||
-    info.thumbnail || info.thumb || info.cover || info.cover_image || info.coverImage ||
-    item.image || item.poster || item.image_url || item.poster_url ||
-    item.poster_path || item.posterImage || item.poster_image ||
-    item.thumbnail || item.thumb || item.cover || item.cover_image || item.coverImage ||
+  const image = info.poster || info.poster_url || info.posterUrl || info.poster_path ||
+    info.posterImage || info.poster_image || info.image || info.image_url || info.imageUrl ||
+    info.thumbnail || info.thumb || info.thumb_url || info.cover || info.cover_url ||
+    info.cover_image || info.coverImage ||
+    item.poster || item.poster_url || item.posterUrl || item.poster_path ||
+    item.posterImage || item.poster_image || item.image || item.image_url || item.imageUrl ||
+    item.thumbnail || item.thumb || item.thumb_url || item.cover || item.cover_url ||
+    item.cover_image || item.coverImage ||
     info.style?.image || item.style?.image;
-  const background = info.banner || info.background_image || info.backgroundImage ||
-    info.backdrop || info.backdrop_path || info.backdropPath || info.background ||
-    info.cover_landscape || info.landscape ||
-    item.banner || item.background_image || item.backgroundImage ||
-    item.backdrop || item.backdrop_path || item.backdropPath || item.background ||
-    item.cover_landscape || item.landscape || info.style?.background || item.style?.background;
-  const landscapePoster = info.landscapePoster || info.landscape_poster ||
-    info.landscape_image || info.landscapeImage || info.landscape_poster_url ||
-    item.landscapePoster || item.landscape_poster || item.landscape_image ||
-    item.landscapeImage || item.landscape_poster_url;
+  const background = info.banner || info.background_image || info.backgroundImage || info.background_url ||
+    info.backdrop || info.backdrop_path || info.backdropPath || info.backdrop_url ||
+    info.background || info.cover_landscape || info.coverLandscape || info.landscape ||
+    item.banner || item.background_image || item.backgroundImage || item.background_url ||
+    item.backdrop || item.backdrop_path || item.backdropPath || item.backdrop_url ||
+    item.background || item.cover_landscape || item.coverLandscape || item.landscape ||
+    info.style?.background || item.style?.background;
+  const landscapePoster = info.landscapePoster || info.landscape_poster || info.landscape_poster_url ||
+    info.landscapePosterUrl || info.landscape_image || info.landscapeImage ||
+    item.landscapePoster || item.landscape_poster || item.landscape_poster_url ||
+    item.landscapePosterUrl || item.landscape_image || item.landscapeImage;
   const logo = info.logo || info.logo_url || item.logo || item.logo_url || item.style?.logo;
   const rawPosterShape = String(info.posterShape || info.poster_shape ||
     item.posterShape || item.poster_shape || "").trim().toLowerCase();
@@ -99,8 +102,8 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     landscapePoster: proxyCinemaBoxImage(landscapePoster, requestUrl) || undefined,
     logo: proxyCinemaBoxImage(logo, requestUrl) || undefined,
     posterShape,
-    description: info.description || info.overview || info.plot || info.synopsis ||
-      item.description || item.overview || item.plot || item.synopsis || undefined,
+    description: info.description || info.overview || info.plot || info.synopsis || info.summary ||
+      item.description || item.overview || item.plot || item.synopsis || item.summary || undefined,
     releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
     released: dateTextOf(released),
     runtime: runtime == null ? undefined : String(runtime),
