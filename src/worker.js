@@ -1011,7 +1011,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
-  const genre = catalog.id;
+  const genre = catalog.id + ":" + normalizeTitle(extras.genre || "");
   const state = await readCatalogState(requestUrl, type, term, genre);
   const collected = Array.isArray(state.metas) ? state.metas : [];
   const collectedIndex = new Map(collected.map((meta, index) => [meta.id, index]));
@@ -1021,7 +1021,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   // Keep each Worker invocation under conservative subrequest limits.
   for (let batch = 0; batch < SOURCE_PAGES_PER_REQUEST && !done &&
       collected.length < wantedCount; batch++, nextPage++) {
-    const sourcePage = await cinemaBoxSearch(type, term, nextPage, catalog);
+    const sourcePage = await cinemaBoxSearch(type, term, nextPage, { ...catalog, genre: extras.genre || "" });
     const rows = sourcePage.rows;
     if (!rows.length && !sourcePage.incomplete) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
