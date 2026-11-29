@@ -1,0 +1,145 @@
+import { mkdir, writeFile } from "node:fs/promises";
+
+const hosts = [
+  { name: "pucinema", base: "https://pucinema.albox.co/api/v4" },
+  { name: "cinema", base: "https://cinema.albox.co/api/v4" }
+];
+const series = [
+  { id: "17950", title: "الدبور", expectedSeasonIds: ["6138", "6139"] },
+  { id: "17714", title: "عبور", knownSeasonIds: ["5848"] }
+];
+
+function seasonRows(payload) {
+  const sections = [
+    ...(Array.isArray(payload?.sections) ? payload.sections : []),
+    ...(Array.isArray(payload?.Sections) ? payload.Sections : []),
+    ...(Array.isArray(payload?.data?.sections) ? payload.data.sections : []),
+    ...(Array.isArray(payload?.data?.Sections) ? payload.data.Sections : [])
+  ];
+  const rows = [];
+  for (const section of sections) {
+    for (const value of [section?.data, section?.items, section?.results]) {
+      if (Array.isArray(value)) rows.push(...value);
+    }
+  }
+  const candidates = [
+    ...(Array.isArray(payload?.seasons) ? payload.seasons : []),
+    ...(Array.isArray(payload?.Seasons) ? payload.Seasons : []),
+    ...(Array.isArray(payload?.season_list) ? payload.season_list : []),
+    ...(Array.isArray(payload?.seasonList) ? payload.seasonList : []),
+    ...(Array.isArray(payload?.post_info?.seasons) ? payload.post_info.seasons : []),
+    ...rows.filter(row => String(row?.card_type || row?.cardType ||
+      row?.item_type || row?.itemType || row?.type || "").toLowerCase().includes("season"))
+  ];
+  const seen = new Set();
+  return candidates.filter(row => row?.id != null && !seen.has(String(row.id)) &&
+    seen.add(String(row.id))).map(row => ({
+      id: String(row.id),
+      title: row.title || row.name || null,
+      seasonNumber: row.season_number ?? row.seasonNumber ?? row.number ?? null
+    }));
+}
+function episodeRows(payload) {
+  const candidates = [
+    payload?.episodes, payload?.Episodes, payload?.Episoedes, payload?.episoedes,
+    payload?.data?.episodes, payload?.data?.Episodes, payload?.data?.Episoedes,
+    payload?.results, payload?.data?.results, payload?.items, payload?.data
+  ];
+  const found = candidates.find(Array.isArray);
+  return Array.isArray(found) ? found : [];
+}
+async function requestJson(url) {
+  const origin = new URL(url).origin;
+  const response = await fetch(url, {
+    headers: {
+      accept: "application/json",
+      "accept-language": "ar",
+      "user-agent": "CinemaBox-Library-Live-Audit/1.0",
+      "device-id": "cinemabox-library",
+      "device-model": "Android",
+      "device-os-version": "16",
+      "device-store": "googleplay",
+      "app-version": "4.6.12",
+      "x-hide-sensitive-content": "true",
+      "x-local-before": "false",
+      referer: origin + "/",
+      origin
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.text();
+  let payload = null;
+  try { payload = JSON.parse(body); } catch (_) {}
+  return { status: response.status, payload, bodyPreview: payload ? null : body.slice(0, 250) };
+}
+async function inspect(host, item) {
+  const url = host.base + "/shows/shows/dynamic/" + encodeURIComponent(item.id);
+  try {
+    const initial = await requestJson(url);
+    const info = initial.payload?.post_info || initial.payload?.postInfo ||
+      initial.payload?.data?.post_info || null;
+    const currentSeasonId = info?.current_season_id ?? info?.currentSeasonId ?? null;
+    const scoped = currentSeasonId == null ? null :
+      await requestJson(url + "?season_id=" + encodeURIComponent(String(currentSeasonId)));
+    const initialSeasons = seasonRows(initial.payload);
+    const scopedSeasons = seasonRows(scoped?.payload);
+    const discovered = [...initialSeasons];
+    for (const row of scopedSeasons) {
+      if (!discovered.some(value => value.id === row.id)) discovered.push(row);
+    }
+    const expectedIds = (item.expectedSeasonIds || []).map(String);
+    const probeIds = [...new Set([
+      ...discovered.map(row => row.id),
+      ...(item.knownSeasonIds || []).map(String),
+      ...expectedIds,
+      ...(currentSeasonId == null ? [] : [String(currentSeasonId)])
+    ])];
+    const playerResults = await Promise.all(probeIds.map(async seasonId => {
+      try {
+        const player = await requestJson(host.base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
+        const episodes = episodeRows(player.payload);
+        return {
+          seasonId,
+          status: player.status,
+          episodeCount: episodes.length,
+          sample: episodes.slice(0, 2).map(row => ({
+            title: row.title || row.name || row.episode_title || null,
+            episode: row.episode_number ?? row.episodeNumber ?? row.number ?? null
+          }))
+        };
+      } catch (error) {
+        return { seasonId, error: String(error?.message || error) };
+      }
+    }));
+    return {
+      host: host.name,
+      seriesId: item.id,
+      expectedTitle: item.title,
+      initialStatus: initial.status,
+      actualTitle: info?.title || null,
+      currentSeasonId: currentSeasonId == null ? null : String(currentSeasonId),
+      infoSeasonKeys: info ? Object.keys(info).filter(key => /season/i.test(key)) : [],
+      initialSeasonIds: initialSeasons.map(row => row.id),
+      scopedStatus: scoped?.status ?? null,
+      scopedSeasonIds: scopedSeasons.map(row => row.id),
+      discoveredSeasonIds: discovered.map(row => row.id),
+      expectedSeasonIds: expectedIds.length ? expectedIds : null,
+      expectedSeasonsDiscovered: expectedIds.length
+        ? expectedIds.every(id => discovered.some(row => row.id === id)) : null,
+      playerResults
+    };
+  } catch (error) {
+    return { host: host.name, seriesId: item.id, error: String(error?.message || error) };
+  }
+}
+const results = await Promise.all(hosts.flatMap(host =>
+  series.map(item => inspect(host, item))
+));
+const report = {
+  checkedAt: new Date().toISOString(),
+  purpose: "Read-only live audit of CinemaBox dynamic series details, season-scoped details, and season episode feeds. No playback URLs are stored.",
+  results
+};
+await mkdir("artifacts", { recursive: true });
+await writeFile("artifacts/cinemabox-live-season-feed-probe.json", JSON.stringify(report, null, 2) + "\n");
+for (const result of results) console.log("LIVE_SEASON_FEED=" + JSON.stringify(result));
