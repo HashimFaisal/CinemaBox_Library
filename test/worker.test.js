@@ -362,6 +362,81 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
   }
 });
 
+test("category catalogs merge unique items from both CinemaBox API hosts", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname);
+    if (url.pathname === "/api/v4/categories/47/shows/more") {
+      const rows = url.hostname === "pucinema.albox.co"
+        ? [
+            { id: 4701, type: "MOVIE", title: "Dubbed Cartoon A", imdb_id: "tt1470001" },
+            { id: 4702, type: "MOVIE", title: "Dubbed Cartoon B", imdb_id: "tt1470002" }
+          ]
+        : [
+            { id: 4702, type: "MOVIE", title: "Dubbed Cartoon B duplicate", imdb_id: "tt1470002" },
+            { id: 4703, type: "MOVIE", title: "Dubbed Cartoon C", imdb_id: "tt1470003" }
+          ];
+      return Response.json({ results: rows, pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.deepEqual(metas.map(item => item.id), ["tt1470001", "tt1470002", "tt1470003"]);
+    assert.ok(calls.includes("pucinema.albox.co"));
+    assert.ok(calls.includes("cinema.albox.co"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("native home shelves merge unique page items from both CinemaBox API hosts", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname + url.pathname);
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/home") {
+      return Response.json({ Discover: { sections: [{
+        id: "multi-host-home", title: "Movies", data: [
+          { id: 4801, type: "MOVIE", title: "Home Movie A" }
+        ]
+      }] } });
+    }
+    if (url.pathname === "/api/v4/home/section/multi-host-home/more") {
+      const rows = url.hostname === "pucinema.albox.co"
+        ? [
+            { id: 4801, type: "MOVIE", title: "Home Movie A" },
+            { id: 4802, type: "MOVIE", title: "Home Movie B" }
+          ]
+        : [
+            { id: 4802, type: "MOVIE", title: "Home Movie B duplicate" },
+            { id: 4803, type: "MOVIE", title: "Home Movie C" }
+          ];
+      return Response.json({ results: rows, pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.deepEqual(metas.map(item => item.id), ["cbx_4801", "cbx_4802", "cbx_4803"]);
+    assert.ok(calls.includes("pucinema.albox.co/api/v4/home/section/multi-host-home/more"));
+    assert.ok(calls.includes("cinema.albox.co/api/v4/home/section/multi-host-home/more"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("CinemaBox category catalog coverage includes all 26 verified categories and separates mixed feeds", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
