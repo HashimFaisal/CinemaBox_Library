@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.12",
+  version: "1.4.13",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -265,19 +265,18 @@ async function getSeriesDetails(item) {
         (String(episode.card_type || "").toLowerCase() === "episode" ||
           String(episode.type || "").toLowerCase() === "episode")
       );
-      // Use current_season_id only when the API explicitly exposes episode
-      // cards; otherwise it could silently omit earlier seasons.
+      // A valid post_info is sufficient for series metadata. If the API does
+      // not expose a season list, current_season_id is the only confirmed
+      // season we can safely request; never infer or fabricate other seasons.
       const resolvedSeasons = seasons.length ? seasons :
-        (directEpisodes.length ? [{
+        (directEpisodes.length || info.current_season_id != null ? [{
           id: info.current_season_id ?? null,
           season_number: Number(info.season_number) || 1,
           directEpisodes
         }] : []);
-      if (!resolvedSeasons.length) continue;
 
       const collected = [];
       const seen = new Set();
-      let allSeasonsResolved = true;
       for (let index = 0; index < resolvedSeasons.length; index++) {
         const season = resolvedSeasons[index];
         const seasonId = season.id == null ? null : String(season.id);
@@ -298,10 +297,7 @@ async function getSeriesDetails(item) {
           }
         }
         if (!rows.length && Array.isArray(season.directEpisodes)) rows = season.directEpisodes;
-        if (!rows.length) {
-          allSeasonsResolved = false;
-          continue;
-        }
+        if (!rows.length) continue;
         for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
           const episode = rows[episodeIndex];
           const title = String(episode?.title || "");
@@ -323,7 +319,9 @@ async function getSeriesDetails(item) {
         }
       }
       collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
-      if (allSeasonsResolved && collected.length) return { info, episodes: collected };
+      // Episode retrieval is best-effort. Return the validated series info even
+      // when one or more season-player requests fail or no season is published.
+      return { info, episodes: collected };
     } catch (error) { lastError = error; }
   }
   if (lastError) throw lastError;

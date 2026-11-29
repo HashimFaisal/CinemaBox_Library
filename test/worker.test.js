@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.12");
+  assert.equal(body.version, "1.4.13");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.12");
+  assert.equal(manifest.version, "1.4.13");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -623,7 +623,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   };
   try {
     for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
-      const key = new Request("https://example.test/__internal/external-meta/1.4.12/" + type + "/tmdb%3A" + record.tmdb_id);
+      const key = new Request("https://example.test/__internal/external-meta/1.4.13/" + type + "/tmdb%3A" + record.tmdb_id);
       await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);
@@ -654,9 +654,6 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
     const url = new URL(String(input));
     calls.push(url.href);
     if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/17950") {
-      return Response.json({ post_info: { id: "17950", type: "SERIES", title: "الدبور" } });
-    }
-    if (url.hostname === "cinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/17950") {
       return Response.json({
         post_info: { id: "17950", type: "SERIES", title: "الدبور", current_season_id: 6138 },
         sections: [{ section_type: "normalPoster", title: "Season cards", data: [
@@ -665,19 +662,19 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
         ] }]
       });
     }
-    if (url.hostname === "cinema.albox.co" && url.pathname === "/api/v4/shows/seasons/player/6138") {
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/seasons/player/6138") {
       return Response.json({ episodes: [
         { id: 146037, episode_number: 1, title: "Episode 01.TS.mp4", image: "https://cdn6.albox.co/one.jpg", videos: [{ url: "https://stream.invalid/secret.m3u8" }] },
         { id: 146038, episode_number: 2, title: "Episode 02.TS.mp4", videos: [{ url: "https://stream.invalid/secret2.m3u8" }] }
       ] });
     }
-    if (url.hostname === "cinema.albox.co" && url.pathname === "/api/v4/shows/seasons/player/6139") {
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/seasons/player/6139") {
       return Response.json({ episodes: [{ id: 146071, episode_number: 1, title: "Episode 01.TS.mp4" }] });
     }
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.12/series/17950");
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.13/series/17950");
     await globalThis.caches.default.put(cacheKey, Response.json({
       id: "17950", type: "SERIES", title: "الدبور", _cinemaboxDetails: true,
       _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17950"
@@ -692,7 +689,7 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
     assert.equal(meta.videos[0].thumbnail, "https://cdn6.albox.co/one.jpg");
     assert.ok(!JSON.stringify(meta).includes("stream.invalid"));
     assert.ok(calls.some(url => url.includes("pucinema.albox.co")));
-    assert.ok(calls.some(url => url.includes("cinema.albox.co")));
+    assert.ok(!calls.some(url => new URL(url).hostname === "cinema.albox.co"), "valid primary metadata should not fall through to the 404 host");
     const saved = await (await globalThis.caches.default.match(cacheKey)).json();
     assert.equal(saved._cinemaboxSeriesVideos, true);
     assert.equal(saved._cinemaboxEpisodes.length, 3);
@@ -742,7 +739,7 @@ test("series metadata resolves a direct episodes section as the current season",
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.12/series/17714");
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.13/series/17714");
     await globalThis.caches.default.put(cacheKey, Response.json({
       id: "17714", type: "SERIES", title: "عبور", _cinemaboxDetails: true,
       _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17714"
@@ -782,7 +779,7 @@ test("series meta resolves episodes with the requested TMDB ID prefix", async ()
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const key = new Request("https://example.test/__internal/external-meta/1.4.12/series/tmdb%3A123");
+    const key = new Request("https://example.test/__internal/external-meta/1.4.13/series/tmdb%3A123");
     await globalThis.caches.default.put(key, Response.json({
       id: "17950", type: "SERIES", title: "الدبور", tmdb_id: 123,
       _cinemaboxSourceId: "17950", _cinemaboxDetails: true, _cinemaboxSeriesVideos: false
@@ -909,5 +906,56 @@ test("native home shelves keep preview items when the source rejects pagination"
       "both API hosts should be attempted for each unsupported shelf pagination request");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("series metadata remains available when no season list exists and current-season playback fails", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/17950") {
+      return Response.json({ post_info: {
+        id: "17950", type: "SERIES", title: "الدبور",
+        current_season_id: 6138, season_number: 1,
+        description: "Series description", image: "https://img.test/dabbour.jpg"
+      }, sections: [{ title: "Related", section_type: "normalPoster", data: [] }] });
+    }
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/seasons/player/6138") {
+      return new Response("player temporarily unavailable", { status: 503 });
+    }
+    if (url.hostname === "cinema.albox.co") {
+      return new Response("Not Found", { status: 404 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.13/series/17950");
+    await globalThis.caches.default.put(cacheKey, Response.json({
+      id: "17950", type: "SERIES", title: "الدبور",
+      _cinemaboxDetails: true, _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17950"
+    }));
+    const response = await worker.fetch(new Request("https://example.test/meta/series/cbx_17950.json"));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.meta.id, "cbx_17950");
+    assert.equal(body.meta.type, "series");
+    assert.equal(body.meta.name, "الدبور");
+    assert.equal(body.meta.description, "Series description");
+    assert.equal(body.meta.poster, "https://img.test/dabbour.jpg");
+    assert.equal(body.meta.videos, undefined, "failed episode lookup must not erase the series metadata or fabricate videos");
+    const saved = await (await globalThis.caches.default.match(cacheKey)).json();
+    assert.equal(saved.title, "الدبور");
+    assert.equal(saved._cinemaboxSeriesVideos, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
   }
 });
