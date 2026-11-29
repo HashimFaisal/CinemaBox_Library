@@ -224,7 +224,7 @@ async function getSeriesDetails(item) {
         try {
           const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
           rows = extractEpisodeRows(player);
-          seasonResolved = true;
+          seasonResolved = rows.length > 0;
           if (rows.length) break;
         } catch (error) { lastError = error; }
       }
@@ -238,7 +238,7 @@ async function getSeriesDetails(item) {
               info = mergeCinemaBoxInfo(info, seasonInfo);
             }
             rows = extractEpisodeRows(seasonPayload);
-            seasonResolved = true;
+            seasonResolved = rows.length > 0;
             if (rows.length) break;
           } catch (error) { lastError = error; }
         }
