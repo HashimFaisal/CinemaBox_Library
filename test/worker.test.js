@@ -1343,3 +1343,39 @@ test("series details merge season lists across API hosts and fall back per seaso
     else globalThis.caches = originalCaches;
   }
 });
+
+test("native home shelves continue through full source pages when pagination totals are omitted", async () => {
+  const originalFetch = globalThis.fetch;
+  const items = Array.from({ length: 60 }, (_, index) => ({
+    id: String(30000 + index), type: "MOVIE",
+    title: "Paged Movie " + index, year: 2024
+  }));
+  const requestedPages = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "movies-no-total", title: "Movies", data: items.slice(0, 8)
+    }] } });
+    if (url.pathname === "/api/v4/home/section/movies-no-total/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPages.push(page);
+      const start = (page - 1) * 25;
+      return Response.json({ results: items.slice(start, start + 25) });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.metas.length, 60,
+      "all source items should be returned even without pagination.total_pages");
+    assert.deepEqual(requestedPages, [1, 2, 3]);
+    assert.equal(new Set(body.metas.map(meta => meta.id)).size, 60,
+      "pagination must not duplicate source items");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
