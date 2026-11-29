@@ -85,7 +85,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       seenMeta.add(String(meta.id));
       return true;
     });
-    state.buffer.push(...sortByReleaseYearDesc(uniqueMapped));
+    state.buffer.push(...uniqueMapped);
     if (page.totalPages > 0
       ? page.currentPage >= page.totalPages
       : page.items.length < sourcePageSize) {
