@@ -3672,3 +3672,90 @@ test("cartoon shelves distinguish curated home previews from full cartoon and du
   assert.equal(fullCartoonSeries.name.includes("الكارتون"), true);
   assert.equal(new Set(manifest.catalogs.map(entry => entry.id)).size, manifest.catalogs.length);
 });
+
+
+test("CinemaBox metadata maps rich actor, director, writer, certification, and IMDb credit fields", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/shows/shows/dynamic/77881")) {
+      return Response.json({ post_info: {
+        id: 77881,
+        type: "MOVIE",
+        title: "Nuvio Credit Mapping",
+        release_year: 2024,
+        cast: ["Actor Name"],
+        actors: [{
+          name: "Actor Name",
+          character: "Lead",
+          profile_path: "https://online01.albox.co/shows/actor.jpg"
+        }],
+        directors: [{
+          name: "Director Name",
+          profile_image: "https://online01.albox.co/shows/director.jpg"
+        }],
+        writers: [{ name: "Writer Name", photo: "https://img.test/writer.jpg" }],
+        age_rating: "PG-13",
+        imdb_rating: "8.2"
+      }});
+    }
+    throw new Error("Unexpected metadata mapping request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_77881.json"
+    ));
+    assert.equal(response.status, 200);
+    const { meta } = await response.json();
+    assert.equal(meta.releaseInfo, "2024");
+    assert.deepEqual(meta.cast, ["Actor Name"]);
+    assert.equal(meta.imdbRating, "8.2");
+    assert.equal(meta.ageRating, "PG-13");
+    assert.equal(meta.app_extras.certification, "PG-13");
+    assert.deepEqual(meta.app_extras.cast, [{
+      name: "Actor Name",
+      character: "Lead",
+      photo: "https://example.test/_image?url=https%3A%2F%2Fonline01.albox.co%2Fshows%2Factor.jpg"
+    }]);
+    assert.deepEqual(meta.app_extras.directors, [{
+      name: "Director Name",
+      photo: "https://example.test/_image?url=https%3A%2F%2Fonline01.albox.co%2Fshows%2Fdirector.jpg"
+    }]);
+    assert.deepEqual(meta.app_extras.writers, [{
+      name: "Writer Name",
+      photo: "https://img.test/writer.jpg"
+    }]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
+
+test("CinemaBox does not expose generic provider scores as IMDb ratings", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/shows/shows/dynamic/77882")) {
+      return Response.json({ post_info: {
+        id: 77882, type: "MOVIE", title: "Generic Rating", rating: 8.4,
+        vote_average: 7.9, tmdb_rating: 8.1
+      }});
+    }
+    throw new Error("Unexpected generic rating request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_77882.json"
+    ));
+    assert.equal(response.status, 200);
+    const { meta } = await response.json();
+    assert.equal(meta.imdbRating, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
