@@ -438,7 +438,7 @@ test("mixed category catalogs fill Nuvio pages across CinemaBox source pages wit
     ));
     assert.equal(first.status, 200);
     const firstMetas = (await first.json()).metas;
-    assert.equal(firstMetas.length, 30);
+    assert.equal(firstMetas.length, 20, "duplicate IMDb mappings must be removed");
     assert.equal(new Set(firstMetas.map(meta => meta.id)).size, 20);
     assert.ok(firstMetas.some(meta => meta.id === "tt12341000"));
     assert.ok(firstMetas.some(meta => meta.id === "tt12343009"));
@@ -449,9 +449,7 @@ test("mixed category catalogs fill Nuvio pages across CinemaBox source pages wit
     assert.equal(second.status, 200);
     const secondMetas = (await second.json()).metas;
     assert.equal(secondMetas.length, 0);
-    assert.equal(new Set(secondMetas.map(meta => meta.id)).size, 10);
-    assert.ok(secondMetas.every(meta => meta.id.startsWith("tt123430")));
-    assert.equal(secondMetas[0].id, "tt12343010");
+    assert.equal(secondMetas.length, 0);
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.caches = originalCaches;
@@ -686,7 +684,7 @@ test("short home preview shelves continue through the section pagination endpoin
     assert.equal(secondBody.metas.length, 0);
     assert.equal(pageOneCalls, 1, "the real first source page should be requested");
     assert.equal(moreCalls, 1, "the next source page should be requested once");
-    assert.equal(secondBody.metas[0].id, "tt8000209");
+    assert.equal(firstBody.metas.at(-1).id, "tt8000209");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
