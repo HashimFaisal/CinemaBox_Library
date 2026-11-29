@@ -1007,6 +1007,18 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
   const metas = mapped.filter(meta => meta && !unique.has(meta.id) && unique.add(meta.id));
   return { metas: metas.slice(skip, skip + PAGE_SIZE) };
 }
+async function buildCinemaBoxCatalog(requestUrl, catalog, extras) {
+  // Keep CinemaBox-specific source selection behind the addon catalog boundary.
+  // Nuvio only sees a catalog request and the normalized { metas } response.
+  if (["collection", "category", "genre"].includes(catalog.source)) {
+    return buildPagedSourceCatalog(requestUrl, catalog, extras);
+  }
+  if (catalog.source === "home" ||
+      (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0)) {
+    return buildHomeCatalog(requestUrl, catalog, extras);
+  }
+  return buildCatalog(requestUrl, catalog.type, extras, catalog);
+}
 async function buildCatalog(requestUrl, type, extras, catalog) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
@@ -1752,9 +1764,7 @@ export default {
       return cachedResponse(request, async () => {
         try {
           const result = nativeCatalog
-            ? ["collection", "category", "genre"].includes(nativeCatalog.source)
-              ? await buildPagedSourceCatalog(request.url, nativeCatalog, extras)
-              : await buildHomeCatalog(request.url, nativeCatalog, extras)
+            ? await buildCinemaBoxCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
           const incomplete = Boolean(result?._incomplete);
           const { _incomplete, ...catalogPayload } = result || { metas: [] };
