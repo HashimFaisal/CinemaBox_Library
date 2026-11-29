@@ -1,5 +1,15 @@
 export const PAGE_SIZE = 100;
-export const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
+export const MOVIE_GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "TV Movie", "Thriller", "War", "Western"];
+export const SERIES_GENRE_OPTIONS = ["Action & Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Kids", "Mystery", "News", "Reality", "Sci-Fi & Fantasy", "Soap", "Talk", "War & Politics", "Western"];
+const SEARCHABLE_CATALOG_IDS = new Set([
+  "cinemabox-category-movies",
+  "cinemabox-category-series"
+]);
+const GENRE_CATALOG_IDS = new Set([
+  ...HOME_CATALOGS.map(catalog => catalog.id),
+  "cinemabox-category-movies",
+  "cinemabox-category-series"
+]);
 export const HOME_CATALOGS = [
   { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionId: 104, sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
   { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionId: 105, sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
@@ -117,7 +127,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.44",
+  version: "1.4.45",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -127,12 +137,24 @@ export const MANIFEST = {
   ],
   // Only the native home shelves and verified source catalogs are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
-  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => ({
-    id, type, name: catalogDisplayName(name, type), pageSize: PAGE_SIZE,
-    extra: [
-      { name: "skip", isRequired: false },
-      { name: "search", isRequired: false },
-      { name: "genre", isRequired: false, options: GENRE_OPTIONS }
-    ]
-  }))
+  catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => {
+    const extra = [{ name: "skip", isRequired: false }];
+    // Search is advertised only on the broad movie and series catalogs.
+    // Category-local filtering is not presented as a global search feature.
+    if (SEARCHABLE_CATALOG_IDS.has(id)) {
+      extra.push({ name: "search", isRequired: false });
+    }
+    // Native home shelves and the complete movie/series feeds expose genre
+    // metadata and can apply the same single-selection filter as Nuvio.
+    if (GENRE_CATALOG_IDS.has(id)) {
+      extra.push({
+        name: "genre",
+        isRequired: false,
+        options: type === "movie" ? MOVIE_GENRE_OPTIONS : SERIES_GENRE_OPTIONS,
+        optionsLimit: 1
+      });
+    }
+    return { id, type, name: catalogDisplayName(name, type), extra };
+  }),
+  behaviorHints: { configurable: false, adult: false, p2p: false }
 };
