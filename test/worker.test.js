@@ -2592,11 +2592,11 @@ test("search continues pagination when the fallback host returns a definitive 40
     ));
     assert.equal(response.status, 200, await response.clone().text());
     const metas = (await response.json()).metas;
-    assert.equal(metas.length, 20,
+    assert.equal(metas.length, 25,
       "a dead fallback route must not prevent the next primary source page from filling the Nuvio page");
     assert.deepEqual(requestedPrimaryPages, [1, 2]);
     assert.equal(metas[0].id, "cbx_83000");
-    assert.equal(metas.at(-1).id, "cbx_83019");
+    assert.equal(metas.at(-1).id, "cbx_83024");
   } finally {
     globalThis.fetch = originalFetch;
   }
