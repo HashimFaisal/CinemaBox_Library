@@ -232,8 +232,8 @@ test("manifest preserves native CinemaBox home shelves and adds verified source 
   });
   assert.equal(manifest.config, undefined,
     "do not advertise language/region settings until the worker actually consumes them");
-  assert.ok(manifest.resources.some(resource => resource.name === "catalog"));
-  assert.ok(manifest.resources.some(resource => resource.name === "meta"));
+  assert.ok(manifest.resources.includes("catalog"));
+  assert.ok(manifest.resources.some(resource => resource?.name === "meta"));
 });
 test("CinemaBox category feeds normalize alternate media, poster, and release fields", async () => {
   const originalFetch = globalThis.fetch;
