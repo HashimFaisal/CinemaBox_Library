@@ -1,3 +1,4 @@
+import { buildPagedSourceCatalog as buildNuvioPagedSourceCatalog, fetchHomeSectionPage as fetchNuvioHomeSectionPage, fetchPagedSourcePage as fetchNuvioPagedSourcePage } from "./catalog/catalog-data.js";
 import { CURATED_CATALOGS, HOME_CATALOGS, MANIFEST, VERIFIED_SOURCE_CATALOGS } from "./catalog/catalog-definitions.js";
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
@@ -418,21 +419,27 @@ function matchesCuratedCatalog(catalog, info, item) {
   }
   return true;
 }
-async function fetchHomeSectionPage(sectionId, pageNumber) {
-  const path = "/home/section/" + encodeURIComponent(sectionId) +
-    "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  let lastError;
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      return {
-        items: extractSectionItems(data),
-        currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0
-      };
-    } catch (error) { lastError = error; }
-  }
-  throw lastError || new Error("CinemaBox home section pagination unavailable");
+const catalogDataDeps = {
+  apiBases: API_BASES,
+  fetchJson,
+  pageSize: PAGE_SIZE,
+  extractSectionItems
+};
+const fetchHomeSectionPage = (sectionId, pageNumber) =>
+  fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps);
+async function fetchPagedSourcePage(catalog, pageNumber) {
+  return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps);
+}
+async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
+  return buildNuvioPagedSourceCatalog(requestUrl, catalog, extras, {
+    pageSize: PAGE_SIZE,
+    fetchPage: fetchPagedSourcePage,
+    readShelfState,
+    writeShelfStateForNextPage,
+    mapLimit,
+    mapHomeItem,
+    sortByReleaseYearDesc
+  });
 }
 async function readShelfState(requestUrl, catalogId, skip) {
   if (typeof caches === "undefined" || !caches.default) return null;
@@ -609,71 +616,6 @@ function matchesHomeSection(section, catalog) {
   if (movieLabel && catalog.type !== "movie") return false;
   if (seriesLabel && catalog.type !== "series") return false;
   return true;
-}
-async function fetchPagedSourcePage(catalog, pageNumber) {
-  let path;
-  if (catalog.source === "category") {
-    path = "/categories/" + encodeURIComponent(catalog.categoryId) +
-      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  } else if (catalog.source === "genre") {
-    path = "/shows/genres/" + encodeURIComponent(catalog.genreId) +
-      "/shows/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  } else {
-    path = "/shows/collections/" + encodeURIComponent(catalog.collectionId) +
-      "/more?page_size=" + PAGE_SIZE + "&page_number=" + pageNumber;
-  }
-  let lastError;
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      return {
-        items: Array.isArray(data.results) ? data.results : [],
-        currentPage: Number(data.pagination?.current_page) || pageNumber,
-        totalPages: Number(data.pagination?.total_pages) || 0,
-        info: data.info || null
-      };
-    } catch (error) { lastError = error; }
-  }
-  throw lastError || new Error("CinemaBox source catalog unavailable");
-}
-async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
-  const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
-  let state = await readShelfState(requestUrl, catalog.id, skip);
-  const sourceKey = catalog.source + ":" + String(
-    catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
-  );
-  if (!state || state.sourceKey !== sourceKey) {
-    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], done: false };
-  }
-  state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
-  state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
-  const seen = new Set(state.seenSourceIds.map(String));
-  let scannedPages = 0;
-  while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
-    const page = await fetchPagedSourcePage(catalog, state.nextPage);
-    state.nextPage++;
-    scannedPages++;
-    if (!page.items.length) { state.done = true; break; }
-    const candidates = page.items.filter(item => {
-      if (!item || item.id == null || seen.has(String(item.id))) return false;
-      const kind = String(item.type || item.show_type || "").toUpperCase();
-      const valid = catalog.type === "movie"
-        ? ["MOVIE", "FILM"].includes(kind)
-        : ["SERIES", "TV", "SHOW"].includes(kind);
-      if (valid) seen.add(String(item.id));
-      return valid;
-    });
-    const mapped = await mapLimit(candidates, 6, item =>
-      mapHomeItem(item, catalog, "", item, requestUrl));
-    state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
-    if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < PAGE_SIZE) {
-      state.done = true;
-    }
-  }
-  const metas = state.buffer.splice(0, PAGE_SIZE);
-  state.seenSourceIds = [...seen].slice(-1000);
-  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
-  return { metas };
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
