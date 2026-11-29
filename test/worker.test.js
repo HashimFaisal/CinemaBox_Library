@@ -948,6 +948,18 @@ test("CinemaBox metadata fills missing fields from Cinemeta without replacing so
     assert.deepEqual(meta.director, ["Director From Cinemeta"]);
     assert.deepEqual(meta.genres, ["Action"]);
     assert.ok(calls.includes("v3-cinemeta.strem.io/meta/movie/tt0133093.json"));
+
+    const repeatedResponse = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_18890.json"
+    ));
+    assert.equal(repeatedResponse.status, 200);
+    const repeatedMeta = (await repeatedResponse.json()).meta;
+    assert.equal(repeatedMeta.poster, "https://img.test/cinemeta-poster.jpg");
+    assert.equal(
+      calls.filter(call => call === "v3-cinemeta.strem.io/meta/movie/tt0133093.json").length,
+      1,
+      "Cinemeta metadata should be served from the internal cache on repeat requests"
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
