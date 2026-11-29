@@ -170,7 +170,9 @@ async function inspectSearchSettings(host) {
     return {
       host: host.name,
       status: response.status,
-      filters: filters.map(filter => ({
+      // Only retain the filter definitions used by this catalog contract.
+      filters: filters.filter(filter => ["category_id", "genre"].includes(filter.param))
+        .map(filter => ({
         title: filter.title || null,
         param: filter.param || null,
         type: filter.type || null,
