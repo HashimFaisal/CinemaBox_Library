@@ -961,7 +961,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   }
 
   await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
-  return { metas: collected.slice(skip, skip + PAGE_SIZE) };
+  return { metas: collected.slice(skip, skip + PAGE_SIZE), _incomplete: !done };
 }
 function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   if (!sourceMeta || !externalMeta || typeof externalMeta !== "object") return sourceMeta;
@@ -1192,7 +1192,12 @@ export default {
               ? await buildPagedSourceCatalog(request.url, nativeCatalog, extras)
               : await buildHomeCatalog(request.url, nativeCatalog, extras)
             : await buildCatalog(request.url, type, extras, curatedCatalog || { id, type });
-          return json(result, 200, { "cache-control": result.metas.length ? "public, max-age=600, s-maxage=3600" : "no-store" });
+          const incomplete = Boolean(result?._incomplete);
+          const { _incomplete, ...catalogPayload } = result || { metas: [] };
+          return json(catalogPayload, 200, {
+            "cache-control": incomplete ? "no-store" :
+              catalogPayload.metas.length ? "public, max-age=600, s-maxage=3600" : "no-store"
+          });
         } catch (error) {
           return json({
             error: "upstream_unavailable",
