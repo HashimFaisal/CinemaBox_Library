@@ -865,7 +865,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
             items: parseSectionItems(section),
             currentPage: 1,
             totalPages: Number(section.pagination?.total_pages) || 0,
-            previewOnly: true
+            previewOnly: Number(section.pagination?.total_pages) === 1
           };
         }
       } else {
