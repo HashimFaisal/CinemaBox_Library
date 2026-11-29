@@ -1398,7 +1398,9 @@ test("series episodes remain available when optional episode metadata is absent"
     if (url.pathname === "/api/v4/shows/seasons/player/6888") {
       return Response.json({ episodes: [
         { id: 901, episode_number: 1 },
-        { id: 902, episode_number: 2, title: "Second Episode" }
+        { id: 902, episode_number: 2, title: "Second Episode" },
+        { id: 903, episode_number: 3, title: "Runtime Hours", runtime: "1h 30min" },
+        { id: 904, episode_number: 4, title: "Runtime Clock", runtime: "01:45:00" }
       ] });
     }
     throw new Error("Unexpected mocked request: " + url.href);
@@ -1412,13 +1414,15 @@ test("series episodes remain available when optional episode metadata is absent"
     const response = await worker.fetch(new Request("https://example.test/meta/series/cbx_18888.json"));
     assert.equal(response.status, 200);
     const meta = (await response.json()).meta;
-    assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [[1, 1], [1, 2]]);
+    assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [[1, 1], [1, 2], [1, 3], [1, 4]]);
     assert.equal(meta.videos[0].title, "Episode 01");
     assert.equal(meta.videos[1].title, "Second Episode");
     assert.equal(meta.videos[0].available, true);
     assert.equal(meta.videos[0].thumbnail, undefined);
     assert.equal(meta.videos[0].runtime, undefined);
     assert.equal(meta.videos[0].rating, undefined);
+    assert.equal(meta.videos[2].runtime, 90);
+    assert.equal(meta.videos[3].runtime, 105);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
