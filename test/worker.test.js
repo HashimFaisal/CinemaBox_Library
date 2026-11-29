@@ -3299,3 +3299,55 @@ test("all 49 public catalogs resolve their configured source route and isolate m
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("native catalog cards resolve a verified IMDb identifier for streaming add-ons", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") {
+      return Response.json({ Discover: { sections: [{
+        id: "stream-id-test", title: "Movies", data: []
+      }] } });
+    }
+    if (url.pathname === "/api/v4/home/section/stream-id-test/more") {
+      return Response.json({
+        results: [{ id: 99123, type: "MOVIE", title: "Stream Identity Test", year: 2022 }],
+        pagination: { current_page: 1, total_pages: 1 }
+      });
+    }
+    if (url.hostname === "v3-cinemeta.strem.io" &&
+        url.pathname.startsWith("/catalog/movie/top/search=")) {
+      return Response.json({ metas: [{
+        id: "tt9912300", type: "movie", name: "Stream Identity Test",
+        releaseInfo: "2022"
+      }] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].id, "tt9912300",
+      "the catalog must expose the verified IMDb ID instead of a cbx_ source ID");
+    const externalKey = new Request(
+      "https://example.test/__internal/external-meta/1.4.39/movie/tt9912300"
+    );
+    assert.ok(await globalThis.caches.default.match(externalKey),
+      "the IMDb ID must map back to the CinemaBox source record for native metadata");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
