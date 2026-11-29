@@ -906,7 +906,7 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         logo: "https://img.test/logo.png",
         poster_shape: "landscape",
         overview: "Description from overview",
-        first_air_date: "2023-04-05",
+        first_air_date: 1680652800000,
         duration: 104,
         rating: { score: 8.7 },
         genres: [{ name: "Drama" }, { name: "Mystery" }]
