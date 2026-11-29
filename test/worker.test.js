@@ -1008,7 +1008,9 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         content_rating: "PG-13",
         country: [{ english_name: "United States" }],
         language: [{ value: "English" }],
-        genres: [{ name: "Drama" }, { name: "Mystery" }]
+        genres: [{ name: "Drama" }, { name: "Mystery" }],
+        trailers: [{ id: "cbx-trailer", key: "CinemaBoxKey123", site: "YouTube", type: "Trailer" }],
+        links: [{ name: "CinemaBox IMDb", category: "imdb", url: "https://www.imdb.com/title/tt7654321/" }]
       }});
     }
     throw new Error("Unexpected mocked request: " + url.href);
@@ -1038,6 +1040,13 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
     assert.equal(meta.language, "English",
       "structured language objects should resolve their value");
     assert.deepEqual(meta.genres, ["Drama", "Mystery"]);
+     assert.deepEqual(meta.trailers, [{
+       id: "cbx-trailer", key: "CinemaBoxKey123", site: "YouTube", type: "Trailer"
+     }], "CinemaBox trailers should be preserved for Nuvio");
+     assert.deepEqual(meta.links, [{
+       name: "CinemaBox IMDb", category: "imdb",
+       url: "https://www.imdb.com/title/tt7654321/"
+     }], "CinemaBox metadata links should be preserved for Nuvio");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
