@@ -654,10 +654,9 @@ async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
   await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
 }
 async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
-  // Accommodate clients that advance by returned item count and by manifest pageSize.
-  const offsets = new Set([skip + metas.length, skip + PAGE_SIZE]);
-  await Promise.all([...offsets].map(offset =>
-    writeShelfState(requestUrl, catalogId, offset, state)));
+  // Nuvio advances skip by the raw metas count returned in this response.
+  // Store only that exact cursor so a continuation cannot start at a false offset.
+  await writeShelfState(requestUrl, catalogId, skip + metas.length, state);
 }
 async function fetchCinemaBoxHome() {
   const results = await Promise.allSettled(API_BASES.map(async base => ({
