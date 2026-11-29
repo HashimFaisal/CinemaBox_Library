@@ -44,6 +44,76 @@ test("manifest preserves the eleven native CinemaBox home shelves and adds verif
   assert.ok(manifest.resources.some(resource => resource.name === "catalog"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
 });
+test("CinemaBox category feeds normalize alternate media, poster, and release fields", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/47/shows/more") {
+      return Response.json({ results: [{
+        id: 47420, content_type: "FEATURE_FILM", name: "Alias Field Movie",
+        poster_url: "https://img.test/alias-poster.jpg",
+        backdrop_path: "https://img.test/alias-backdrop.jpg",
+        premiere_date: "2025-08-17", imdb_rating: 7.9
+      }], pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].id, "cbx_47420");
+    assert.equal(metas[0].name, "Alias Field Movie");
+    assert.equal(metas[0].poster, "https://img.test/alias-poster.jpg");
+    assert.equal(metas[0].banner, "https://img.test/alias-backdrop.jpg");
+    assert.equal(metas[0].releaseInfo, "2025");
+    assert.equal(metas[0].released, "2025-08-17");
+    assert.equal(metas[0].imdbRating, "7.9");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("native home shelves normalize TV-show type aliases and alternate artwork fields", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections: [{
+      id: "series-alias-test", title: "Series", pagination: { total_pages: 1 },
+      data: [{
+        id: 81234, media_type: "TV_SHOW", original_name: "Alias Field Series",
+        poster_url: "https://img.test/series-poster.jpg",
+        backdrop_path: "https://img.test/series-backdrop.jpg",
+        first_air_date: "2024-11-03", imdb_rating: 8.1
+      }]
+    }] } });
+    if (url.pathname === "/api/v4/home/section/series-alias-test/more") {
+      return Response.json({ results: [], pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/series/cinemabox-series-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].id, "cbx_81234");
+    assert.equal(metas[0].name, "Alias Field Series");
+    assert.equal(metas[0].poster, "https://img.test/series-poster.jpg");
+    assert.equal(metas[0].banner, "https://img.test/series-backdrop.jpg");
+    assert.equal(metas[0].releaseInfo, "2024");
+    assert.equal(metas[0].released, "2024-11-03");
+    assert.equal(metas[0].imdbRating, "8.1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("native home shelf catalog returns preview metadata without fetching full post details", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
