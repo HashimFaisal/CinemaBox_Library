@@ -12,7 +12,7 @@ export const HOME_CATALOGS = [
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionId: 107, sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
   { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
   { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 47 },
-  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionId: 108, sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
+  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
 ];
 export const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
