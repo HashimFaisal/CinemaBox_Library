@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.16",
+  version: "1.4.17",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -640,6 +640,43 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
+async function getHomeReleaseYear(item, type, requestUrl) {
+  if (item?.id == null) return "";
+  const sourceId = String(item.id);
+  const cacheKey = new Request(new URL("/__internal/release-year/" + MANIFEST.version + "/" +
+    encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      try { return String((await hit.json()).year || ""); } catch (_) {}
+    }
+  }
+
+  let year = "";
+  const path = "/shows/shows/dynamic/" + encodeURIComponent(sourceId);
+  for (const base of API_BASES) {
+    try {
+      const data = await fetchJson(base + path);
+      const info = data?.post_info;
+      if (!info || String(info.id) !== sourceId || !info.title) continue;
+      const kind = String(info.type || "").toUpperCase();
+      const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
+        ["TV", "SERIES", "SHOW"].includes(kind);
+      if (!valid) continue;
+      year = yearOf(info.release_date || info.releaseDate || info.release_year ||
+        info.releaseYear || info.first_air_date || info.premiered || info.year);
+      if (year) break;
+    } catch (_) {}
+  }
+  if (cache) {
+    const ttl = year ? 3600 : 600;
+    await cache.put(cacheKey, json({ year }, 200, {
+      "cache-control": "public, max-age=" + ttl
+    }));
+  }
+  return year;
+}
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
   // Match Nuvio's catalog flow: catalog requests return preview metadata only.
   // Full CinemaBox post_info and series videos are resolved by the /meta resource
@@ -648,12 +685,17 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
-  const year = yearOf(
+  let year = yearOf(
     info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
     info.first_air_date || info.premiered || info.year ||
     item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
     item.first_air_date || item.premiered || item.year
   );
+  // Home previews omit release dates for many items. Resolve only missing years,
+  // with the caller's bounded mapLimit concurrency, and cache the small result.
+  if (!year && item.id != null) {
+    year = await getHomeReleaseYear(item, catalog.type, requestUrl);
+  }
   const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
   const directTmdb = String(
     info.tmdb_id || info.tmdbId || info.tmdb?.id ||
