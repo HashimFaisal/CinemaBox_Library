@@ -157,12 +157,16 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
     pagination: { total_pages: 1 },
     data: [{ id, type, title: itemTitle }]
   }));
+  const pageOneCalls = [];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections } });
-    if (url.pathname === "/api/v4/home/section/section-1010/more") {
+    const pageOne = url.pathname.match(/^\/api\/v4\/home\/section\/(section-\d+)\/more$/);
+    if (pageOne) {
+      pageOneCalls.push(pageOne[1]);
+      const section = sections.find(entry => entry.id === pageOne[1]);
       return Response.json({
-        results: [{ id: "1010", type: "SERIES", title: "Cartoon Series", imdb_id: "tt2010000" }],
+        results: section.data,
         pagination: { current_page: 1, total_pages: 1 }
       });
     }
@@ -204,6 +208,7 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
       assert.equal(body.metas.length, 1, id);
       assert.ok(/^(?:tt\d{7,10}|tmdb:\d+|cbx_\w+)$/.test(body.metas[0].id), id);
     }
+    assert.equal(pageOneCalls.length, 10, "all ten native shelves should request their real first page");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1003,8 +1008,8 @@ test("native home shelves keep preview items when the source rejects pagination"
       assert.ok(body.metas.every(meta => meta.id.startsWith(expectedPrefix)), id);
       assert.equal(body.error, undefined, id);
     }
-    assert.equal(paginationAttempts.length, 4,
-      "both API hosts should be attempted for each unsupported shelf pagination request");
+    assert.equal(paginationAttempts.length, 8,
+      "both API hosts should be attempted for page 1 and page 2 of each unsupported shelf");
   } finally {
     globalThis.fetch = originalFetch;
   }
