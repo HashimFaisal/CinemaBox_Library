@@ -97,14 +97,14 @@ async function auditOne(host, home, c) {
       let data;
       try {
         const params = new URLSearchParams({
-        page_size: String(pageSize),
-        page_number: String(page)
-      });
-      if (c.source === "search") {
-        params.set("term", "");
-        params.set("category_id", String(c.categoryId));
-      }
-      data = await getJson(host.base + path + "?" + params.toString());
+          page_size: String(pageSize),
+          page_number: String(page)
+        });
+        if (c.source === "search") {
+          params.set("term", "");
+          params.set("category_id", String(c.categoryId));
+        }
+        data = await getJson(host.base + path + "?" + params.toString());
       } catch (e) {
         if (c.source === "home" && page === 1) {
           const preview = extractSectionItems(section);
