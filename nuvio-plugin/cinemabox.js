@@ -90,39 +90,76 @@ async function fetchSearchHost(base, type, page, catalogId) {
   if (catalogId.startsWith("action-")) params.push("genre=Action");
   const data = await fetchJson(base + "/search?" + params.join("&"));
   if (!Array.isArray(data?.results)) throw new Error("CinemaBox search returned invalid results");
-  return data.results.filter(item => item?.id != null && normalizeType(item) === type);
+  return {
+    items: data.results.filter(item => item?.id != null && normalizeType(item) === type),
+    currentPage: Number(data.pagination?.current_page) || page,
+    totalPages: Number(data.pagination?.total_pages) || 0
+  };
 }
 
 async function getCatalog({ catalogId, type, skip = 0 }) {
   const normalizedType = type === "tv" ? "series" : type;
   if (!["movie", "series"].includes(normalizedType)) return { metas: [] };
-  const page = Math.floor(Math.max(0, Number(skip) || 0) / PAGE_SIZE) + 1;
-  const results = await Promise.allSettled(
-    API_BASES.map(base => fetchSearchHost(base, normalizedType, page, String(catalogId || "")))
-  );
+  const offset = Math.max(0, Number(skip) || 0);
+  const catalogKey = String(catalogId || "");
   const merged = new Map();
-  for (const result of results) {
-    if (result.status !== "fulfilled") continue;
-    for (const item of result.value) {
-      const key = String(item.id);
-      if (!merged.has(key)) merged.set(key, item);
-      else {
-        const current = merged.get(key);
-        for (const [field, value] of Object.entries(item)) {
-          if ((current[field] == null || current[field] === "") && value != null && value !== "") {
-            current[field] = value;
+  let page = 1;
+  let sawSuccessfulPage = false;
+  let reachedEnd = false;
+
+  // Rebuild the requested offset from source pages. This keeps Nuvio's skip
+  // value based on returned metas even when CinemaBox mixes media types.
+  while (merged.size < offset + PAGE_SIZE && page <= 100) {
+    const results = await Promise.allSettled(
+      API_BASES.map(base => fetchSearchHost(base, normalizedType, page, catalogKey))
+    );
+    const successful = results
+      .filter(result => result.status === "fulfilled")
+      .map(result => result.value);
+    if (!successful.length) {
+      if (!sawSuccessfulPage) {
+        throw results.find(result => result.status === "rejected")?.reason ||
+          new Error("CinemaBox API unavailable");
+      }
+      break;
+    }
+    sawSuccessfulPage = true;
+    let sourceRowCount = 0;
+    for (const source of successful) {
+      sourceRowCount += source.items.length;
+      for (const item of source.items) {
+        const key = String(item.id);
+        if (!merged.has(key)) merged.set(key, item);
+        else {
+          const current = merged.get(key);
+          for (const [field, value] of Object.entries(item)) {
+            if ((current[field] == null || current[field] === "") && value != null && value !== "") {
+              current[field] = value;
+            }
           }
         }
       }
     }
+    const knownEnds = successful
+      .filter(source => source.totalPages > 0)
+      .map(source => source.totalPages);
+    if (knownEnds.length === successful.length && page >= Math.max(...knownEnds)) {
+      reachedEnd = true;
+      break;
+    }
+    if (sourceRowCount === 0) {
+      reachedEnd = true;
+      break;
+    }
+    page++;
   }
-  if (!merged.size && results.every(result => result.status === "rejected")) {
-    throw results[0].reason || new Error("CinemaBox API unavailable");
-  }
+
+  const metas = [...merged.values()]
+    .map(item => mapPreview(item, normalizedType))
+    .filter(Boolean);
   return {
-    metas: [...merged.values()]
-      .map(item => mapPreview(item, normalizedType))
-      .filter(Boolean)
+    metas: metas.slice(offset, offset + PAGE_SIZE),
+    hasMore: !reachedEnd && metas.length > offset + PAGE_SIZE
   };
 }
 
