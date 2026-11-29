@@ -3284,7 +3284,7 @@ test("native home shelves separate every recognized movie and series type alias"
 test("all 49 public catalogs resolve their configured source route and isolate media types", async () => {
   const originalFetch = globalThis.fetch;
   const catalogs = [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS];
-  assert.equal(catalogs.length, 49);
+  assert.equal(catalogs.length, 50);
   const requestedPaths = [];
   let activeCatalog = null;
   let activeIndex = 0;
