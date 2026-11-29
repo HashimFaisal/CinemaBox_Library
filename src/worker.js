@@ -241,18 +241,44 @@ async function getSeriesDetails(item) {
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
+      const runtimeValue = episode?.runtime ?? episode?.duration ?? null;
+      const runtimeNumber = runtimeValue == null ? null :
+        (Number(runtimeValue) || Number(String(runtimeValue).match(/\\d+/)?.[0]) || null);
+      const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
+      const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
+      const seasonPoster = season.image || season.poster || season.thumbnail ||
+        season.image_url || season.poster_url || season.style?.image || null;
       collected.push({
         season: seasonNumber,
         episode: episodeNumber,
         title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
-        thumbnail: episode?.image || episode?.thumbnail || undefined,
+        thumbnail: episode?.image || episode?.thumbnail || episode?.poster || undefined,
+        seasonPoster: episode?.seasonPoster || episode?.season_poster_path || seasonPoster || undefined,
         overview: episode?.description || episode?.overview || undefined,
-        released: episode?.release_date || episode?.released || undefined
+        released: episode?.release_date || episode?.released || episode?.air_date || undefined,
+        available: !(episode?.available === false || episode?.available === 0 ||
+          String(episode?.available).toLowerCase() === "false"),
+        runtime: runtimeNumber || undefined,
+        rating: Number.isFinite(ratingNumber) && ratingNumber > 0 ? ratingNumber : undefined,
+        imdbId: /^tt\\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
+        imdbSeason: Number.isInteger(Number(episode?.imdbSeason)) ? Number(episode.imdbSeason) : undefined,
+        imdbEpisode: Number.isInteger(Number(episode?.imdbEpisode)) ? Number(episode.imdbEpisode) : undefined
       });
     }
   }
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
-  return { info, episodes: collected, complete: everySeasonResolved };
+  const seasonPosters = {};
+  seasons.forEach((season, index) => {
+    const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
+      String(season.title || season.name || "").match(/\\d+/)?.[0]) || index + 1;
+    const poster = season.image || season.poster || season.thumbnail ||
+      season.image_url || season.poster_url || season.style?.image;
+    if (poster) seasonPosters[String(number)] = poster;
+  });
+  const enrichedInfo = Object.keys(seasonPosters).length
+    ? { ...info, _cinemaboxSeasonPosters: seasonPosters }
+    : info;
+  return { info: enrichedInfo, episodes: collected, complete: everySeasonResolved };
 }
 function metadataTextList(value) {
   if (Array.isArray(value)) return value.map(entry =>
@@ -290,18 +316,36 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     awards: info.awards || undefined,
     website: info.website || undefined,
     status: info.status || undefined,
+    lastAirDate: info.last_air_date || info.lastAirDate ||
+      info.last_episode_to_air?.air_date || info.last_episode?.release_date || undefined,
     ageRating: info.age_rating || info.ageRating || info.certification || undefined,
     imdbRating: rating == null ? undefined : String(rating)
   };
+  const seasonPosters = info._cinemaboxSeasonPosters &&
+    typeof info._cinemaboxSeasonPosters === "object" ? info._cinemaboxSeasonPosters : {};
+  const normalizedSeasonPosters = Object.fromEntries(Object.entries(seasonPosters)
+    .map(([season, poster]) => [season, proxyCinemaBoxImage(poster, requestUrl)])
+    .filter(([, poster]) => Boolean(poster)));
+  if (Object.keys(normalizedSeasonPosters).length) {
+    meta.app_extras = { seasonPosters: normalizedSeasonPosters };
+  }
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
       id: id + ":" + video.season + ":" + video.episode,
       title: video.title,
       season: video.season,
       episode: video.episode,
-      thumbnail: video.thumbnail,
+      thumbnail: proxyCinemaBoxImage(video.thumbnail, requestUrl) || undefined,
+      seasonPoster: proxyCinemaBoxImage(video.seasonPoster, requestUrl) ||
+        normalizedSeasonPosters[String(video.season)] || undefined,
       overview: video.overview,
-      released: video.released
+      released: video.released,
+      available: video.available !== false,
+      runtime: video.runtime,
+      rating: video.rating,
+      imdb_id: video.imdbId,
+      imdbSeason: video.imdbSeason,
+      imdbEpisode: video.imdbEpisode
     }));
   }
   return meta;
