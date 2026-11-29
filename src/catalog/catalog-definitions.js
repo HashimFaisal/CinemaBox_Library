@@ -1,18 +1,18 @@
 export const PAGE_SIZE = 100;
 export const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
 export const HOME_CATALOGS = [
-  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
-  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "home", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
-  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "home", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
-  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "home", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات", "مسلسلات مميزة"] },
-  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "home", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها", "أفلام يجب مشاهدتها"] },
-  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "home", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها", "مسلسلات يجب مشاهدتها"] },
-  { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
-  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز", "افضل الانميات"] },
-  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "category", categoryId: 39, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
-  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 47 },
-  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
+  { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "homeundefined", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
+  { id: "cinemabox-series-new", type: "series", name: "📺 أحدث المسلسلات", source: "homeundefined", sectionNames: ["Series", "Latest Series", "New Series", "مسلسلات", "المسلسلات", "أحدث المسلسلات"] },
+  { id: "cinemabox-featured-movies", type: "movie", name: "⭐ أفلام مميزة", source: "homeundefined", sectionNames: ["Featured", "Featured Movies", "مميز", "مميزة", "مختارات"] },
+  { id: "cinemabox-trending-series", type: "series", name: "🔥 مسلسلات رائجة", source: "homeundefined", sectionNames: ["Trend Series", "Trending Series", "مسلسلات رائجة", "ترند المسلسلات", "مسلسلات مميزة"] },
+  { id: "cinemabox-movies-must-see", type: "movie", name: "🎞️ أفلام ننصح بها", source: "homeundefined", sectionNames: ["Movies Must See", "Must See Movies", "أفلام ننصح بها", "أفلام يجب مشاهدتها"] },
+  { id: "cinemabox-shows-must-watch", type: "series", name: "📺 مسلسلات مختارة", source: "homeundefined", sectionNames: ["Shows You Must Watch", "Must Watch Shows", "مسلسلات مختارة", "مسلسلات ننصح بها", "مسلسلات يجب مشاهدتها"] },
+  { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "homeundefined", sectionNames: ["Anime", "أنمي", "الأنمي"] },
+  { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "homeundefined", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز", "افضل الانميات"] },
+  { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "homeundefined", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "undefinedhome", categoryId: 39, sectionNames: ["كارتون", "Cartoon", "Cartoons"] },
+  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "undefinedhome", categoryId: 47 },
+  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
 ];
 export const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
@@ -117,7 +117,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.40",
+  version: "1.4.41",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
