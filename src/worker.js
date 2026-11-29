@@ -220,15 +220,21 @@ async function getSeriesDetails(item) {
     let seasonResolved = false;
 
     if (seasonId != null) {
+      // Collect every successful host response instead of stopping at the first
+      // non-empty one: alternate hosts may expose episodes missing from the primary.
+      const playerRows = [];
       for (const base of API_BASES) {
         try {
           const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
-          rows = extractEpisodeRows(player);
-          seasonResolved = rows.length > 0;
-          if (rows.length) break;
+          const hostRows = extractEpisodeRows(player);
+          if (hostRows.length) playerRows.push(...hostRows);
         } catch (error) { lastError = error; }
       }
+      rows = playerRows;
+      seasonResolved = rows.length > 0;
+
       if (!rows.length) {
+        const detailRows = [];
         for (const base of API_BASES) {
           try {
             const detailUrl = base + path + "?season_id=" + encodeURIComponent(seasonId);
@@ -237,11 +243,12 @@ async function getSeriesDetails(item) {
             if (seasonInfo && String(seasonInfo.id) === sourceId) {
               info = mergeCinemaBoxInfo(info, seasonInfo);
             }
-            rows = extractEpisodeRows(seasonPayload);
-            seasonResolved = rows.length > 0;
-            if (rows.length) break;
+            const hostRows = extractEpisodeRows(seasonPayload);
+            if (hostRows.length) detailRows.push(...hostRows);
           } catch (error) { lastError = error; }
         }
+        rows = detailRows;
+        seasonResolved = rows.length > 0;
       }
     }
     if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
