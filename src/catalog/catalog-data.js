@@ -199,7 +199,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   let scannedPages = 0;
   if (skip > 0) {
     let remainingToSkip = skip;
-    while (remainingToSkip > 0 && !state.done && scannedPages < 12) {
+    while (remainingToSkip > 0 && !state.done && scannedPages < 16) {
       await scanNextSourcePage();
       scannedPages++;
       const consumed = Math.min(remainingToSkip, state.buffer.length);
@@ -213,7 +213,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     }
   }
 
-  while (state.buffer.length < pageSize && !state.done && scannedPages < 12) {
+  while (state.buffer.length < pageSize && !state.done && scannedPages < 16) {
     await scanNextSourcePage();
     scannedPages++;
   }
