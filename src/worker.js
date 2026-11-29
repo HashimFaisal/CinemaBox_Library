@@ -1530,11 +1530,22 @@ export default {
                 dataResults: summarizeRows(player?.data?.results),
                 items: summarizeRows(player?.items)
               },
-              seasonHints: {
-                season: player?.season ?? player?.data?.season ?? null,
-                seasonInfo: player?.season_info ?? player?.seasonInfo ??
-                  player?.data?.season_info ?? player?.data?.seasonInfo ?? null
-              }
+              seasonHints: (() => {
+                const season = player?.season ?? player?.data?.season ?? null;
+                const seasonInfo = player?.season_info ?? player?.seasonInfo ??
+                  player?.data?.season_info ?? player?.data?.seasonInfo ?? null;
+                const summarizeSeason = value => value && typeof value === "object" ? {
+                  keys: Object.keys(value).filter(key =>
+                    !/video|stream|url|token|auth|source/i.test(key)).slice(0, 30),
+                  id: value.id ?? null,
+                  title: value.title ?? value.name ?? null,
+                  season_number: value.season_number ?? value.seasonNumber ?? value.number ?? null
+                } : value == null ? null : String(value).slice(0, 80);
+                return {
+                  season: summarizeSeason(season),
+                  seasonInfo: summarizeSeason(seasonInfo)
+                };
+              })()
             });
           } catch (error) {
             entry.players.push({
