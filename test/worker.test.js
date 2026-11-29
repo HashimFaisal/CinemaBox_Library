@@ -227,10 +227,17 @@ test("manifest preserves native CinemaBox home shelves and adds verified source 
   ];
   assert.deepEqual(movieGenre.options, cinemaBoxGenres);
   assert.deepEqual(seriesGenre.options, cinemaBoxGenres);
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-new")
-    .extra.some(extra => extra.name === "genre"), false);
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new")
-    .extra.some(extra => extra.name === "genre"), false);
+  const genreCatalogIds = manifest.catalogs.filter(catalog =>
+    catalog.extra.some(extra => extra.name === "genre")
+  ).map(catalog => catalog.id);
+  assert.deepEqual(genreCatalogIds, [
+    "cinemabox-category-movies", "cinemabox-category-series"
+  ]);
+  for (const homeCatalog of HOME_CATALOGS) {
+    assert.equal(manifest.catalogs.find(catalog => catalog.id === homeCatalog.id)
+      .extra.some(extra => extra.name === "genre"), false,
+    homeCatalog.id + " must not advertise genre without genre fields in its shelf cards");
+  }
   assert.equal(movieGenre.optionsLimit, 1);
   assert.equal(seriesGenre.optionsLimit, 1);
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-cartoon-series")
