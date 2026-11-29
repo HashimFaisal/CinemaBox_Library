@@ -438,8 +438,8 @@ test("mixed category catalogs fill Nuvio pages across CinemaBox source pages wit
     ));
     assert.equal(first.status, 200);
     const firstMetas = (await first.json()).metas;
-    assert.equal(firstMetas.length, 20, "duplicate IMDb mappings must be removed");
-    assert.equal(new Set(firstMetas.map(meta => meta.id)).size, 20);
+    assert.equal(firstMetas.length, 30, "all unique movie items across both source pages should be returned");
+    assert.equal(new Set(firstMetas.map(meta => meta.id)).size, 30);
     assert.ok(firstMetas.some(meta => meta.id === "tt12341000"));
     assert.ok(firstMetas.some(meta => meta.id === "tt12343009"));
 
