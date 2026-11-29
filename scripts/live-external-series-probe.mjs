@@ -103,15 +103,25 @@ const nuvioControlTargets = [
   { type: "movie", title: "The Matrix", catalogId: "popular-movies" }
 ];
 const nuvioControls = await Promise.all(nuvioControlTargets.map(async target => {
-  const result = await getJson("https://catalog.nuvio.tv/catalog/" + target.type + "/" +
-    target.catalogId + "/search=" + encodeURIComponent(target.title) +
-    ".json?language=en-US&region=US");
-  return {
-    type: target.type, title: target.title, status: result.status,
+  const base = "https://catalog.nuvio.tv/catalog/" + target.type + "/" + target.catalogId;
+  const [defaultFeed, searchNoSkip, searchWithSkip] = await Promise.all([
+    getJson(base + ".json?language=en-US&region=US"),
+    getJson(base + "/search=" + encodeURIComponent(target.title) + ".json?language=en-US&region=US"),
+    getJson(base + "/search=" + encodeURIComponent(target.title) + "&skip=0.json?language=en-US&region=US")
+  ]);
+  const summarize = result => ({
+    status: result.status,
+    count: Array.isArray(result.payload?.metas) ? result.payload.metas.length : 0,
     candidates: Array.isArray(result.payload?.metas)
       ? result.payload.metas.slice(0, 5).map(meta => ({
           id: meta.id, name: meta.name, releaseInfo: meta.releaseInfo || null
         })) : []
+  });
+  return {
+    type: target.type, title: target.title,
+    defaultFeed: summarize(defaultFeed),
+    searchNoSkip: summarize(searchNoSkip),
+    searchWithSkip: summarize(searchWithSkip)
   };
 }));
 const report = {
