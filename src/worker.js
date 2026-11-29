@@ -1495,9 +1495,46 @@ export default {
         for (const seasonId of ["6138", "6139"]) {
           try {
             const player = await fetchJson(base + "/shows/seasons/player/" + seasonId);
+            const episodes = extractEpisodeRows(player);
+            const summarizeRows = value => {
+              const rows = Array.isArray(value) ? value :
+                Array.isArray(value?.data) ? value.data :
+                Array.isArray(value?.items) ? value.items :
+                Array.isArray(value?.results) ? value.results : [];
+              return {
+                count: rows.length,
+                sample: rows.slice(0, 2).map(row => ({
+                  keys: row && typeof row === "object" ? Object.keys(row).filter(key =>
+                    !/video|stream|url|token|auth|source/i.test(key)).slice(0, 40) : [],
+                  id: row?.id ?? null,
+                  title: row?.title ?? row?.name ?? null,
+                  episode_number: row?.episode_number ?? row?.episodeNumber ?? null,
+                  season_number: row?.season_number ?? row?.seasonNumber ?? null,
+                  season_id: row?.season_id ?? row?.seasonId ?? null,
+                  type: row?.type ?? null,
+                  card_type: row?.card_type ?? row?.cardType ?? null
+                }))
+              };
+            };
             entry.players.push({
               seasonId,
-              episodes: extractEpisodeRows(player).length
+              topLevelKeys: Object.keys(player || {}),
+              dataKeys: player?.data && !Array.isArray(player.data) ?
+                Object.keys(player.data) : [],
+              episodeCount: episodes.length,
+              episodeFields: summarizeRows(episodes),
+              wrapperArrays: {
+                episodes: summarizeRows(player?.episodes),
+                dataEpisodes: summarizeRows(player?.data?.episodes),
+                results: summarizeRows(player?.results),
+                dataResults: summarizeRows(player?.data?.results),
+                items: summarizeRows(player?.items)
+              },
+              seasonHints: {
+                season: player?.season ?? player?.data?.season ?? null,
+                seasonInfo: player?.season_info ?? player?.seasonInfo ??
+                  player?.data?.season_info ?? player?.data?.seasonInfo ?? null
+              }
             });
           } catch (error) {
             entry.players.push({
@@ -1523,7 +1560,7 @@ export default {
         resolved = { error: String(error?.message || error).slice(0, 240) };
       }
       return json({
-        diagnostic: "temporary-series-17950-v2",
+        diagnostic: "temporary-series-17950-v3",
         version: MANIFEST.version,
         checks,
         libraryResolution: resolved
