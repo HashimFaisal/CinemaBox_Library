@@ -39,7 +39,7 @@ export function normalizeMediaType(item) {
   const raw = item?.type ?? item?.show_type ?? item?.showType ??
     item?.media_type ?? item?.mediaType ?? item?.content_type ??
     item?.contentType ?? item?.post_type ?? item?.item_type ?? item?.kind;
-  const kind = String(raw ?? "").trim().toUpperCase().replace(/[\\s-]+/g, "_");
+  const kind = String(raw ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
   if (["MOVIE", "FILM", "FEATURE", "FEATURE_FILM"].includes(kind)) return "movie";
   if (["TV", "SERIES", "SHOW", "TV_SHOW", "TELEVISION", "ANIME_SERIES"].includes(kind)) return "series";
   return "";
