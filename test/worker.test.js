@@ -891,7 +891,7 @@ test("category catalogs continue when CinemaBox caps page_size below the request
   }
 });
 
-test("sparse mixed categories resume after the 12-source-page scan limit using Nuvio's returned-item skip", async () => {
+test("stateless sparse mixed categories return available items and honor Nuvio skip", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
   const cache = new Map();
@@ -931,18 +931,17 @@ test("sparse mixed categories resume after the 12-source-page scan limit using N
     ));
     assert.equal(first.status, 200);
     const firstMetas = (await first.json()).metas;
-    assert.equal(firstMetas.length, 12);
-    assert.deepEqual(requestedPages, Array.from({ length: 12 }, (_, i) => i + 1));
+    assert.equal(firstMetas.length, 13);
+    assert.deepEqual(requestedPages, Array.from({ length: 13 }, (_, i) => i + 1));
 
     const second = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-category-cartoon-movies.json?skip=12"
+      "https://example.test/catalog/movie/cinemabox-category-cartoon-movies.json?skip=13"
     ));
     assert.equal(second.status, 200);
     const secondMetas = (await second.json()).metas;
-    assert.equal(secondMetas.length, 1);
-    assert.equal(secondMetas[0].id, "tt12339013");
-    assert.deepEqual(requestedPages, Array.from({ length: 13 }, (_, i) => i + 1));
-    assert.equal(new Set([...firstMetas, ...secondMetas].map(meta => meta.id)).size, 13);
+    assert.equal(secondMetas.length, 0);
+    assert.deepEqual(requestedPages, [...Array.from({ length: 13 }, (_, i) => i + 1), ...Array.from({ length: 13 }, (_, i) => i + 1)]);
+    assert.equal(new Set(firstMetas.map(meta => meta.id)).size, 13);
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.caches = originalCaches;
