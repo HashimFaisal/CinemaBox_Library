@@ -220,6 +220,52 @@ test("native home shelves hydrate only missing release years from CinemaBox post
   }
 });
 
+test("native series shelves hydrate release years from TV_SHOW detail aliases", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/home") {
+      return Response.json({ sections: [{
+        id: "tv-show-year-alias", title: "Series",
+        data: [{ id: "81235", type: "TV_SHOW", title: "Alias Year Series",
+          style: { image: "https://img.test/series.jpg" } }]
+      }] });
+    }
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/81235") {
+      return Response.json({ post_info: {
+        id: "81235", type: "TV_SHOW", title: "Alias Year Series",
+        release_date: "1704067200000"
+      }});
+    }
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/home/section/tv-show-year-alias/more") {
+      return Response.json({ results: [], pagination: { current_page: 1, total_pages: 1 } });
+    }
+    if (url.hostname === "cinema.albox.co") return new Response("Not Found", { status: 404 });
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/series/cinemabox-series-new.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].releaseInfo, "2024");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("all eleven native CinemaBox home sections return items without bulk IMDb title searches", async () => {
   const originalFetch = globalThis.fetch;
   const sections = [
