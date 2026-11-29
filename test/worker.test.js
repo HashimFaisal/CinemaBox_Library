@@ -26,8 +26,8 @@ test("manifest preserves the eleven native CinemaBox home shelves and adds verif
     "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-cartoon-movies"
   ];
   assert.equal(manifest.catalogs.length, 49);
-  assert.deepEqual(manifest.catalogs.slice(0, 10).map(catalog => catalog.id), nativeIds);
-  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 48);
+  assert.deepEqual(manifest.catalogs.slice(0, 11).map(catalog => catalog.id), nativeIds);
+  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 49);
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ أفلام ننصح بها");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new").name, "📺 الأحدث");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-arabic-movies").name, "أفلام عربية");
