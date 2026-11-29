@@ -1,6 +1,6 @@
 export const PAGE_SIZE = 100;
-export const MOVIE_GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "TV Movie", "Thriller", "War", "Western"];
-export const SERIES_GENRE_OPTIONS = ["Action & Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Kids", "Mystery", "News", "Reality", "Sci-Fi & Fantasy", "Soap", "Talk", "War & Politics", "Western"];
+export const MOVIE_GENRE_OPTIONS = ["Drama", "Comedy", "Thriller", "Romance", "Action", "Adventure", "Crime", "Mystery", "Fantasy", "Family", "Sci-Fi", "History", "Music", "Sport", "Supernatural", "Western", "War", "Documentary"];
+export const SERIES_GENRE_OPTIONS = ["Drama", "Comedy", "Thriller", "Romance", "Action", "Adventure", "Crime", "Mystery", "Fantasy", "Family", "Sci-Fi", "History", "Music", "Sport", "Supernatural", "Western", "War", "Documentary"];
 const SEARCHABLE_CATALOG_IDS = new Set([
   "cinemabox-category-movies",
   "cinemabox-category-series"
@@ -20,7 +20,7 @@ export const HOME_CATALOGS = [
   { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 أفلام الكارتون - الرئيسية", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
 ];
 const GENRE_CATALOG_IDS = new Set([
-  ...HOME_CATALOGS.map(catalog => catalog.id),
+  // CinemaBox exposes genre filtering on its native search endpoint only.
   "cinemabox-category-movies",
   "cinemabox-category-series"
 ]);
@@ -127,7 +127,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.49",
+  version: "1.4.50",
   name: "CinemaBox Library",
   description: "Metadata-only CinemaBox catalog for Nuvio; playback is provided by other addons.",
   types: ["movie", "series"],
