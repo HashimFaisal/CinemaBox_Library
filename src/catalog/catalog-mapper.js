@@ -40,7 +40,7 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const background = info.background_image || item.background_image || item.style?.background;
   const rating = info.rating?.value ?? info.rating ?? info.imdbRating ??
     item.rating?.value ?? item.rating ?? item.imdbRating;
-  const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
+  const sourceMeta = { ...info, imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id : (info.imdb_id || info.imdb), tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
   // Only TMDB IDs need a source-to-TMDB lookup record. cbx_ IDs resolve their
   // full source metadata lazily in /meta, avoiding one cache write per catalog card.
   if (matched?.id && item.id != null) {
