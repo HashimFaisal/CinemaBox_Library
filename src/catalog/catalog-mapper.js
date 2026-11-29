@@ -73,12 +73,10 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const runtime = info.runtime ?? info.duration ?? info.length ?? info.episode_runtime ??
     item.runtime ?? item.duration ?? item.length ?? item.episode_runtime;
   const status = info.status || item.status;
-  const rating = info.rating?.value ?? info.rating?.score ??
-    (typeof info.rating === "object" ? undefined : info.rating) ??
-    info.imdbRating ?? info.imdb_rating ?? info.vote_average ?? info.tmdb_rating ??
-    item.rating?.value ?? item.rating?.score ??
-    (typeof item.rating === "object" ? undefined : item.rating) ??
-    item.imdbRating ?? item.imdb_rating ?? item.vote_average ?? item.tmdb_rating;
+  // Nuvio's imdbRating field is reserved for an IMDb-sourced score.
+  // Generic provider ratings and TMDB vote averages must not be mislabeled.
+  const rating = info.imdbRating ?? info.imdb_rating ??
+    item.imdbRating ?? item.imdb_rating;
   const sourceMeta = { ...item, ...info,
     imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id :
       (info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
