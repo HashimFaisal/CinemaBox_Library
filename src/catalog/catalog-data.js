@@ -1,16 +1,43 @@
 function mergeHostItems(itemLists) {
-  const seen = new Set();
   const merged = [];
+  const indexesById = new Map();
+  const mediaKind = item => String(
+    item?.type || item?.show_type || item?.media_type || item?.content_type || item?.post_type || ""
+  ).trim().toUpperCase();
+
+  const fillMissing = (target, source) => {
+    for (const [key, value] of Object.entries(source || {})) {
+      const current = target[key];
+      const missing = current == null || current === "" ||
+        (Array.isArray(current) && current.length === 0) ||
+        (typeof current === "object" && !Array.isArray(current) && Object.keys(current).length === 0);
+      if (missing && value != null && value !== "" &&
+          !(Array.isArray(value) && value.length === 0)) {
+        target[key] = value;
+      }
+    }
+    return target;
+  };
+
   for (const items of itemLists) {
     for (const item of items) {
       if (!item || item.id == null) {
         merged.push(item);
         continue;
       }
-      const key = String(item.id);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merged.push(item);
+      const id = String(item.id);
+      const kind = mediaKind(item);
+      const candidates = indexesById.get(id) || [];
+      const matchingIndex = candidates.find(index => {
+        const existingKind = mediaKind(merged[index]);
+        return !kind || !existingKind || kind === existingKind;
+      });
+      if (matchingIndex != null) {
+        fillMissing(merged[matchingIndex], item);
+        continue;
+      }
+      const index = merged.push({ ...item }) - 1;
+      indexesById.set(id, [...candidates, index]);
     }
   }
   return merged;
