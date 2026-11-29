@@ -1466,3 +1466,68 @@ test("native catalogs keep valid CinemaBox items when year and artwork are missi
     else globalThis.caches = originalCaches;
   }
 });
+
+test("paged CinemaBox catalogs preserve order and deduplicate overlapping source pages across Nuvio skips", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  const requestedPages = [];
+  const makeMovie = id => ({
+    id, type: "MOVIE", title: "Movie " + id,
+    imdb_id: "tt" + String(1000000 + id)
+  });
+  const pages = {
+    1: Array.from({ length: 25 }, (_, i) => makeMovie(51000 + i)),
+    2: [
+      ...Array.from({ length: 5 }, (_, i) => makeMovie(51020 + i)),
+      ...Array.from({ length: 20 }, (_, i) => makeMovie(52000 + i))
+    ],
+    3: Array.from({ length: 25 }, (_, i) => makeMovie(53000 + i)),
+    4: Array.from({ length: 25 }, (_, i) => makeMovie(54000 + i)),
+    5: Array.from({ length: 10 }, (_, i) => makeMovie(55000 + i))
+  };
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/41/shows/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPages.push(page);
+      return Response.json({
+        results: pages[page] || [],
+        pagination: { current_page: page, total_pages: 5 }
+      });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const firstResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-talk-shows-movies.json"
+    ));
+    assert.equal(firstResponse.status, 200);
+    const first = (await firstResponse.json()).metas;
+    assert.equal(first.length, 100);
+    assert.equal(new Set(first.map(meta => meta.id)).size, 100);
+    assert.deepEqual(requestedPages, [1, 2, 3, 4, 5]);
+
+    const secondResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-talk-shows-movies.json?skip=100"
+    ));
+    assert.equal(secondResponse.status, 200);
+    const second = (await secondResponse.json()).metas;
+    assert.equal(second.length, 5);
+    assert.equal(new Set([...first, ...second].map(meta => meta.id)).size, 105);
+    assert.deepEqual(
+      [...first, ...second].map(meta => meta.name),
+      [...pages[1], ...pages[2].slice(5), ...pages[3], ...pages[4], ...pages[5]]
+        .map(item => item.title)
+    );
+    assert.deepEqual(requestedPages, [1, 2, 3, 4, 5],
+      "the cached continuation should serve the remaining five without refetching source pages");
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
