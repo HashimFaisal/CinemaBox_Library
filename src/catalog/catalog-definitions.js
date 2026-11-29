@@ -116,7 +116,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.20",
+  version: "1.4.21",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
