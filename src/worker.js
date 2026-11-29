@@ -157,7 +157,7 @@ async function fetchJson(url, options = {}) {
 async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAULT_LANGUAGE, requestBudget = null) {
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
   const params = new URLSearchParams({
-    page_size: String(SOURCE_PAGE_SIZE), page_number: String(page), term: term || ""
+    page_size: String(SOURCE_PAGE_SIZE), page_number: String(page), q: term || ""
   });
   if (filters.categoryId) params.set("category_id", filters.categoryId);
   if (filters.genre && filters.filter !== "genre-scan") params.set("genre", filters.genre);
