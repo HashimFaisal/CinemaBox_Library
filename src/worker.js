@@ -235,7 +235,7 @@ function extractSeriesSections(payload) {
   );
   const markerOf = value => String(value?.card_type || value?.cardType ||
     value?.item_type || value?.itemType || value?.content_type ||
-    value?.contentType || value?.type || "").toLowerCase().replace(/[\\s_-]+/g, "");
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\s_-]+/g, "");
   const isSeason = value => {
     const marker = markerOf(value);
     return marker === "season" || marker === "seasonposter" ||
@@ -369,6 +369,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
         if (candidate && String(candidate.id) === sourceId &&
             normalizeMediaType(candidate) === "series") {
           info = mergeCinemaBoxInfo(info, candidate);
+          payloads.push({ base, payload: scoped });
         }
         mergeSeasonPayload(scoped);
         if (seasonMap.size > 1) break;
@@ -406,7 +407,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
     const seasonId = season.id == null ? null : String(season.id);
     const seasonNumber = Number(
       season.season_number ?? season.seasonNumber ?? season.number ??
-      String(season.title || season.name || "").match(/\\d+/)?.[0]
+      String(season.title || season.name || "").match(/\d+/)?.[0]
     ) || index + 1;
     let rows = [];
     let seasonResolved = false;
@@ -443,7 +444,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
     for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
       const episode = rows[episodeIndex];
       const title = String(episode?.title || episode?.name || episode?.episode_title || "");
-      const titleNumber = title.match(/episode\\s*0*(\\d+)/i)?.[1];
+      const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
       const episodeNumber = Number(
         episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
       ) || episodeIndex + 1;
@@ -479,7 +480,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
           String(episode?.available).toLowerCase() === "false"),
         runtime: runtimeNumber || undefined,
         rating: Number.isFinite(ratingNumber) && ratingNumber > 0 ? ratingNumber : undefined,
-        imdbId: /^tt\\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
+        imdbId: /^tt\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
         imdbSeason: episode?.imdbSeason == null || episode.imdbSeason === "" ? undefined :
           (Number.isInteger(Number(episode.imdbSeason)) && Number(episode.imdbSeason) >= 0
             ? Number(episode.imdbSeason) : undefined),
@@ -494,7 +495,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   const seasonPosters = {};
   seasons.forEach((season, index) => {
     const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
-      String(season.title || season.name || "").match(/\\d+/)?.[0]) || index + 1;
+      String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
     const poster = season.image || season.poster || season.thumbnail ||
       season.image_url || season.poster_url || season.poster_path ||
       season.cover || season.cover_image || season.style?.image;
