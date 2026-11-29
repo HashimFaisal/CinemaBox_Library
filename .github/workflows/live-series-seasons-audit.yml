@@ -1,0 +1,33 @@
+name: Live CinemaBox Season Metadata Audit
+
+on:
+  push:
+    branches: ["fix/native-home-catalog-routing"]
+    paths:
+      - "scripts/live-series-seasons-audit.mjs"
+      - ".github/workflows/live-series-seasons-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Inspect published season metadata
+        run: node scripts/live-series-seasons-audit.mjs
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemabox-season-list-audit
+          path: artifacts/cinemabox-season-list-audit.json
+          if-no-files-found: warn
+          retention-days: 7
