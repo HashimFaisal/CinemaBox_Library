@@ -1058,6 +1058,55 @@ test("series metadata resolves a direct episodes section as the current season",
   }
 });
 
+test("series episodes remain available when optional episode metadata is absent", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/shows/shows/dynamic/18888") {
+      return Response.json({
+        post_info: { id: "18888", type: "SERIES", title: "Sparse Metadata Series" },
+        sections: [{ section_type: "seasons", title: "Seasons", data: [
+          { id: 6888, type: "season", title: "Season 1", season_number: 1 }
+        ] }]
+      });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/6888") {
+      return Response.json({ episodes: [
+        { id: 901, episode_number: 1 },
+        { id: 902, episode_number: 2, title: "Second Episode" }
+      ] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const key = new Request("https://example.test/__internal/source-meta/1.4.19/series/18888");
+    await globalThis.caches.default.put(key, Response.json({
+      id: "18888", type: "SERIES", title: "Sparse Metadata Series",
+      _cinemaboxDetails: true, _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "18888"
+    }));
+    const response = await worker.fetch(new Request("https://example.test/meta/series/cbx_18888.json"));
+    assert.equal(response.status, 200);
+    const meta = (await response.json()).meta;
+    assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [[1, 1], [1, 2]]);
+    assert.equal(meta.videos[0].title, "Episode 01");
+    assert.equal(meta.videos[1].title, "Second Episode");
+    assert.equal(meta.videos[0].available, true);
+    assert.equal(meta.videos[0].thumbnail, undefined);
+    assert.equal(meta.videos[0].runtime, undefined);
+    assert.equal(meta.videos[0].rating, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("series meta resolves episodes with the requested TMDB ID prefix", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
