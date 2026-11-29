@@ -746,48 +746,40 @@ function matchesHomeSection(section, catalog) {
 }
 async function fetchPagedSourcePage(catalog, pageNumber, state = {}) {
   if (catalog.source === "home") {
-    let home = null;
-    let section = null;
-    if (state.sectionId) {
-      home = await fetchCinemaBoxHome();
-      section = extractHomeSections(home).find(entry =>
-        String(entry?.id) === String(state.sectionId)
-      );
-    } else {
-      home = await fetchCinemaBoxHome();
-      section = extractHomeSections(home).find(entry => matchesHomeSection(entry, catalog));
+    if (pageNumber > 1 && state.sectionId) {
+      try {
+        return {
+          ...(await fetchHomeSectionPage(state.pageId || state.sectionId, pageNumber)),
+          sectionId: state.sectionId
+        };
+      } catch (error) {
+        if (Array.isArray(state.seenSourceIds) && state.seenSourceIds.length) {
+          return { items: [], currentPage: pageNumber, totalPages: pageNumber, sectionId: state.sectionId };
+        }
+        throw error;
+      }
     }
+
+    const home = await fetchCinemaBoxHome();
+    const section = extractHomeSections(home).find(entry => matchesHomeSection(entry, catalog));
     if (!section || section.id == null) {
       return { items: [], currentPage: pageNumber, totalPages: pageNumber };
     }
     state.sectionId = String(section.id);
     state.pageId = String(section.id);
 
-    if (pageNumber === 1) {
-      try {
-        const page = await fetchHomeSectionPage(state.pageId, 1);
-        if (page.items.length) return { ...page, sectionId: state.sectionId };
-      } catch (_) {
-        // Native home shelves may expose a preview without supporting /more.
-      }
-      return {
-        items: extractSectionItems(section),
-        currentPage: 1,
-        totalPages: Number(section.pagination?.total_pages) || 1,
-        sectionId: state.sectionId
-      };
-    }
     try {
-      return {
-        ...(await fetchHomeSectionPage(state.pageId, pageNumber)),
-        sectionId: state.sectionId
-      };
-    } catch (error) {
-      if (Array.isArray(state.buffer) && state.buffer.length) {
-        return { items: [], currentPage: pageNumber, totalPages: pageNumber, sectionId: state.sectionId };
-      }
-      throw error;
+      const page = await fetchHomeSectionPage(state.pageId, 1);
+      if (page.items.length) return { ...page, sectionId: state.sectionId };
+    } catch (_) {
+      // Native home shelves may expose a preview without supporting /more.
     }
+    return {
+      items: extractSectionItems(section),
+      currentPage: 1,
+      totalPages: Number(section.pagination?.total_pages) || 1,
+      sectionId: state.sectionId
+    };
   }
 
   let path;
