@@ -17,7 +17,7 @@ export const HOME_CATALOGS = [
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionId: 107, sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون", "البرامج التلفزيونية"] },
   { id: "cinemabox-cartoon", type: "series", name: "🎨 كارتون مميز - مسلسلات", source: "home", sectionId: 108, sectionNames: ["كارتون", "Carton", "Cartoon", "Cartoons"] },
   { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام أنمي مدبلجة", source: "category", categoryId: 47 },
-  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 كارتون مميز - أفلام", source: "home", sectionId: 108, sectionNames: ["كارتون", "Cartoon", "Cartoons"] }
+  { id: "cinemabox-home-cartoon-movies", type: "movie", name: "🎨 كارتون مميز - أفلام", source: "home", sectionId: 108, sectionNames: ["كارتون", "Carton", "Cartoon", "Cartoons"] }
 ];
 const GENRE_CATALOG_IDS = new Set([
   // CinemaBox exposes genre filtering on its native search endpoint only.
