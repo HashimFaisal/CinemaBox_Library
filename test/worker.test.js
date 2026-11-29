@@ -456,6 +456,65 @@ test("mixed category catalogs fill Nuvio pages across CinemaBox source pages wit
   }
 });
 
+
+test("sparse mixed categories resume after the 12-source-page scan limit using Nuvio's returned-item skip", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = {
+    default: {
+      match: async request => cache.get(request.url)?.clone() || null,
+      put: async (request, response) => { cache.set(request.url, response.clone()); }
+    }
+  };
+  const requestedPages = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/39/shows/more") {
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPages.push(page);
+      const items = [
+        { id: 39000 + page, type: "MOVIE", title: "Cartoon Movie " + page,
+          imdb_id: "tt123390" + String(page).padStart(2, "0") },
+        ...Array.from({ length: 24 }, (_, i) => ({
+          id: 39100 + page * 100 + i, type: "SERIES",
+          title: "Cartoon Series " + page + " " + i
+        }))
+      ];
+      return Response.json({
+        results: items,
+        pagination: { current_page: page, total_pages: 13 }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("details unavailable", { status: 503 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const first = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-cartoon-movies.json"
+    ));
+    assert.equal(first.status, 200);
+    const firstMetas = (await first.json()).metas;
+    assert.equal(firstMetas.length, 12);
+    assert.deepEqual(requestedPages, Array.from({ length: 12 }, (_, i) => i + 1));
+
+    const second = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-cartoon-movies.json?skip=12"
+    ));
+    assert.equal(second.status, 200);
+    const secondMetas = (await second.json()).metas;
+    assert.equal(secondMetas.length, 1);
+    assert.equal(secondMetas[0].id, "tt12339013");
+    assert.deepEqual(requestedPages, Array.from({ length: 13 }, (_, i) => i + 1));
+    assert.equal(new Set([...firstMetas, ...secondMetas].map(meta => meta.id)).size, 13);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
+
 test("curated genre catalogs use verified CinemaBox genre IDs and split mixed source results by media type", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
