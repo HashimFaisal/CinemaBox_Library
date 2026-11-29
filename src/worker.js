@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.11",
+  version: "1.4.12",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -241,49 +241,85 @@ async function getSeriesDetails(item) {
       if (!info || String(info.id) !== sourceId || !info.title ||
           !["TV", "SERIES", "SHOW"].includes(String(info.type || "").toUpperCase())) continue;
       const sections = Array.isArray(payload.sections) ? payload.sections : [];
+      // The original CinemaBox app identifies season cards by Data.card_type,
+      // not necessarily by the containing section title/type.
+      const seasonCards = sections.flatMap(section =>
+        Array.isArray(section?.data) ? section.data : []
+      ).filter(card =>
+        card && card.id != null &&
+        String(card.card_type || "").toLowerCase() === "seasonposter"
+      );
       const seasonSection = sections.find(section => {
         const marker = (String(section?.section_type || "") + " " + String(section?.title || "")).toLowerCase();
         return marker.includes("season") && Array.isArray(section?.data);
       });
-      const seasons = (seasonSection?.data || []).filter(season =>
-        season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
-      // Do not fall back to current_season_id: that would silently omit earlier seasons.
-      if (!seasons.length) continue;
+      const seasons = seasonCards.length ? seasonCards :
+        (seasonSection?.data || []).filter(season =>
+          season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
+      const episodeSection = sections.find(section =>
+        String(section?.section_type || "").toLowerCase() === "episodes" &&
+        Array.isArray(section?.data)
+      );
+      const directEpisodes = (episodeSection?.data || []).filter(episode =>
+        episode && episode.id != null &&
+        (String(episode.card_type || "").toLowerCase() === "episode" ||
+          String(episode.type || "").toLowerCase() === "episode")
+      );
+      // Use current_season_id only when the API explicitly exposes episode
+      // cards; otherwise it could silently omit earlier seasons.
+      const resolvedSeasons = seasons.length ? seasons :
+        (directEpisodes.length ? [{
+          id: info.current_season_id ?? null,
+          season_number: Number(info.season_number) || 1,
+          directEpisodes
+        }] : []);
+      if (!resolvedSeasons.length) continue;
+
       const collected = [];
       const seen = new Set();
       let allSeasonsResolved = true;
-      for (let index = 0; index < seasons.length; index++) {
-        const season = seasons[index];
-        const seasonId = String(season.id);
+      for (let index = 0; index < resolvedSeasons.length; index++) {
+        const season = resolvedSeasons[index];
+        const seasonId = season.id == null ? null : String(season.id);
         const seasonNumber = Number(
           season.season_number ?? season.seasonNumber ?? season.number ?? season.title ?? season.name
         ) || index + 1;
-        try {
-          const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
-          const rows = Array.isArray(player?.episodes) ? player.episodes :
-            Array.isArray(player?.data?.episodes) ? player.data.episodes :
-            Array.isArray(player?.data) ? player.data : [];
-          if (!rows.length) allSeasonsResolved = false;
-          for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
-            const episode = rows[episodeIndex];
-            const episodeNumber = Number(
-              episode?.episode_number ?? episode?.episodeNumber ?? episode?.number
-            ) || episodeIndex + 1;
-            const unique = seasonNumber + ":" + episodeNumber;
-            if (seen.has(unique)) continue;
-            seen.add(unique);
-            collected.push({
-              season: seasonNumber,
-              episode: episodeNumber,
-              title: String(episode?.title || ("Episode " + String(episodeNumber).padStart(2, "0"))),
-              thumbnail: episode?.image || episode?.thumbnail || undefined,
-              overview: episode?.description || episode?.overview || undefined,
-              released: episode?.release_date || episode?.released || undefined
-            });
+        let rows = [];
+        if (seasonId != null) {
+          try {
+            const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
+            rows = Array.isArray(player?.episodes) ? player.episodes :
+              Array.isArray(player?.data?.episodes) ? player.data.episodes :
+              Array.isArray(player?.data) ? player.data : [];
+          } catch (error) {
+            if (!Array.isArray(season.directEpisodes) || !season.directEpisodes.length) {
+              lastError = error;
+            }
           }
-        } catch (error) {
-          lastError = error;
+        }
+        if (!rows.length && Array.isArray(season.directEpisodes)) rows = season.directEpisodes;
+        if (!rows.length) {
           allSeasonsResolved = false;
+          continue;
+        }
+        for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
+          const episode = rows[episodeIndex];
+          const title = String(episode?.title || "");
+          const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
+          const episodeNumber = Number(
+            episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
+          ) || episodeIndex + 1;
+          const unique = seasonNumber + ":" + episodeNumber;
+          if (seen.has(unique)) continue;
+          seen.add(unique);
+          collected.push({
+            season: seasonNumber,
+            episode: episodeNumber,
+            title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
+            thumbnail: episode?.image || episode?.thumbnail || undefined,
+            overview: episode?.description || episode?.overview || undefined,
+            released: episode?.release_date || episode?.released || undefined
+          });
         }
       }
       collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
@@ -293,6 +329,7 @@ async function getSeriesDetails(item) {
   if (lastError) throw lastError;
   return null;
 }
+
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const meta = {
     id, type, name: String(info.title || ""),
