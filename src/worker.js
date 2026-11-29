@@ -421,7 +421,9 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     ageRating: info.age_rating || info.ageRating || info.certification ||
       info.content_rating || info.contentRating || info.maturity_rating ||
       info.maturityRating || info.rating_certificate || undefined,
-    imdbRating: ratingValue == null ? undefined : String(ratingValue)
+    imdbRating: ratingValue == null ? undefined : String(ratingValue),
+    trailers: Array.isArray(info.trailers) ? info.trailers : undefined,
+    links: Array.isArray(info.links) ? info.links : undefined
   };
   const seasonPosters = info._cinemaboxSeasonPosters &&
     typeof info._cinemaboxSeasonPosters === "object" ? info._cinemaboxSeasonPosters : {};
