@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.13",
+  version: "1.4.14",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -1093,7 +1093,7 @@ export default {
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
-              await writeSourceMeta(type, sourceId, info, request.url, true, episodes);
+              await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
             const details = await getDetails({ id: sourceId }, type).catch(() => null);
