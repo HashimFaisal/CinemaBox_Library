@@ -26,9 +26,9 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     info.tmdb_id || info.tmdbId || info.tmdb?.id ||
     item.tmdb_id || item.tmdbId || item.tmdb?.id || ""
   ).trim();
-  const matched = /^tt\\d{7,10}$/i.test(directImdb)
+  const matched = /^tt\d{7,10}$/i.test(directImdb)
     ? { id: directImdb, name: title }
-    : /^\\d+$/.test(directTmdb)
+    : /^\d+$/.test(directTmdb)
       ? { id: "tmdb:" + directTmdb, name: title }
       : resolveImdb ? await findImdbMeta(catalog.type, title, year) : null;
   // Prefer public IMDb/TMDB IDs, but never drop a valid CinemaBox shelf item
