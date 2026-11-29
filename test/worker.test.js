@@ -3448,6 +3448,31 @@ test("native home discovery merges shelves from both hosts when the primary host
 });
 
 
+test("catalog search decodes plus-encoded path extras as spaces", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/search") {
+      assert.equal(url.searchParams.get("q"), "The Matrix");
+      assert.equal(url.searchParams.get("category_id"), "18");
+      return Response.json({
+        results: [{ id: 48101, type: "MOVIE", title: "The Matrix", imdb_id: "tt0133093", year: 1999 }],
+        pagination: { current_page: 1, total_pages: 1 }
+      });
+    }
+    throw new Error("Unexpected search request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-movies/search=The+Matrix.json"
+    ));
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).metas.map(meta => meta.name), ["The Matrix"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("complete movie and series catalogs pass search and genre filters to CinemaBox native search", async () => {
   const originalFetch = globalThis.fetch;
   const requests = [];
