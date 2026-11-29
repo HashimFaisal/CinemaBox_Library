@@ -1691,7 +1691,7 @@ test("series metadata merges partial episode lists from both API hosts", async (
   }
 });
 
-test("series metadata discovers all seasons from the official app-compatible cinema host", async () => {
+test("series metadata merges season cards from the alternate host when published", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
   const cache = new Map();
