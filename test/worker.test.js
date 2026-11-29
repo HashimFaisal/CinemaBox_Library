@@ -659,9 +659,9 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
     if (url.hostname === "cinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/17950") {
       return Response.json({
         post_info: { id: "17950", type: "SERIES", title: "الدبور", current_season_id: 6138 },
-        sections: [{ section_type: "seasons", title: "Seasons", data: [
-          { id: 6138, type: "season", title: "1" },
-          { id: 6139, type: "season", title: "2" }
+        sections: [{ section_type: "normalPoster", title: "Season cards", data: [
+          { id: 6138, card_type: "seasonPoster", title: "1" },
+          { id: 6139, card_type: "seasonPoster", title: "2" }
         ] }]
       });
     }
