@@ -8,6 +8,38 @@ const series = [
   { id: "17950", title: "الدبور", expectedSeasonIds: ["6138", "6139"] },
   { id: "17714", title: "عبور", knownSeasonIds: ["5848"] }
 ];
+const profiles = [
+  {
+    name: "current-worker",
+    headers: {
+      accept: "application/json",
+      "accept-language": "ar",
+      "user-agent": "CinemaBox-Library/0.1",
+      "device-id": "cinemabox-library",
+      "device-model": "Android",
+      "device-os-version": "16",
+      "device-store": "googleplay",
+      "app-version": "4.6.12",
+      "x-hide-sensitive-content": "true",
+      "x-local-before": "false"
+    }
+  },
+  {
+    name: "reference-provider",
+    headers: {
+      "accept-language": "ar",
+      "device-id": Math.random().toString(16).slice(2, 18).padEnd(16, "0"),
+      "device-model": "Xiaomi 23043RP34G",
+      "device-os-version": "14",
+      "device-store": "googleplay",
+      "app-version": "4.6.12",
+      "x-hide-sensitive-content": "true",
+      "x-local-before": "true",
+      "x-isp-id": "1",
+      "user-agent": "Dalvik/2.1.0 (Linux; U; Android 14; 23043RP34G Build/UKQ1.240624.001)"
+    }
+  }
+];
 
 function seasonRows(payload) {
   const sections = [
@@ -48,23 +80,10 @@ function episodeRows(payload) {
   const found = candidates.find(Array.isArray);
   return Array.isArray(found) ? found : [];
 }
-async function requestJson(url) {
+async function requestJson(url, profile) {
   const origin = new URL(url).origin;
   const response = await fetch(url, {
-    headers: {
-      accept: "application/json",
-      "accept-language": "ar",
-      "user-agent": "CinemaBox-Library-Live-Audit/1.0",
-      "device-id": "cinemabox-library",
-      "device-model": "Android",
-      "device-os-version": "16",
-      "device-store": "googleplay",
-      "app-version": "4.6.12",
-      "x-hide-sensitive-content": "true",
-      "x-local-before": "false",
-      referer: origin + "/",
-      origin
-    },
+    headers: profile.headers,
     signal: AbortSignal.timeout(15000)
   });
   const body = await response.text();
@@ -72,15 +91,15 @@ async function requestJson(url) {
   try { payload = JSON.parse(body); } catch (_) {}
   return { status: response.status, payload, bodyPreview: payload ? null : body.slice(0, 250) };
 }
-async function inspect(host, item) {
+async function inspect(host, item, profile) {
   const url = host.base + "/shows/shows/dynamic/" + encodeURIComponent(item.id);
   try {
-    const initial = await requestJson(url);
+    const initial = await requestJson(url, profile);
     const info = initial.payload?.post_info || initial.payload?.postInfo ||
       initial.payload?.data?.post_info || null;
     const currentSeasonId = info?.current_season_id ?? info?.currentSeasonId ?? null;
     const scoped = currentSeasonId == null ? null :
-      await requestJson(url + "?season_id=" + encodeURIComponent(String(currentSeasonId)));
+      await requestJson(url + "?season_id=" + encodeURIComponent(String(currentSeasonId)), profile);
     const initialSeasons = seasonRows(initial.payload);
     const scopedSeasons = seasonRows(scoped?.payload);
     const discovered = [...initialSeasons];
@@ -96,7 +115,7 @@ async function inspect(host, item) {
     ])];
     const playerResults = await Promise.all(probeIds.map(async seasonId => {
       try {
-        const player = await requestJson(host.base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
+        const player = await requestJson(host.base + "/shows/seasons/player/" + encodeURIComponent(seasonId), profile);
         const episodes = episodeRows(player.payload);
         return {
           seasonId,
@@ -113,6 +132,7 @@ async function inspect(host, item) {
     }));
     return {
       host: host.name,
+      headerProfile: profile.name,
       seriesId: item.id,
       expectedTitle: item.title,
       initialStatus: initial.status,
@@ -129,15 +149,15 @@ async function inspect(host, item) {
       playerResults
     };
   } catch (error) {
-    return { host: host.name, seriesId: item.id, error: String(error?.message || error) };
+    return { host: host.name, headerProfile: profile.name, seriesId: item.id, error: String(error?.message || error) };
   }
 }
 const results = await Promise.all(hosts.flatMap(host =>
-  series.map(item => inspect(host, item))
+  profiles.flatMap(profile => series.map(item => inspect(host, item, profile)))
 ));
 const report = {
   checkedAt: new Date().toISOString(),
-  purpose: "Read-only live audit of CinemaBox dynamic series details, season-scoped details, and season episode feeds. No playback URLs are stored.",
+  purpose: "Read-only live audit comparing the current Worker request headers with the headers used by a public CinemaBox provider implementation. It checks dynamic series details, season-scoped details, and season episode feeds. No playback URLs are stored.",
   results
 };
 await mkdir("artifacts", { recursive: true });
