@@ -129,9 +129,10 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   const normalizedSearch = selectedSearch.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const cacheCatalogId = catalog.id + ":" + normalizedSearch + ":" +
     String(extras.genre || "").trim().toLowerCase();
-  const mixedCategoryIds = new Set(["39", "41", "42", "43", "44", "45", "46"]);
+  // These shelves need cross-page reconciliation (mixed types or duplicate enrichment).
+  const continuationCategoryIds = new Set(["39", "41", "42", "43", "44", "45", "46", "47"]);
   const canUseStatelessOffset = catalog.source === "search" ||
-    (catalog.source === "category" && !mixedCategoryIds.has(String(catalog.categoryId)));
+    (catalog.source === "category" && !continuationCategoryIds.has(String(catalog.categoryId)));
   const sourceKey = catalog.source + ":" + String(
     catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
   );
@@ -140,6 +141,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   // Mixed categories stay on the continuation path because CinemaBox paginates
   // both media types together before this addon filters the requested type.
   if (canUseStatelessOffset) {
+    const directResult = await (async () => {
     let firstPage = null;
     let nextPage = 1;
     let remainingSkip = skip;
@@ -201,6 +203,8 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     }
     if (remainingSkip > 0) return null;
     return { metas: directMetas.slice(0, pageSize) };
+    })();
+    if (directResult) return directResult;
   }
 
   // Nuvio's skip remains the public cursor. Edge cache is only an optimization:
