@@ -2880,3 +2880,41 @@ test("category pagination enriches a buffered item when a richer duplicate appea
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("category catalog preserves primary-host ordering and appends secondary-only results deterministically", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname !== "/api/v4/categories/47/shows/more") {
+      throw new Error("Unexpected mocked request: " + url.href);
+    }
+    const rows = url.hostname === "pucinema.albox.co"
+      ? [
+          { id: 47801, type: "MOVIE", title: "Primary first", imdb_id: "tt1478001" },
+          { id: 47802, type: "MOVIE", title: "Shared primary order", imdb_id: "tt1478002" },
+          { id: 47803, type: "MOVIE", title: "Primary third", imdb_id: "tt1478003" }
+        ]
+      : [
+          { id: 47804, type: "FILM", title: "Secondary first", imdb_id: "tt1478004" },
+          { id: 47802, type: "FILM", title: "Shared secondary duplicate", imdb_id: "tt1478002" },
+          { id: 47805, type: "FILM", title: "Secondary last", imdb_id: "tt1478005" }
+        ];
+    return Response.json({ results: rows,
+      pagination: { current_page: 1, total_pages: 1 } });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.deepEqual(metas.map(meta => meta.id), [
+      "tt1478001", "tt1478002", "tt1478003", "tt1478004", "tt1478005"
+    ]);
+    assert.equal(metas[1].name, "Shared primary order");
+    assert.equal(new Set(metas.map(meta => meta.id)).size, metas.length);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
