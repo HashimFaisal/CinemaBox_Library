@@ -132,7 +132,7 @@ export const MANIFEST = {
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
   resources: [
-    { name: "catalog", types: ["movie", "series"] },
+    "catalog",
     { name: "meta", types: ["movie", "series"], idPrefixes: ["tt", "tmdb:", "cbx_"] }
   ],
   // Only the native home shelves and verified source catalogs are public.
