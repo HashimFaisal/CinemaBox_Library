@@ -14,7 +14,8 @@ const HOME_CATALOGS = [
   { id: "cinemabox-anime", type: "series", name: "🎌 مسلسلات الأنمي", source: "home", sectionNames: ["Anime", "أنمي", "الأنمي"] },
   { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
-  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "home", sectionNames: ["Cartoon", "Carton", "كرتون", "الكرتون"] }
+  { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "category", categoryId: 39 },
+  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 39 }
 ];
 const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
@@ -810,13 +811,6 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
   return { metas };
 }
 async function buildHomeCatalog(requestUrl, catalog, extras) {
-  // The home Cartoon shelf is only a small preview. Use the verified native
-  // category feed so Nuvio receives the full paginated cartoon series catalog.
-  if (catalog.id === "cinemabox-cartoon") {
-    return buildPagedSourceCatalog(requestUrl, {
-      ...catalog, source: "category", categoryId: 39
-    }, extras);
-  }
   if (catalog.filter === "iraq-trending") return { metas: [] };
   if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
