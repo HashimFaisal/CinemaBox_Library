@@ -1,9 +1,16 @@
+import { matchesMediaType, normalizeMediaType } from "./catalog-parser.js";
+
 function mergeHostItems(itemLists) {
   const merged = [];
   const indexesById = new Map();
-  const mediaKind = item => String(
-    item?.type || item?.show_type || item?.media_type || item?.content_type || item?.post_type || ""
-  ).trim().toUpperCase();
+  // Both CinemaBox hosts use several equivalent labels (MOVIE/FILM and
+  // SERIES/TV_SHOW). Normalize before comparing IDs so richer duplicate
+  // records can fill missing fields instead of being discarded downstream.
+  const mediaKind = item => normalizeMediaType(item) || String(
+    item?.type || item?.show_type || item?.showType || item?.media_type ||
+    item?.mediaType || item?.content_type || item?.contentType ||
+    item?.post_type || item?.item_type || item?.itemType || item?.kind || ""
+  ).trim().toUpperCase().replace(/[\\s-]+/g, "_");
 
   const fillMissing = (target, source) => {
     for (const [key, value] of Object.entries(source || {})) {
@@ -43,7 +50,6 @@ function mergeHostItems(itemLists) {
   return merged;
 }
 
-import { matchesMediaType } from "./catalog-parser.js";
 export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
   const { apiBases, fetchJson, pageSize, extractSectionItems } = deps;
   const path = "/home/section/" + encodeURIComponent(sectionId) +
