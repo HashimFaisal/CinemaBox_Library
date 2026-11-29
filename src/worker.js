@@ -1156,6 +1156,57 @@ export default {
     if (url.pathname === "/manifest.json") return json(MANIFEST, 200,
       { "cache-control": "public, max-age=300, s-maxage=3600" });
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
+    if (url.pathname === "/__debug/home") {
+      const summarize = (label, payload) => {
+        const sections = parseHomeSections(payload);
+        return {
+          label,
+          topLevelKeys: Object.keys(payload || {}),
+          sectionCount: sections.length,
+          sections: sections.map(section => {
+            const items = parseSectionItems(section);
+            const typeCounts = {};
+            for (const item of items) {
+              const type = normalizeMediaType(item) || "unknown";
+              typeCounts[type] = (typeCounts[type] || 0) + 1;
+            }
+            return {
+              id: section?.id == null ? null : String(section.id),
+              title: String(section?.title || section?.name || ""),
+              sectionType: section?.section_type || section?.sectionType || null,
+              itemCount: items.length,
+              typeCounts,
+              sampleTitles: items.slice(0, 3).map(item =>
+                String(item?.title || item?.name || item?.original_title || item?.original_name || "")
+              )
+            };
+          }),
+          matchedCatalogs: HOME_CATALOGS.filter(catalog =>
+            sections.some(section => matchesNuvioHomeSection(section, catalog, normalizeTitle))
+          ).map(catalog => catalog.id)
+        };
+      };
+      const upstream = await Promise.all(API_BASES.map(async base => {
+        try {
+          return summarize(new URL(base).hostname, await fetchJson(base + "/home"));
+        } catch (error) {
+          return { label: new URL(base).hostname, error: String(error?.message || error).slice(0, 180) };
+        }
+      }));
+      let merged;
+      try {
+        merged = summarize("merged", await fetchCinemaBoxHome());
+      } catch (error) {
+        merged = { label: "merged", error: String(error?.message || error).slice(0, 180) };
+      }
+      return json({
+        diagnostic: "home-shelves-v1",
+        manifestVersion: MANIFEST.version,
+        catalogCount: MANIFEST.catalogs.length,
+        upstream,
+        merged
+      }, 200, { "cache-control": "no-store" });
+    }
     // Temporary Hrins comparison for series 17950. Values from the network
     // status response are forwarded upstream but never exposed in this diagnostic.
     // Temporary fixed-scope diagnostic: compare direct-IP routing with the public hostname.
