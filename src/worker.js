@@ -796,47 +796,9 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function getHomeReleaseYear(item, type, requestUrl) {
-  if (item?.id == null) return "";
-  const sourceId = String(item.id);
-  const cacheKey = new Request(new URL("/__internal/release-year/" + MANIFEST.version + "/" +
-    encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  if (cache) {
-    const hit = await cache.match(cacheKey);
-    if (hit) {
-      try { return String((await hit.json()).year || ""); } catch (_) {}
-    }
-  }
-
-  let year = "";
-  const path = "/shows/shows/dynamic/" + encodeURIComponent(sourceId);
-  for (const base of API_BASES) {
-    try {
-      const data = await fetchJson(base + path);
-      const info = data?.post_info;
-      if (!info || String(info.id) !== sourceId || !info.title) continue;
-      // Use the same media-type alias normalizer as catalog parsing so
-      // TV_SHOW / FEATURE_FILM metadata can still hydrate missing release years.
-      if (normalizeMediaType(info) !== type) continue;
-      year = yearOf(info.release_date || info.releaseDate || info.release_year ||
-        info.releaseYear || info.first_air_date || info.firstAirDate ||
-        info.air_date || info.airDate || info.premiere_date || info.premiereDate ||
-        info.premiered || info.year || info.release_info || info.releaseInfo || info.release);
-      if (year) break;
-    } catch (_) {}
-  }
-  if (cache) {
-    const ttl = year ? 3600 : 600;
-    await cache.put(cacheKey, json({ year }, 200, {
-      "cache-control": "public, max-age=" + ttl
-    }));
-  }
-  return year;
-}
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
   return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
-    matchesGenre, yearOf, dateTextOf, getHomeReleaseYear, findImdbMeta,
+    matchesGenre, yearOf, dateTextOf, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   });
 }
@@ -1023,7 +985,7 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
     const rows = sourcePage.rows;
     if (!rows.length && !sourcePage.incomplete) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
-      const info = await getDetails(item, type).catch(() => null) || item;
+      const info = item;
       if (!matchesMediaType({ type: info.type || item.type }, type) ||
           !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
