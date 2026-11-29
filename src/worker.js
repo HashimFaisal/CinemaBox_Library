@@ -591,8 +591,10 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
       ...normalizedSeasonPosters
     };
   }
-  if (certification != null && certification !== "" && appExtras.certification == null) {
-    appExtras.certification = String(certification);
+  const certificationText = metadataTextList(certification).join(", ") ||
+    (typeof certification === "string" ? certification.trim() : "");
+  if (certificationText && appExtras.certification == null) {
+    appExtras.certification = certificationText;
   }
   if (castPeople.length) appExtras.cast = castPeople;
   if (directorPeople.length) appExtras.directors = directorPeople;
@@ -1149,7 +1151,31 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   merged.type = sourceMeta.type;
   merged.name = sourceMeta.name || externalMeta.name || "";
   if (sourceMeta.videos?.length) merged.videos = sourceMeta.videos;
-  if (sourceMeta.app_extras) merged.app_extras = sourceMeta.app_extras;
+  const sourceExtras = sourceMeta.app_extras && typeof sourceMeta.app_extras === "object"
+    ? sourceMeta.app_extras : {};
+  const externalExtras = externalMeta.app_extras && typeof externalMeta.app_extras === "object"
+    ? externalMeta.app_extras : {};
+  const mergedExtras = { ...externalExtras, ...sourceExtras };
+  for (const [key, value] of Object.entries(externalExtras)) {
+    const current = mergedExtras[key];
+    const missing = current == null || current === "" ||
+      (Array.isArray(current) && current.length === 0);
+    if (missing && value != null && value !== "" &&
+        (!Array.isArray(value) || value.length > 0)) {
+      mergedExtras[key] = value;
+      continue;
+    }
+    if (["cast", "directors", "writers"].includes(key) &&
+        Array.isArray(current) && Array.isArray(value)) {
+      const byName = new Map(value.filter(person => person?.name)
+        .map(person => [normalizeTitle(person.name), person]));
+      mergedExtras[key] = current.map(person => {
+        const fallback = byName.get(normalizeTitle(person?.name));
+        return fallback ? { ...fallback, ...person } : person;
+      });
+    }
+  }
+  if (Object.keys(mergedExtras).length) merged.app_extras = mergedExtras;
   return merged;
 }
 async function fetchCachedCinemetaMeta(type, imdbId, requestUrl, language = DEFAULT_LANGUAGE) {
