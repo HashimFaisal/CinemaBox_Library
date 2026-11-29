@@ -122,7 +122,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   } = deps;
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedSearch = String(extras.search || "").trim();
-  const normalizedSearch = selectedSearch.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const normalizedSearch = selectedSearch.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const cacheCatalogId = catalog.id + ":" + normalizedSearch + ":" +
     String(extras.genre || "").trim().toLowerCase();
   const sourceKey = catalog.source + ":" + String(
@@ -161,7 +161,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       if (!item || item.id == null || !matchesMediaType(item, catalog.type)) continue;
       if (normalizedSearch) {
         const searchable = [item.title, item.name, item.original_title, item.original_name]
-          .filter(Boolean).join(" ").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ");
+          .filter(Boolean).join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
         if (!searchable.includes(normalizedSearch)) continue;
       }
       const sourceId = String(item.id);
@@ -227,7 +227,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     }
   }
 
-  while (state.buffer.length < pageSize && !state.done && scannedPages < 16) {
+  while (state.buffer.length < pageSize && !state.done && scannedPages < 20) {
     await scanNextSourcePage();
     scannedPages++;
   }
