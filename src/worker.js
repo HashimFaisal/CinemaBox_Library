@@ -557,7 +557,9 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     }
     state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
     state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
+    state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
     const seen = new Set(state.seenSourceIds.map(String));
+    const seenMeta = new Set(state.seenMetaIds.map(String));
     let scannedPages = 0;
     while (state.buffer.length < PAGE_SIZE && !state.done && scannedPages < 5) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
@@ -615,7 +617,12 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         return validType;
       });
       const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl));
-      state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
+      const uniqueMapped = mapped.filter(meta => {
+        if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
+        seenMeta.add(String(meta.id));
+        return true;
+      });
+      state.buffer.push(...sortByReleaseYearDesc(uniqueMapped));
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
       } else if (currentPage > 1 && sourceItems.length < PAGE_SIZE) {
@@ -628,6 +635,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
+    state.seenMetaIds = [...seenMeta].slice(-1000);
     await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
     return { metas };
   }
