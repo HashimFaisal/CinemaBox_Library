@@ -20,3 +20,14 @@ jobs:
         run: npm run check
       - name: Run smoke tests
         run: npm test
+      - name: Run live upstream catalog audit
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[live-audit]')
+        run: node scripts/live-catalog-audit.mjs
+      - name: Upload live catalog audit report
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[live-audit]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemabox-live-catalog-audit
+          path: artifacts/live-catalog-audit.json
+          if-no-files-found: warn
+          retention-days: 14
