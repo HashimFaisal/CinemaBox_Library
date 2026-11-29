@@ -571,23 +571,8 @@ function titleSimilarity(left, right) {
     ? Math.min(a.length, b.length) / Math.max(a.length, b.length) : 0;
   return Math.max(tokenScore, containment);
 }
-async function findImdbMeta(type, title, year, requestUrl) {
+async function findImdbMeta(type, title, year) {
   if (!title) return null;
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = cache && requestUrl ? new Request(new URL(
-    "/__internal/imdb-match/" + MANIFEST.version + "/" + encodeURIComponent(type) +
-      "/" + encodeURIComponent(normalizeTitle(title)) + "/" + encodeURIComponent(year || "na"),
-    requestUrl
-  ).toString()) : null;
-  if (cache && cacheKey) {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      try {
-        const payload = await cached.json();
-        if (payload && Object.prototype.hasOwnProperty.call(payload, "meta")) return payload.meta;
-      } catch (_) {}
-    }
-  }
   let best = null;
   let bestScore = 0;
   for (const candidate of titleCandidates(title)) {
@@ -609,13 +594,7 @@ async function findImdbMeta(type, title, year, requestUrl) {
     }
   }
   // Allow strong alternate-title/punctuation matches without accepting unrelated records.
-  const result = best && bestScore >= 0.68 ? best : null;
-  if (cache && cacheKey) {
-    await cache.put(cacheKey, json({ meta: result }, 200, {
-      "cache-control": "public, max-age=" + (result ? 2592000 : 21600)
-    }));
-  }
-  return result;
+  return best && bestScore >= 0.68 ? best : null;
 }
 async function mapLimit(items, limit, mapper) {
   const out = new Array(items.length);
@@ -831,7 +810,7 @@ async function getHomeReleaseYear(item, type, requestUrl) {
   }
   return year;
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = true) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
   return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
     matchesGenre, yearOf, dateTextOf, getHomeReleaseYear, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
