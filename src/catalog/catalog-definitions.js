@@ -138,12 +138,13 @@ export const MANIFEST = {
   // Only the native home shelves and verified source catalogs are public.
   // Curated/platform/genre feeds are intentionally not advertised as top-level catalogs.
   catalogs: [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS].map(({ id, type, name }) => {
-    const extra = [{ name: "skip", isRequired: false }];
-    // Search is advertised only on the broad movie and series catalogs.
-    // Category-local filtering is not presented as a global search feature.
+    const extra = [];
+    // Keep the same extra ordering as Nuvio: search (when supported), skip,
+    // then genre. Do not advertise a feature on a catalog that cannot serve it.
     if (SEARCHABLE_CATALOG_IDS.has(id)) {
       extra.push({ name: "search", isRequired: false });
     }
+    extra.push({ name: "skip", isRequired: false });
     // Native home shelves and the complete movie/series feeds expose genre
     // metadata and can apply the same single-selection filter as Nuvio.
     if (GENRE_CATALOG_IDS.has(id)) {
