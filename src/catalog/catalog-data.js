@@ -121,12 +121,16 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     mapLimit, mapHomeItem, sortByReleaseYearDesc
   } = deps;
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
+  const selectedSearch = String(extras.search || "").trim();
+  const normalizedSearch = selectedSearch.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const cacheCatalogId = catalog.id + ":" + normalizedSearch + ":" +
+    String(extras.genre || "").trim().toLowerCase();
   const sourceKey = catalog.source + ":" + String(
     catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
   );
   // Nuvio's skip remains the public cursor. Edge cache is only an optimization:
   // if it is evicted, reconstruct from the canonical skip offset below.
-  let state = await readShelfState(requestUrl, catalog.id, skip);
+  let state = await readShelfState(requestUrl, cacheCatalogId, skip);
   const hasMatchingContinuation = Boolean(state && state.sourceKey === sourceKey);
   if (!hasMatchingContinuation) {
     state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
@@ -155,6 +159,11 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     const enrichments = [];
     for (const item of page.items) {
       if (!item || item.id == null || !matchesMediaType(item, catalog.type)) continue;
+      if (normalizedSearch) {
+        const searchable = [item.title, item.name, item.original_title, item.original_name]
+          .filter(Boolean).join(" ").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ");
+        if (!searchable.includes(normalizedSearch)) continue;
+      }
       const sourceId = String(item.id);
       if (seen.has(sourceId)) {
         const bufferedIndex = bufferedIndexes.get(sourceId);
@@ -204,7 +213,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   let scannedPages = 0;
   if (!hasMatchingContinuation && skip > 0) {
     let remainingToSkip = skip;
-    while (remainingToSkip > 0 && !state.done && scannedPages < 16) {
+    while (remainingToSkip > 0 && !state.done && scannedPages < 20) {
       await scanNextSourcePage();
       scannedPages++;
       const consumed = Math.min(remainingToSkip, state.buffer.length);
@@ -229,6 +238,6 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   state.bufferSourceIds.splice(0, metas.length);
   state.seenSourceIds = [...seen].slice(-1000);
   state.seenMetaIds = [...seenMeta].slice(-1000);
-  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
+  await writeShelfStateForNextPage(requestUrl, cacheCatalogId, skip, metas, state);
   return { metas };
 }
