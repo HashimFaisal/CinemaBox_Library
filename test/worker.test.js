@@ -4,6 +4,40 @@ import worker from "../src/worker.js";
 import { onRequest } from "../functions/[[path]].js";
 import { HOME_CATALOGS, VERIFIED_SOURCE_CATALOGS } from "../src/catalog/catalog-definitions.js";
 
+test("home diagnostic reports actual upstream sections and their catalog matches", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/home") {
+      const isPrimary = url.hostname === "pucinema.albox.co";
+      return Response.json({
+        sections: [{
+          id: isPrimary ? 11 : 12,
+          title: isPrimary ? "Movies" : "Featured Movies",
+          data: [{ id: isPrimary ? 101 : 102, type: "MOVIE", title: "Diagnostic Movie" }]
+        }]
+      });
+    }
+    throw new Error("Unexpected diagnostic request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/__debug/home"));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.equal(body.diagnostic, "home-shelves-v1");
+    assert.equal(body.manifestVersion, "1.4.39");
+    assert.equal(body.upstream.length, 2);
+    assert.deepEqual(body.upstream.map(entry => entry.sectionCount), [1, 1]);
+    assert.deepEqual(body.merged.matchedCatalogs, [
+      "cinemabox-movies-new", "cinemabox-featured-movies"
+    ]);
+    assert.deepEqual(body.merged.sections.map(section => section.itemCount), [1, 1]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("health endpoint responds with service identity", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"));
   assert.equal(response.status, 200);
