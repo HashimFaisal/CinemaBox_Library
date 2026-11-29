@@ -1114,53 +1114,66 @@ export default {
     if (url.pathname === "/manifest.json") return json(MANIFEST, 200,
       { "cache-control": "public, max-age=300, s-maxage=3600" });
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
-    // Temporary, fixed-scope upstream diagnostic for series 17950.
+    // Temporary, fixed-scope diagnostic for series 17950. Uses the same
+    // app-compatible fetcher and parsing path as the real metadata endpoint.
     if (url.pathname === "/__debug/series/17950") {
       const checks = [];
       for (const base of API_BASES) {
-        const result = { host: new URL(base).hostname, requests: [] };
-        for (const apiPath of [
-          "/shows/shows/dynamic/17950",
-          "/shows/seasons/player/6138",
-          "/shows/seasons/player/6139"
-        ]) {
+        const host = new URL(base).hostname;
+        const entry = { host };
+        try {
+          const payload = await fetchJson(base + "/shows/shows/dynamic/17950");
+          const extracted = extractSeriesSections(payload);
+          entry.dynamic = {
+            title: payload?.post_info?.title || null,
+            type: payload?.post_info?.type || null,
+            seasonIds: extracted.seasons.map(season => ({
+              id: season.id,
+              title: season.title,
+              card_type: season.card_type
+            })),
+            directEpisodes: extracted.directEpisodes.length
+          };
+        } catch (error) {
+          entry.dynamicError = String(error?.message || error).slice(0, 180);
+        }
+        entry.players = [];
+        for (const seasonId of ["6138", "6139"]) {
           try {
-            const origin = new URL(base).origin;
-            const response = await fetch(base + apiPath, { headers: {
-              accept: "application/json", "user-agent": "CinemaBox-Library/0.1",
-              referer: origin + "/", origin
-            }});
-            const entry = {
-              path: apiPath, status: response.status,
-              contentType: response.headers.get("content-type") || ""
-            };
-            if (response.ok) {
-              const payload = await response.json();
-              if (apiPath.includes("/dynamic/")) {
-                entry.title = payload?.post_info?.title || null;
-                entry.type = payload?.post_info?.type || null;
-                const section = (payload?.sections || []).find(item =>
-                  String(item?.title || "").toLowerCase().includes("season"));
-                entry.seasonIds = Array.isArray(section?.data)
-                  ? section.data.map(item => item?.id).filter(id => id != null) : [];
-              } else {
-                const rows = Array.isArray(payload?.episodes) ? payload.episodes :
-                  Array.isArray(payload?.data?.episodes) ? payload.data.episodes :
-                  Array.isArray(payload?.data) ? payload.data : [];
-                entry.episodes = rows.length;
-              }
-            } else {
-              entry.body = (await response.text()).slice(0, 180);
-            }
-            result.requests.push(entry);
+            const player = await fetchJson(base + "/shows/seasons/player/" + seasonId);
+            entry.players.push({
+              seasonId,
+              episodes: extractEpisodeRows(player).length
+            });
           } catch (error) {
-            result.requests.push({ path: apiPath, error: String(error?.message || error).slice(0, 180) });
+            entry.players.push({
+              seasonId,
+              error: String(error?.message || error).slice(0, 180)
+            });
           }
         }
-        checks.push(result);
+        checks.push(entry);
       }
-      return json({ diagnostic: "temporary-series-17950", version: MANIFEST.version, checks },
-        200, { "cache-control": "no-store" });
+      let resolved = null;
+      try {
+        const result = await getSeriesDetails({ id: "17950" });
+        resolved = result ? {
+          title: result.info?.title || null,
+          episodes: result.episodes.length,
+          seasons: [...new Set(result.episodes.map(episode => episode.season))],
+          bySeason: Object.fromEntries([...new Set(result.episodes.map(episode => episode.season))]
+            .map(season => [String(season), result.episodes.filter(episode => episode.season === season).length])),
+          complete: result.complete
+        } : null;
+      } catch (error) {
+        resolved = { error: String(error?.message || error).slice(0, 240) };
+      }
+      return json({
+        diagnostic: "temporary-series-17950-v2",
+        version: MANIFEST.version,
+        checks,
+        libraryResolution: resolved
+      }, 200, { "cache-control": "no-store" });
     }
     if (url.pathname === "/_image") {
       const rawImageUrl = url.searchParams.get("url") || "";
