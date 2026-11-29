@@ -1818,7 +1818,7 @@ test("native home shelves continue when CinemaBox caps page_size below the reque
     assert.equal(response.status, 200);
     const metas = (await response.json()).metas;
     assert.equal(metas.length, 40);
-    assert.deepEqual(requestedPages, [1, 2, 3]);
+    assert.deepEqual(requestedPages, [1, 2, 3, 4], "an empty page confirms the end when totals are omitted");
   } finally {
     globalThis.fetch = originalFetch;
   }
