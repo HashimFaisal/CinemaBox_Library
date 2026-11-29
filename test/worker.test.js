@@ -936,7 +936,7 @@ test("CinemaBox metadata fills missing fields from Cinemeta without replacing so
     assert.equal(meta.background, "https://img.test/cinemeta-background.jpg");
     assert.deepEqual(meta.director, ["Director From Cinemeta"]);
     assert.deepEqual(meta.genres, ["Action"]);
-    assert.ok(calls.includes("v3-cinemeta.strem.io/meta/movie/tt0133093"));
+    assert.ok(calls.includes("v3-cinemeta.strem.io/meta/movie/tt0133093.json"));
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
