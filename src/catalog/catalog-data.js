@@ -1,3 +1,4 @@
+import { matchesMediaType } from "./catalog-parser.js";
 export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
   const { apiBases, fetchJson, pageSize, extractSectionItems } = deps;
   const path = "/home/section/" + encodeURIComponent(sectionId) +
@@ -68,10 +69,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     if (!page.items.length) { state.done = true; break; }
     const candidates = page.items.filter(item => {
       if (!item || item.id == null || seen.has(String(item.id))) return false;
-      const kind = String(item.type || item.show_type || "").toUpperCase();
-      const valid = catalog.type === "movie"
-        ? ["MOVIE", "FILM"].includes(kind)
-        : ["SERIES", "TV", "SHOW"].includes(kind);
+      const valid = matchesMediaType(item, catalog.type);
       if (valid) seen.add(String(item.id));
       return valid;
     });
