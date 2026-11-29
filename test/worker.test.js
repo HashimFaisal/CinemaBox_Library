@@ -510,7 +510,7 @@ test("all eleven native CinemaBox home sections return items without bulk IMDb t
       assert.ok(/^(?:tt\d{7,10}|tmdb:\d+|cbx_\w+)$/.test(body.metas[0].id), id);
       assert.equal(body.metas[0].type, catalog.type, id + " must not mix movie and series entries");
     }
-    assert.equal(pageOneCalls.length, 9, "the nine home shelves should request their real first page");
+    assert.equal(pageOneCalls.length, 10, "the ten native home shelves should request their real first page");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1513,7 +1513,15 @@ test("IMDb IDs from CinemaBox catalogs resolve native CinemaBox seasons and epis
   }};
   globalThis.fetch = async input => {
     const url = new URL(String(input));
-    if (url.pathname === "/api/v4/categories/39/shows/more") {
+    if (url.pathname === "/api/v4/home") {
+      return Response.json({ Discover: { sections: [{
+        id: 108, title: "Cartoon", data: [{
+          id: 17950, type: "SERIES", title: "Native Cartoon",
+          imdb_id: "tt7654321", year: "2024"
+        }]
+      }] } });
+    }
+    if (url.pathname === "/api/v4/home/section/108/more") {
       return Response.json({
         results: [{ id: 17950, type: "SERIES", title: "Native Cartoon", imdb_id: "tt7654321", year: "2024" }],
         pagination: { current_page: 1, total_pages: 1 }
