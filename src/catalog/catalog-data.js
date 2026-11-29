@@ -173,8 +173,10 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       seen.add(sourceId);
       candidates.push({ item, sourceId });
     }
+    // CinemaBox's native search endpoint has already applied the selected
+    // genre. Catalog cards omit genre metadata, so do not filter them locally.
     const mappedCandidates = await mapLimit(candidates, 6, entry =>
-      mapHomeItem(entry.item, catalog, String(extras.genre || "").trim(), entry.item, requestUrl));
+      mapHomeItem(entry.item, catalog, "", entry.item, requestUrl));
     const fillMissingMeta = (target, source) => {
       for (const [key, value] of Object.entries(source || {})) {
         if (target[key] == null || target[key] === "" ||
