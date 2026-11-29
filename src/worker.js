@@ -274,6 +274,7 @@ async function getSeriesDetails(item) {
     }
 
     for (const [episodeNumber, episode] of mergedEpisodeRows) {
+      const title = String(episode?.title || "");
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
