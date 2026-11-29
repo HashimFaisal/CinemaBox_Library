@@ -11,7 +11,7 @@ export const HOME_CATALOGS = [
   { id: "cinemabox-top-anime", type: "series", name: "🏆 أفضل مسلسلات الأنمي", source: "home", sectionNames: ["Top Anime", "Best Anime", "أفضل الأنمي", "انمي مميز"] },
   { id: "cinemabox-tv-shows", type: "series", name: "📡 برامج التلفزيون", source: "home", sectionNames: ["TV Shows", "TV-SHOW", "برامج تلفزيونية", "برامج التلفزيون"] },
   { id: "cinemabox-cartoon", type: "series", name: "🎨 مسلسلات الكرتون", source: "category", categoryId: 39 },
-  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 39 }
+  { id: "cinemabox-cartoon-movies", type: "movie", name: "🎨 أفلام الكرتون", source: "category", categoryId: 47 }
 ];
 export const CURATED_CATALOGS = [
   { id: "latest-movies", type: "movie", name: "أحدث الأفلام", sort: "release_date", categoryId: "18" },
