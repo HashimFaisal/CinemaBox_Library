@@ -2503,7 +2503,7 @@ test("search merges unique results from both CinemaBox API hosts and enriches du
     const response = await worker.fetch(new Request(
       "https://example.test/catalog/movie/cinemabox-movies-new.json?search=matrix"
     ));
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const metas = (await response.json()).metas;
     assert.deepEqual(metas.map(meta => meta.id), ["cbx_811", "cbx_812", "cbx_814"]);
     assert.equal(new Set(metas.map(meta => meta.id)).size, 3);
@@ -2555,7 +2555,7 @@ test("search retries the same page when one CinemaBox host fails, then merges re
   try {
     const requestUrl = "https://example.test/catalog/movie/cinemabox-movies-new.json?search=matrix";
     const first = await worker.fetch(new Request(requestUrl));
-    assert.equal(first.status, 200);
+    assert.equal(first.status, 200, await first.clone().text());
     assert.deepEqual((await first.json()).metas.map(meta => meta.id), ["cbx_821"]);
     assert.deepEqual(primaryPages, [1]);
     assert.deepEqual(secondaryPages, [1]);
