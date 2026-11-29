@@ -5,7 +5,7 @@ const API_BASES = [
 const PAGE_SIZE = 25;
 
 function headers(base) {
-  const origin = new URL(base).origin;
+  const origin = base.replace(/\/api\/v4$/, "");
   return {
     accept: "application/json",
     "accept-language": "ar",
@@ -81,15 +81,14 @@ function mapPreview(item, type) {
 }
 
 async function fetchSearchHost(base, type, page, catalogId) {
-  const params = new URLSearchParams({
-    page_size: String(PAGE_SIZE),
-    page_number: String(page),
-    term: ""
-  });
-  if (catalogId.startsWith("most-viewed-")) params.set("sort", "views");
-  else params.set("sort", "release_date");
-  if (catalogId.startsWith("action-")) params.set("genre", "Action");
-  const data = await fetchJson(base + "/search?" + params.toString());
+  const params = [
+    "page_size=" + PAGE_SIZE,
+    "page_number=" + page,
+    "term=",
+    "sort=" + encodeURIComponent(catalogId.startsWith("most-viewed-") ? "views" : "release_date")
+  ];
+  if (catalogId.startsWith("action-")) params.push("genre=Action");
+  const data = await fetchJson(base + "/search?" + params.join("&"));
   if (!Array.isArray(data?.results)) throw new Error("CinemaBox search returned invalid results");
   return data.results.filter(item => item?.id != null && normalizeType(item) === type);
 }
