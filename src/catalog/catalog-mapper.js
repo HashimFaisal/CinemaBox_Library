@@ -15,11 +15,11 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
     info.first_air_date || info.firstAirDate || info.air_date || info.airDate ||
     info.premiere_date || info.premiereDate || info.premiered || info.year ||
-    info.release_info || info.releaseInfo || info.release || info.year_of_release ||
+    info.released || info.release_info || info.releaseInfo || info.release || info.year_of_release ||
     item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
     item.first_air_date || item.firstAirDate || item.air_date || item.airDate ||
     item.premiere_date || item.premiereDate || item.premiered || item.year ||
-    item.release_info || item.releaseInfo || item.release || item.year_of_release
+    item.released || item.release_info || item.releaseInfo || item.release || item.year_of_release
   );
   // Catalog responses stay lightweight previews, matching Nuvio's catalog flow.
   // Missing release years are not hydrated with per-item detail requests; /meta owns full details.
