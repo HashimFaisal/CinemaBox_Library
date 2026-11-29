@@ -342,6 +342,12 @@ async function getSeriesDetails(item) {
     : info;
   return { info: enrichedInfo, episodes: collected, complete: everySeasonResolved };
 }
+function firstMetadataValue(...values) {
+  return values.find(value => value != null &&
+    (typeof value !== "string" || value.trim() !== "") &&
+    (!Array.isArray(value) || value.length > 0) &&
+    (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 0));
+}
 function metadataTextList(value) {
   const textOf = entry => typeof entry === "string" ? entry :
     entry?.name || entry?.title || entry?.full_name || entry?.english_name ||
@@ -373,14 +379,15 @@ function metadataPeople(value, requestUrl) {
   }).filter(Boolean);
 }
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
-  const country = metadataTextList(info.country || info.countries).join(", ");
-  const language = metadataTextList(info.language || info.languages).join(", ");
-  const directors = metadataTextList(info.director || info.directors);
-  const writers = metadataTextList(info.writer || info.writers);
-  const cast = metadataTextList(info.cast || info.actors);
+  const country = metadataTextList(firstMetadataValue(info.country, info.countries)).join(", ");
+  const language = metadataTextList(firstMetadataValue(info.language, info.languages)).join(", ");
+  const directors = metadataTextList(firstMetadataValue(info.director, info.directors));
+  const writers = metadataTextList(firstMetadataValue(info.writer, info.writers));
+  const castSource = firstMetadataValue(info.cast, info.actors);
+  const cast = metadataTextList(castSource);
   const ratingValue = info.rating?.value ?? info.rating?.score ??
     info.imdbRating ?? info.imdb_rating ?? (typeof info.rating === "object" ? undefined : info.rating);
-  const castPeople = metadataPeople(info.cast || info.actors, requestUrl);
+  const castPeople = metadataPeople(castSource, requestUrl);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdb || undefined,
