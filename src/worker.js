@@ -836,6 +836,50 @@ async function buildCatalog(requestUrl, type, extras, catalog) {
   await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
   return { metas: collected.slice(skip, skip + PAGE_SIZE) };
 }
+function mergeExternalMetaFallback(sourceMeta, externalMeta) {
+  if (!sourceMeta || !externalMeta || typeof externalMeta !== "object") return sourceMeta;
+  const merged = { ...sourceMeta };
+  const fallbackFields = [
+    "poster", "background", "logo", "description", "releaseInfo", "released",
+    "runtime", "genres", "director", "writer", "cast", "country", "language",
+    "awards", "website", "status", "lastAirDate", "ageRating", "imdbRating",
+    "trailers", "links"
+  ];
+  for (const field of fallbackFields) {
+    const current = merged[field];
+    const missing = current == null || current === "" ||
+      (Array.isArray(current) && current.length === 0);
+    const fallback = externalMeta[field];
+    if (missing && fallback != null && fallback !== "" &&
+        (!Array.isArray(fallback) || fallback.length > 0)) {
+      merged[field] = fallback;
+    }
+  }
+  // Source identity and native CinemaBox episode data always remain authoritative.
+  merged.id = sourceMeta.id;
+  merged.type = sourceMeta.type;
+  merged.name = sourceMeta.name;
+  if (sourceMeta.videos?.length) merged.videos = sourceMeta.videos;
+  if (sourceMeta.app_extras) merged.app_extras = sourceMeta.app_extras;
+  return merged;
+}
+async function enrichSourceMetaFromCinemeta(sourceMeta, info, type) {
+  const directId = String(info?.imdb_id || info?.imdb || "").trim();
+  let imdbId = /^tt\\d{7,10}$/i.test(directId) ? directId : "";
+  if (!imdbId) {
+    const match = await findImdbMeta(type, sourceMeta.name, sourceMeta.releaseInfo).catch(() => null);
+    if (/^tt\\d{7,10}$/i.test(String(match?.id || ""))) imdbId = match.id;
+  }
+  if (!imdbId) return sourceMeta;
+  try {
+    const payload = await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(imdbId) + ".json");
+    const externalMeta = payload?.meta;
+    if (!externalMeta || externalMeta.type !== type) return sourceMeta;
+    return mergeExternalMetaFallback(sourceMeta, externalMeta);
+  } catch (_) {
+    return sourceMeta;
+  }
+}
 async function loadCachedExternalSourceMeta(type, id, requestUrl) {
   if (typeof caches === "undefined" || !caches.default) return null;
   const key = new Request(new URL("/__internal/external-meta/" + MANIFEST.version + "/" +
@@ -1037,7 +1081,7 @@ export default {
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
             ["TV", "SERIES", "SHOW"].includes(kind);
           if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
-          return json({ meta: buildSourceMeta(id, type, info, request.url, episodes) });
+          const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);\n          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type);\n          return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (/^tmdb:\d+$/i.test(id)) {
