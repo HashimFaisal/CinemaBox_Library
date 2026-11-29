@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check src/worker.js && node --check \"functions/[[path]].js\" && node --check scripts/live-catalog-audit.mjs && node --check scripts/live-series-seasons-audit.mjs && node --check scripts/live-season-feed-probe.mjs && node --check scripts/live-external-series-probe.mjs",
+    "check": "node --check src/worker.js && node --check \"functions/[[path]].js\" && node --check scripts/live-catalog-audit.mjs && node --check scripts/live-series-seasons-audit.mjs && node --check scripts/live-season-feed-probe.mjs && node --check scripts/live-external-series-probe.mjs && node --check scripts/live-post-info-sample.mjs",
     "test": "node --test",
     "deploy": "wrangler pages project create cinemabox-library --production-branch main || true; wrangler pages deploy public --project-name cinemabox-library --branch main"
   },

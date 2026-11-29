@@ -138,6 +138,14 @@ async function inspect(host, item, profile) {
       initialStatus: initial.status,
       actualTitle: info?.title || null,
       currentSeasonId: currentSeasonId == null ? null : String(currentSeasonId),
+      releaseDate: info?.release_date ?? info?.releaseDate ?? null,
+      ratingValue: info?.rating?.value ?? null,
+      ratingAge: info?.rating?.age ?? null,
+      ratingSources: Array.isArray(info?.rating?.sources)
+        ? info.rating.sources.map(source => ({
+            title: source?.title || source?.name || null,
+            value: source?.value ?? source?.rating ?? null
+          })) : [],
       infoSeasonKeys: info ? Object.keys(info).filter(key => /season/i.test(key)) : [],
       initialSeasonIds: initialSeasons.map(row => row.id),
       scopedStatus: scoped?.status ?? null,
