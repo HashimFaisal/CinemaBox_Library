@@ -1133,6 +1133,61 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
   }
 });
 
+test("series metadata merges partial episode lists from both API hosts", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname + url.pathname);
+    if (url.pathname === "/api/v4/shows/shows/dynamic/17952") {
+      return Response.json({
+        post_info: { id: "17952", type: "SERIES", title: "Host Merge Test" },
+        sections: [{ section_type: "seasons", title: "Seasons", data: [
+          { id: 6301, type: "season", title: "Season 1", season_number: 1 }
+        ] }]
+      });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/6301") {
+      if (url.hostname === "pucinema.albox.co") {
+        return Response.json({ episodes: [
+          { id: 63011, episode_number: 1, title: "Episode 1" }
+        ] });
+      }
+      return Response.json({ episodes: [
+        { id: 63011, episode_number: 1, title: "Episode 1" },
+        { id: 63012, episode_number: 2, title: "Episode 2" }
+      ] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.19/series/17952");
+    await globalThis.caches.default.put(cacheKey, Response.json({
+      id: "17952", type: "SERIES", title: "Host Merge Test",
+      _cinemaboxDetails: true, _cinemaboxSeriesVideos: false,
+      _cinemaboxSourceId: "17952"
+    }));
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/series/cbx_17952.json"
+    ));
+    assert.equal(response.status, 200);
+    const meta = (await response.json()).meta;
+    assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [[1, 1], [1, 2]]);
+    assert.ok(calls.includes("pucinema.albox.co/api/v4/shows/seasons/player/6301"));
+    assert.ok(calls.includes("cinema.albox.co/api/v4/shows/seasons/player/6301"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("series metadata returns every episode across all published seasons", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
