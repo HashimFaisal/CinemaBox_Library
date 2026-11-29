@@ -160,6 +160,12 @@ test("all ten native CinemaBox home sections return items without bulk IMDb titl
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections } });
+    if (url.pathname === "/api/v4/home/section/section-1010/more") {
+      return Response.json({
+        results: [{ id: "1010", type: "SERIES", title: "Cartoon Series", imdb_id: "tt2010000" }],
+        pagination: { current_page: 1, total_pages: 1 }
+      });
+    }
     const detail = url.pathname.match(/\/shows\/shows\/dynamic\/(\d+)$/);
     if (detail) {
       const section = sections.find(entry => entry.data[0].id === detail[1]);
