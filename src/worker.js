@@ -867,7 +867,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const seenMeta = new Set(state.seenMetaIds.map(String));
     let scannedPages = 0;
     while ((remainingSkip > 0 || state.buffer.length < PAGE_SIZE) &&
-        !state.done && scannedPages < 16) {
+        !state.done && scannedPages < 20) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
