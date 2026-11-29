@@ -60,7 +60,9 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   }
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
   state.seenSourceIds = Array.isArray(state.seenSourceIds) ? state.seenSourceIds : [];
+  state.seenMetaIds = Array.isArray(state.seenMetaIds) ? state.seenMetaIds : [];
   const seen = new Set(state.seenSourceIds.map(String));
+  const seenMeta = new Set(state.seenMetaIds.map(String));
   let scannedPages = 0;
   while (state.buffer.length < pageSize && !state.done && scannedPages < 5) {
     const page = await fetchPage(catalog, state.nextPage);
@@ -75,13 +77,19 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     });
     const mapped = await mapLimit(candidates, 6, item =>
       mapHomeItem(item, catalog, "", item, requestUrl));
-    state.buffer.push(...sortByReleaseYearDesc(mapped.filter(Boolean)));
+    const uniqueMapped = mapped.filter(meta => {
+      if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
+      seenMeta.add(String(meta.id));
+      return true;
+    });
+    state.buffer.push(...sortByReleaseYearDesc(uniqueMapped));
     if (page.totalPages > 0 ? page.currentPage >= page.totalPages : page.items.length < pageSize) {
       state.done = true;
     }
   }
   const metas = state.buffer.splice(0, pageSize);
   state.seenSourceIds = [...seen].slice(-1000);
+  state.seenMetaIds = [...seenMeta].slice(-1000);
   await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
   return { metas };
 }
