@@ -1384,7 +1384,7 @@ test("CinemaBox metadata fills missing fields from Cinemeta without replacing so
       return Response.json({ post_info: {
         id: "18890", type: "MOVIE", title: "CinemaBox Original Title",
         imdb_id: "tt0133093", description: "CinemaBox description",
-        rating: 8.6, 
+        genres: ["Action"], rating: 8.6, 
       }});
     }
     if (url.hostname === "v3-cinemeta.strem.io" &&
@@ -3437,7 +3437,7 @@ test("complete movie catalogs pass search and genre filters to CinemaBox native 
       return Response.json({
         results: [{
           id: 48001, type: "MOVIE", title: "Matrix Action",
-          imdb_id: "tt0133093", year: 1999, genres: ["Action"]
+          imdb_id: "tt0133093", year: 1999
         }],
         pagination: { current_page: 1, total_pages: 1 }
       });
