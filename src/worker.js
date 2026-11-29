@@ -1163,16 +1163,27 @@ export default {
           let payload = null;
           try { payload = JSON.parse(body); } catch (_) {}
           const extracted = payload ? extractSeriesSections(payload) : { seasons: [], directEpisodes: [] };
+          const bodyPreview = payload ? undefined : body
+            .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+            .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/\\s+/g, " ").trim().slice(0, 240);
           return {
             label,
             status: response.status,
             contentType: response.headers.get("content-type"),
             server: response.headers.get("server"),
             cfRay: response.headers.get("cf-ray"),
+            cfMitigated: response.headers.get("cf-mitigated"),
+            cfCacheStatus: response.headers.get("cf-cache-status"),
+            cfVisitor: response.headers.get("cf-visitor"),
+            retryAfter: response.headers.get("retry-after"),
+            location: response.headers.get("location"),
             validJson: Boolean(payload && typeof payload === "object"),
             title: payload?.post_info?.title || null,
             seasonIds: extracted.seasons.map(season => String(season.id)),
-            seasonCount: extracted.seasons.length
+            seasonCount: extracted.seasons.length,
+            bodyPreview
           };
         } catch (error) {
           return { label, error: String(error?.message || error).slice(0, 180) };
@@ -1183,7 +1194,7 @@ export default {
       results.push(await probe("termux_success_headers", termuxHeaders));
       results.push(await probe("apk_public_headers", appPublicHeaders));
       return json({
-        diagnostic: "temporary-header-compare-17950-v1",
+        diagnostic: "temporary-header-compare-17950-v2",
         results
       }, 200, { "cache-control": "no-store" });
     }
