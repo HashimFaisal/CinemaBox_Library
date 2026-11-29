@@ -1,6 +1,6 @@
 export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, deps) {
   const {
-    matchesGenre, yearOf, getHomeReleaseYear, findImdbMeta,
+    matchesGenre, yearOf, dateTextOf, getHomeReleaseYear, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   } = deps;
   // Match Nuvio's catalog flow: catalog requests return preview metadata only.
@@ -12,9 +12,9 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   if (!title) return null;
   let year = yearOf(
     info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
-    info.first_air_date || info.premiered || info.year ||
+    info.first_air_date || info.firstAirDate || info.premiered || info.year ||
     item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
-    item.first_air_date || item.premiered || item.year
+    item.first_air_date || item.firstAirDate || item.premiered || item.year
   );
   // Home previews omit release dates for many items. Resolve only missing years,
   // with the caller's bounded mapLimit concurrency, and cache the small result.
@@ -69,7 +69,7 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     posterShape,
     description: info.description || item.description || undefined,
     releaseInfo: year || yearOf(matched?.releaseInfo) || undefined,
-    released: released == null ? undefined : String(released),
+    released: dateTextOf(released),
     runtime: runtime == null ? undefined : String(runtime),
     status: status == null ? undefined : String(status),
     genres: genreNames(info, item),
