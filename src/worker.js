@@ -1081,7 +1081,9 @@ export default {
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
             ["TV", "SERIES", "SHOW"].includes(kind);
           if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
-          const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);\n          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type);\n          return json({ meta: enrichedMeta });
+          const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type);
+          return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
       if (/^tmdb:\d+$/i.test(id)) {
