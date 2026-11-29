@@ -217,8 +217,7 @@ function extractSeriesSections(payload) {
     ...rowsOf(seasonSection?.results)
   ].filter(season => season && season.id != null &&
     (isSeason(season) || !markerOf(season) ||
-      String(season?.section_type || "").toLowerCase().includes("season")));
-  const seasons = [];
+      String(season?.section_type || "").toLowerCase().includes("season")));  const seasons = [];
   const seasonIds = new Set();
   for (const season of [...explicitSeasonCards, ...declaredSeasons]) {
     const id = String(season.id);
@@ -437,8 +436,7 @@ function metadataTextList(value) {
   if (Array.isArray(value)) return value.map(textOf)
     .map(value => String(value).trim()).filter(Boolean);
   if (typeof value === "string") return value.split(/[,|]/).map(value => value.trim()).filter(Boolean);
-  if (value && typeof value === "object") {
-    const name = textOf(value);
+  if (value && typeof value === "object") {    const name = textOf(value);
     return name ? [String(name).trim()] : [];
   }
   return [];
@@ -657,8 +655,7 @@ function metadataGenres(info, item) {
 }
 function canonicalGenre(value) {
   const normalized = normalizeTitle(value);
-  const aliases = {
-    "sci fi": "science fiction", "scifi": "science fiction",
+  const aliases = {    "sci fi": "science fiction", "scifi": "science fiction",
     "science fiction": "science fiction", "suspense": "thriller",
     "cartoon": "animation", "cartoons": "animation",
     "tv show": "television", "tv shows": "television", "television": "television"
@@ -877,8 +874,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       } else {
         try {
           sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage);
-        } catch (error) {
-          // Some native home shelves expose only their preview items and reject
+        } catch (error) {          // Some native home shelves expose only their preview items and reject
           // the paginated route. Keep the valid preview instead of failing the
           // entire catalog; still surface the error when no items were mapped.
           if (state.buffer.length > 0) {
@@ -1097,8 +1093,7 @@ async function cachedResponse(request, loader) {
   const keyUrl = new URL(request.url);
   keyUrl.searchParams.set("__catalog_version", MANIFEST.version);
   const key = new Request(keyUrl.toString(), request);
-  const hit = await cache.match(key);
-  if (hit) return hit;
+  const hit = await cache.match(key);  if (hit) return hit;
   const response = await loader();
   if (response.ok && !String(response.headers.get("cache-control") || "").includes("no-store")) await cache.put(key, response.clone());
   return response;
@@ -1116,6 +1111,50 @@ export default {
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
     // Temporary Hrins comparison for series 17950. Values from the network
     // status response are forwarded upstream but never exposed in this diagnostic.
+    // Temporary fixed-scope diagnostic: compare direct-IP routing with the public hostname.
+    if (url.pathname === "/__debug/direct-ip/17950") {
+      const targets = [
+        { label: "https_direct_ip", url: "https://194.135.90.198/api/v4/shows/shows/dynamic/17950" },
+        { label: "http_direct_ip", url: "http://194.135.90.198/api/v4/shows/shows/dynamic/17950" }
+      ];
+      const probes = await Promise.all(targets.map(async target => {
+        try {
+          const response = await fetch(target.url, { headers: {
+            host: "cinema.albox.co",
+            accept: "application/json",
+            "accept-language": "ar",
+            "user-agent": "CinemaBox-Library/0.1",
+            "device-id": "cinemabox-library",
+            "device-model": "Android",
+            "device-os-version": "16",
+            "device-store": "googleplay",
+            "app-version": "4.6.12",
+            "x-hide-sensitive-content": "true",
+            "x-local-before": "false",
+            referer: "https://cinema.albox.co/",
+            origin: "https://cinema.albox.co"
+          }});
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [] };
+          return {
+            label: target.label,
+            status: response.status,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            title: payload?.post_info?.title || null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            bodyPreview: payload ? undefined : body.slice(0, 220)
+          };
+        } catch (error) {
+          return { label: target.label, error: String(error?.message || error).slice(0, 240) };
+        }
+      }));
+      return json({ diagnostic: "temporary-direct-ip-17950-v1", probes },
+        200, { "cache-control": "no-store" });
+    }
     if (url.pathname === "/__debug/hrins/17950") {
       const baseHeaders = {
         accept: "application/json",
@@ -1317,8 +1356,7 @@ export default {
         });
         const contentType = upstream.headers.get("content-type") || "";
         if (!contentType.toLowerCase().startsWith("image/")) {
-          return new Response("Upstream did not return an image", {
-            status: 502, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
+          return new Response("Upstream did not return an image", {            status: 502, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" }
           });
         }
         const headers = new Headers(upstream.headers);
