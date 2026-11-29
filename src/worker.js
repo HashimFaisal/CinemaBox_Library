@@ -268,6 +268,10 @@ function metadataTextList(value) {
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const country = metadataTextList(info.country || info.countries).join(", ");
   const language = metadataTextList(info.language || info.languages).join(", ");
+  const directors = metadataTextList(info.director || info.directors);
+  const writers = metadataTextList(info.writer || info.writers);
+  const cast = metadataTextList(info.cast || info.actors);
+  const rating = info.rating?.value ?? info.rating ?? info.imdbRating;
   const meta = {
     id, type, name: String(info.title || ""),
     poster: proxyCinemaBoxImage(info.image || info.poster, requestUrl) || undefined,
@@ -278,18 +282,16 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
       info.releaseYear || info.first_air_date || info.premiered || info.year) || undefined,
     runtime: info.runtime == null ? undefined : String(info.runtime),
     genres: genreNames(info, info),
-    director: metadataTextList(info.director || info.directors),
-    writer: metadataTextList(info.writer || info.writers),
-    cast: metadataTextList(info.cast || info.actors),
+    director: directors.length ? directors : undefined,
+    writer: writers.length ? writers : undefined,
+    cast: cast.length ? cast : undefined,
     country: country || undefined,
     language: language || undefined,
     awards: info.awards || undefined,
     website: info.website || undefined,
     status: info.status || undefined,
     ageRating: info.age_rating || info.ageRating || info.certification || undefined,
-    imdbRating: info.rating?.value == null
-      ? (info.imdbRating == null ? undefined : String(info.imdbRating))
-      : String(info.rating.value)
+    imdbRating: rating == null ? undefined : String(rating)
   };
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
