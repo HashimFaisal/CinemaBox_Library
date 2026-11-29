@@ -837,12 +837,20 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
     put: async (request, response) => { cache.set(request.url, response.clone()); }
   }};
   const records = [
-    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: ["Director One"], writer: ["Writer One"], cast: [{ name: "Actor One", character: "Hero", photo: "https://img.test/actor-one.jpg" }], country: "USA", language: "English", age_rating: "PG-13" },
-    { id: "202", type: "TV", title: "TMDB Series", tmdb_id: 1399, image: "https://img.test/series.jpg", description: "Series details",
+    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, imdb_id: "tt0133093", image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: ["Director One"], writer: ["Writer One"], cast: [{ name: "Actor One", character: "Hero", photo: "https://img.test/actor-one.jpg" }], country: "USA", language: "English", age_rating: "PG-13" },
+    { id: "202", type: "TV", title: "TMDB Series", tmdb_id: 1399, imdb_id: "tt0944947", image: "https://img.test/series.jpg", description: "Series details",
       sections: [{ section_type: "seasons", title: "Seasons", data: [{ id: 6138, type: "season", title: "1" }] }] }
   ];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
+    if (url.hostname === "v3-cinemeta.strem.io" && url.pathname.startsWith("/meta/")) {
+      const [, , type, imdbId] = url.pathname.split("/");
+      return Response.json({ meta: {
+        id: imdbId.replace(/\.json$/, ""), type, name: "Cinemeta Fallback Title",
+        poster: "https://img.test/cinemeta-fallback-poster.jpg",
+        background: "https://img.test/cinemeta-fallback-background.jpg"
+      }});
+    }
     const detail = url.pathname.match(/\/shows\/shows\/dynamic\/(\d+)$/);
     if (detail) {
       const record = records.find(item => item.id === detail[1]);
@@ -868,7 +876,10 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
       assert.equal(body.meta.type, type);
       assert.equal(body.meta.name, record.title);
       assert.equal(body.meta.description, record.description);
+      assert.equal(body.meta.name, record.title, "CinemaBox title remains authoritative");
+      assert.equal(body.meta.background, "https://img.test/cinemeta-fallback-background.jpg");
       if (type === "movie") {
+        assert.equal(body.meta.poster, "https://img.test/movie.jpg", "CinemaBox artwork remains authoritative");
         assert.equal(body.meta.runtime, "2h 10min");
         assert.deepEqual(body.meta.director, ["Director One"]);
         assert.deepEqual(body.meta.writer, ["Writer One"]);
