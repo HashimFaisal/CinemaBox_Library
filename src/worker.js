@@ -305,7 +305,7 @@ async function getSeriesDetails(item) {
         for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
           const episode = rows[episodeIndex];
           const title = String(episode?.title || "");
-          const titleNumber = title.match(/episode\\s*0*(\\d+)/i)?.[1];
+          const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
           const episodeNumber = Number(
             episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
           ) || episodeIndex + 1;
