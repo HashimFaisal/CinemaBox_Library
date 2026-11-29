@@ -762,6 +762,60 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
 });
 
 
+test("IMDb IDs from CinemaBox catalogs resolve native CinemaBox seasons and episodes", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/39/shows/more") {
+      return Response.json({
+        results: [{ id: 17950, type: "SERIES", title: "Native Cartoon", imdb_id: "tt7654321", year: "2024" }],
+        pagination: { current_page: 1, total_pages: 1 }
+      });
+    }
+    if (url.pathname === "/api/v4/shows/shows/dynamic/17950") {
+      return Response.json({
+        post_info: { id: "17950", type: "SERIES", title: "Native Cartoon", imdb_id: "tt7654321" },
+        sections: [{ title: "Seasons", section_type: "seasons", data: [
+          { id: 6138, card_type: "seasonPoster", title: "1", season_number: 1 }
+        ] }]
+      });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/6138") {
+      return Response.json({ episodes: [
+        { id: 146037, episode_number: 1, title: "Episode 01" },
+        { id: 146038, episode_number: 2, title: "Episode 02" }
+      ] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const catalogResponse = await worker.fetch(new Request(
+      "https://example.test/catalog/series/cinemabox-cartoon.json"
+    ));
+    assert.equal(catalogResponse.status, 200);
+    const catalog = await catalogResponse.json();
+    assert.equal(catalog.metas[0].id, "tt7654321");
+    const metaResponse = await worker.fetch(new Request(
+      "https://example.test/meta/series/tt7654321.json"
+    ));
+    assert.equal(metaResponse.status, 200);
+    const meta = (await metaResponse.json()).meta;
+    assert.equal(meta.name, "Native Cartoon");
+    assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [[1, 1], [1, 2]]);
+    assert.equal(meta.videos[0].id, "tt7654321:1:1");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("series metadata resolves seasons into Nuvio videos without exposing playback URLs", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
