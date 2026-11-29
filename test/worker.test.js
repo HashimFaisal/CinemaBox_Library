@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { onRequest } from "../functions/[[path]].js";
+import { HOME_CATALOGS, VERIFIED_SOURCE_CATALOGS } from "../src/catalog/catalog-definitions.js";
 
 test("health endpoint responds with service identity", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"));
@@ -2955,6 +2956,79 @@ test("native home shelves separate every recognized movie and series type alias"
     assert.deepEqual(seriesMetas.map(meta => meta.name), [
       "Series alias must not enter movie shelf"
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("all 49 public catalogs resolve their configured source route and isolate media types", async () => {
+  const originalFetch = globalThis.fetch;
+  const catalogs = [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS];
+  assert.equal(catalogs.length, 49);
+  const requestedPaths = [];
+  let activeCatalog = null;
+  let activeIndex = 0;
+
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    requestedPaths.push(url.pathname);
+    const expectedType = activeCatalog.type;
+    const matchingRow = expectedType === "movie"
+      ? { id: 900000 + activeIndex * 2, content_type: "FEATURE_FILM",
+          title: "Matrix match " + activeCatalog.id, year: 2024 }
+      : { id: 900000 + activeIndex * 2, media_type: "TV_SHOW",
+          title: "Matrix match " + activeCatalog.id, year: 2024 };
+    const oppositeRow = expectedType === "movie"
+      ? { id: 900001 + activeIndex * 2, media_type: "TV_SHOW",
+          title: "Wrong series " + activeCatalog.id, year: 2023 }
+      : { id: 900001 + activeIndex * 2, content_type: "FEATURE_FILM",
+          title: "Wrong movie " + activeCatalog.id, year: 2023 };
+
+    if (url.pathname === "/api/v4/home" && activeCatalog.source === "home") {
+      return Response.json({ Discover: { sections: [{
+        id: "matrix-" + activeCatalog.id,
+        title: activeCatalog.sectionNames[0],
+        data: []
+      }] } });
+    }
+    if (url.pathname === "/api/v4/home/section/matrix-" + activeCatalog.id + "/more") {
+      return Response.json({ results: [matchingRow, oppositeRow],
+        pagination: { current_page: 1, total_pages: 1 } });
+    }
+
+    let expectedPath = "";
+    if (activeCatalog.source === "category") {
+      expectedPath = "/api/v4/categories/" + activeCatalog.categoryId + "/shows/more";
+    } else if (activeCatalog.source === "genre") {
+      expectedPath = "/api/v4/shows/genres/" + activeCatalog.genreId + "/shows/more";
+    } else if (activeCatalog.source === "collection") {
+      expectedPath = "/api/v4/shows/collections/" + activeCatalog.collectionId + "/more";
+    }
+    if (expectedPath && url.pathname === expectedPath) {
+      return Response.json({ results: [matchingRow, oppositeRow],
+        pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request for " + activeCatalog.id + ": " + url.href);
+  };
+
+  try {
+    for (let index = 0; index < catalogs.length; index++) {
+      activeCatalog = catalogs[index];
+      activeIndex = index;
+      requestedPaths.length = 0;
+      const response = await worker.fetch(new Request(
+        "https://example.test/catalog/" + activeCatalog.type + "/" + activeCatalog.id + ".json"
+      ));
+      assert.equal(response.status, 200, activeCatalog.id + " returned a non-200 response");
+      const body = await response.json();
+      assert.deepEqual(
+        body.metas.map(meta => meta.name),
+        ["Matrix match " + activeCatalog.id],
+        activeCatalog.id + " should return only its configured media type"
+      );
+      assert.ok(requestedPaths.length > 0, activeCatalog.id + " made no source requests");
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
