@@ -61,6 +61,8 @@ test("native home shelf catalog returns preview metadata without fetching full p
       data: [{
         id: "81001", type: "MOVIE", title: "Preview title", year: 2023,
         image: "https://img.test/preview.jpg", background_image: "https://img.test/backdrop.jpg",
+        landscapePoster: "https://img.test/landscape.jpg", logo: "https://img.test/logo.png",
+        posterShape: "landscape", released: "2023-04-15", runtime: 112, status: "Released",
         description: "Preview description", rating: 8.4, genres: ["Drama"]
       }]
     }] } });
@@ -82,7 +84,15 @@ test("native home shelf catalog returns preview metadata without fetching full p
     assert.equal(meta.releaseInfo, "2023");
     assert.equal(meta.description, "Preview description");
     assert.equal(meta.poster, "https://img.test/preview.jpg");
+    assert.equal(meta.banner, "https://img.test/backdrop.jpg");
     assert.equal(meta.background, "https://img.test/backdrop.jpg");
+    assert.equal(meta.landscapePoster, "https://img.test/landscape.jpg");
+    assert.equal(meta.logo, "https://img.test/logo.png");
+    assert.equal(meta.posterShape, "landscape");
+    assert.equal(meta.released, "2023-04-15");
+    assert.equal(meta.runtime, "112");
+    assert.equal(meta.status, "Released");
+    assert.deepEqual(meta.genres, ["Drama"]);
     assert.equal(meta.imdbRating, "8.4");
     assert.equal(calls.filter(path => path.includes("/shows/shows/dynamic/")).length, 0);
     assert.equal(await globalThis.caches.default.match(new Request(
