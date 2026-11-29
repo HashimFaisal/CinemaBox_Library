@@ -117,7 +117,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.42",
+  version: "1.4.43",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -132,7 +132,7 @@ export const MANIFEST = {
     extra: [
       { name: "skip", isRequired: false },
       { name: "search", isRequired: false },
-      { name: "genre", isRequired: false }
+      { name: "genre", isRequired: false, options: GENRE_OPTIONS }
     ]
   }))
 };
