@@ -87,7 +87,7 @@ test("native home shelf catalog returns preview metadata without fetching full p
     assert.equal(calls.filter(path => path.includes("/shows/shows/dynamic/")).length, 0);
     assert.equal(await globalThis.caches.default.match(new Request(
       "https://example.test/__internal/source-meta/1.4.16/movie/81001"
-    )), undefined, "cbx_ preview rows should not create eager source-meta cache entries");
+    )), null, "cbx_ preview rows should not create eager source-meta cache entries");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
