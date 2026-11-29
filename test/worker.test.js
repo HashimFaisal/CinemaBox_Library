@@ -3759,3 +3759,39 @@ test("CinemaBox does not expose generic provider scores as IMDb ratings", async 
     globalThis.caches = originalCaches;
   }
 });
+
+
+test("CinemaBox name-only cast, director, and writer credits still produce Nuvio people cards", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/shows/shows/dynamic/77883")) {
+      return Response.json({ post_info: {
+        id: 77883, type: "MOVIE", title: "Name Only Credits",
+        cast: ["Actor One", "Actor Two"],
+        directors: ["Director One"],
+        writers: "Writer One, Writer Two"
+      }});
+    }
+    throw new Error("Unexpected name-only credits request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_77883.json"
+    ));
+    assert.equal(response.status, 200);
+    const { meta } = await response.json();
+    assert.deepEqual(meta.app_extras.cast, [
+      { name: "Actor One" }, { name: "Actor Two" }
+    ]);
+    assert.deepEqual(meta.app_extras.directors, [{ name: "Director One" }]);
+    assert.deepEqual(meta.app_extras.writers, [
+      { name: "Writer One" }, { name: "Writer Two" }
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
