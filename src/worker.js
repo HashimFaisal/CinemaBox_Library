@@ -705,7 +705,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         seenMeta.add(String(meta.id));
         return true;
       });
-      state.buffer.push(...sortByReleaseYearDesc(uniqueMapped));
+      state.buffer.push(...uniqueMapped);
       if (sourcePage.totalPages > 0) {
         if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
       } else if (currentPage > 1 && sourceItems.length < SOURCE_PAGE_SIZE) {
