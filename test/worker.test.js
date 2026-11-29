@@ -1247,7 +1247,7 @@ test("short home preview shelves continue through the section pagination endpoin
     assert.equal(firstBody.metas.length, 31);
 
     const secondResponse = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies-new.json?skip=100"
+      "https://example.test/catalog/movie/cinemabox-movies-new.json?skip=31"
     ));
     assert.equal(secondResponse.status, 200);
     const secondBody = await secondResponse.json();
