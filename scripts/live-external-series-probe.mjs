@@ -43,6 +43,23 @@ async function inspect(target) {
       seasons: [...new Set(videos.map(video => video.season).filter(value => value != null))].sort((a,b)=>a-b)
     };
   }));
+  const nuvioSearch = await getJson(
+    "https://catalog.nuvio.tv/catalog/series/popular-series/search=" + q +
+    ".json?language=ar-IQ&region=IQ"
+  );
+  const nuvioCandidates = Array.isArray(nuvioSearch.payload?.metas)
+    ? nuvioSearch.payload.metas.slice(0, 5) : [];
+  const nuvioExact = nuvioCandidates.filter(meta => norm(meta.name) === norm(target.title));
+  const nuvioDetails = await Promise.all(nuvioExact.slice(0, 2).map(async meta => {
+    const result = await getJson("https://catalog.nuvio.tv/meta/series/" +
+      encodeURIComponent(meta.id) + ".json?language=ar-IQ&region=IQ");
+    const videos = result.payload?.meta?.videos || [];
+    return {
+      id: meta.id, name: meta.name, releaseInfo: meta.releaseInfo || null,
+      metaStatus: result.status, episodeCount: videos.length,
+      seasons: [...new Set(videos.map(video => video.season).filter(value => value != null))].sort((a,b)=>a-b)
+    };
+  }));
   const tvmazeSearch = await getJson("https://api.tvmaze.com/search/shows?q=" + q);
   const tvmazeCandidates = Array.isArray(tvmazeSearch.payload)
     ? tvmazeSearch.payload.slice(0, 5).map(row => row.show).filter(Boolean) : [];
@@ -66,6 +83,12 @@ async function inspect(target) {
       exactTitle: norm(item.name) === norm(target.title)
     })),
     cinemetaDetails,
+    nuvioSearchStatus: nuvioSearch.status,
+    nuvioCandidates: nuvioCandidates.map(meta => ({
+      id: meta.id, name: meta.name, releaseInfo: meta.releaseInfo || null,
+      exactTitle: norm(meta.name) === norm(target.title)
+    })),
+    nuvioExactDetails: nuvioDetails,
     tvmazeSearchStatus: tvmazeSearch.status,
     tvmazeCandidates: tvmazeCandidates.map(show => ({
       id: show.id, name: show.name, premiered: show.premiered || null,
