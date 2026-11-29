@@ -815,12 +815,9 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         return true;
       });
       state.buffer.push(...uniqueMapped);
-      if (sourcePage.totalPages > 0) {
-        if (sourcePage.currentPage >= sourcePage.totalPages) state.done = true;
-      } else if (currentPage > 1 && sourceItems.length < SOURCE_PAGE_SIZE) {
-        // The first home response is only a preview shelf (often 3–12 items),
-        // not proof that the paginated section has ended. Only infer the end
-        // from a short response after requesting the section pagination route.
+      // CinemaBox can return fewer rows than requested page_size while
+      // still having another page. Without total_pages, continue until empty.
+      if (sourcePage.totalPages > 0 && sourcePage.currentPage >= sourcePage.totalPages) {
         state.done = true;
       }
       if (currentPage >= 100) { state.done = true; break; }
