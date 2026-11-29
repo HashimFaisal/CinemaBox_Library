@@ -261,8 +261,12 @@ async function getSeriesDetails(item) {
         runtime: runtimeNumber || undefined,
         rating: Number.isFinite(ratingNumber) && ratingNumber > 0 ? ratingNumber : undefined,
         imdbId: /^tt\d{7,10}$/i.test(imdbEpisodeId) ? imdbEpisodeId : undefined,
-        imdbSeason: Number.isInteger(Number(episode?.imdbSeason)) ? Number(episode.imdbSeason) : undefined,
-        imdbEpisode: Number.isInteger(Number(episode?.imdbEpisode)) ? Number(episode.imdbEpisode) : undefined
+        imdbSeason: episode?.imdbSeason == null || episode.imdbSeason === "" ? undefined :
+          (Number.isInteger(Number(episode.imdbSeason)) && Number(episode.imdbSeason) >= 0
+            ? Number(episode.imdbSeason) : undefined),
+        imdbEpisode: episode?.imdbEpisode == null || episode.imdbEpisode === "" ? undefined :
+          (Number.isInteger(Number(episode.imdbEpisode)) && Number(episode.imdbEpisode) >= 0
+            ? Number(episode.imdbEpisode) : undefined)
       });
     }
   }
@@ -300,6 +304,7 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const rating = info.rating?.value ?? info.rating ?? info.imdbRating;
   const meta = {
     id, type, name: String(info.title || ""),
+    imdb_id: info.imdb_id || info.imdb || undefined,
     poster: proxyCinemaBoxImage(info.image || info.poster, requestUrl) || undefined,
     background: proxyCinemaBoxImage(info.background_image, requestUrl) || undefined,
     logo: proxyCinemaBoxImage(info.logo, requestUrl) || undefined,
