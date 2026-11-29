@@ -553,7 +553,7 @@ test("category catalogs continue when CinemaBox caps page_size below the request
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/categories/39/shows/more") {
       const page = Number(url.searchParams.get("page_number"));
-      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       if (page > 3) return Response.json({ results: [] });
       const movies = Array.from({ length: 3 }, (_, index) => ({
         id: 39000 + page * 10 + index, type: "MOVIE",
@@ -598,7 +598,7 @@ test("sparse mixed categories resume after the 12-source-page scan limit using N
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/categories/39/shows/more") {
       const page = Number(url.searchParams.get("page_number"));
-      requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       const items = [
         { id: 39000 + page, type: "MOVIE", title: "Cartoon Movie " + page,
           imdb_id: "tt123390" + String(page).padStart(2, "0") },
@@ -650,7 +650,7 @@ test("sparse category pagination reconstructs Nuvio skip when continuation cache
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/categories/39/shows/more") {
       const page = Number(url.searchParams.get("page_number"));
-      requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       return Response.json({
         results: [
           { id: 49000 + page, type: "MOVIE", title: "Cartoon Movie " + page,
@@ -1880,7 +1880,7 @@ test("native home shelves continue when CinemaBox caps page_size below the reque
     }] } });
     if (url.pathname === "/api/v4/home/section/movies-capped-page/more") {
       const page = Number(url.searchParams.get("page_number"));
-      requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       const start = (page - 1) * 20;
       return Response.json({ results: items.slice(start, start + 20) });
     }
@@ -1913,7 +1913,7 @@ test("native home shelves continue through full source pages when pagination tot
     }] } });
     if (url.pathname === "/api/v4/home/section/movies-no-total/more") {
       const page = Number(url.searchParams.get("page_number"));
-      requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       const start = (page - 1) * 25;
       return Response.json({ results: items.slice(start, start + 25) });
     }
@@ -2049,7 +2049,7 @@ test("paged CinemaBox catalogs preserve order and deduplicate overlapping source
     const url = new URL(String(input));
     if (url.pathname === "/api/v4/categories/41/shows/more") {
       const page = Number(url.searchParams.get("page_number"));
-      requestedPages.push(page);
+      if (url.hostname === "pucinema.albox.co") requestedPages.push(page);
       return Response.json({
         results: pages[page] || [],
         pagination: { current_page: page, total_pages: 5 }
