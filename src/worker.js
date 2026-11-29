@@ -364,6 +364,9 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     language: language || undefined,
     awards: info.awards || undefined,
     website: info.website || undefined,
+    trailers: Array.isArray(info.trailers) ? info.trailers : undefined,
+    links: Array.isArray(info.links) ? info.links : undefined,
+    behaviorHints: info.behaviorHints || info.behavior_hints || undefined,
     status: info.status || undefined,
     lastAirDate: dateTextOf(info.last_air_date || info.lastAirDate ||
       info.last_episode_to_air?.air_date || info.last_episode?.release_date),
