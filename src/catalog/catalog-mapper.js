@@ -26,9 +26,9 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     matchesGenre, yearOf, dateTextOf, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   } = deps;
-  // Match Nuvio's catalog flow: catalog requests return preview metadata only.
-  // Full CinemaBox post_info and series videos are resolved by the /meta resource
-  // when the user opens an item, so one unavailable detail endpoint cannot hide a shelf.
+  // Catalog rows are intentionally lightweight. Hydrate missing year/IMDb score
+  // from one cached post_info lookup per item, within the Worker's shared request budget.
+  // Series seasons and videos remain resolved by the /meta resource.
   let info = providedInfo || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || info.name || info.original_title || info.original_name ||
@@ -62,8 +62,7 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
       detailsLoaded = true;
     }
   }
-  // Catalog responses stay lightweight previews, matching Nuvio's catalog flow.
-  // Missing release years are not hydrated with per-item detail requests; /meta owns full details.
+  // Keep the catalog card compact; post_info supplies only missing metadata fields.
   const directImdb = String(info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
     item.imdb_id || item.imdbId || item.imdbID || item.imdb || "").trim();
   const directTmdb = String(

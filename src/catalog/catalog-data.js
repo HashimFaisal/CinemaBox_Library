@@ -55,23 +55,28 @@ export async function fetchHomeSectionPage(sectionId, pageNumber, deps) {
   const path = "/home/section/" + encodeURIComponent(sectionId) +
     "/more?page_size=" + pageSize + "&page_number=" + pageNumber;
   let lastError;
-  let emptyPage = null;
+  const pages = [];
   for (const base of apiBases) {
     try {
       const data = await fetchJson(base + path);
-      const items = extractSectionItems(data);
-      const page = {
-        items,
+      pages.push({
+        items: extractSectionItems(data),
         currentPage: Number(data.pagination?.current_page) || pageNumber,
         totalPages: Number(data.pagination?.total_pages) || 0,
-        pageSize: Number(data.pagination?.page_size || data.pagination?.per_page || data.pagination?.limit) || items.length
-      };
-      if (items.length) return page;
-      if (!emptyPage) emptyPage = page;
+        pageSize: Number(data.pagination?.page_size || data.pagination?.per_page || data.pagination?.limit) || extractSectionItems(data).length
+      });
     } catch (error) { lastError = error; }
   }
-  if (emptyPage) return emptyPage;
-  throw lastError || new Error("CinemaBox home section pagination unavailable");
+  if (!pages.length) throw lastError || new Error("CinemaBox home section pagination unavailable");
+  return {
+    items: mergeHostItems(pages.map(page => page.items)),
+    currentPage: Math.max(...pages.map(page => page.currentPage)),
+    // A host with unknown pagination may still have later pages. Do not let
+    // another host's smaller total_pages prematurely terminate the merged feed.
+    totalPages: pages.every(page => page.totalPages > 0)
+      ? Math.max(...pages.map(page => page.totalPages)) : 0,
+    pageSize: Math.max(0, ...pages.map(page => page.pageSize || page.items.length))
+  };
 }
 
 export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
@@ -88,24 +93,30 @@ export async function fetchPagedSourcePage(catalog, pageNumber, deps) {
       "/more?page_size=" + pageSize + "&page_number=" + pageNumber;
   }
   let lastError;
-  let emptyPage = null;
+  const pages = [];
   for (const base of apiBases) {
     try {
       const data = await fetchJson(base + path);
-      const items = Array.isArray(data.results) ? data.results : [];
-      const page = {
-        items,
+      pages.push({
+        items: Array.isArray(data.results) ? data.results : [],
         currentPage: Number(data.pagination?.current_page) || pageNumber,
         totalPages: Number(data.pagination?.total_pages) || 0,
-        pageSize: Number(data.pagination?.page_size || data.pagination?.per_page || data.pagination?.limit) || items.length,
+        pageSize: Number(data.pagination?.page_size || data.pagination?.per_page || data.pagination?.limit) || (Array.isArray(data.results) ? data.results.length : 0),
         info: data.info || null
-      };
-      if (items.length) return page;
-      if (!emptyPage) emptyPage = page;
+      });
     } catch (error) { lastError = error; }
   }
-  if (emptyPage) return emptyPage;
-  throw lastError || new Error("CinemaBox source catalog unavailable");
+  if (!pages.length) throw lastError || new Error("CinemaBox source catalog unavailable");
+  return {
+    items: mergeHostItems(pages.map(page => page.items)),
+    currentPage: Math.max(...pages.map(page => page.currentPage)),
+    // Only trust total_pages when both hosts provide it. Otherwise keep
+    // scanning until the merged response is empty or pagination is confirmed.
+    totalPages: pages.every(page => page.totalPages > 0)
+      ? Math.max(...pages.map(page => page.totalPages)) : 0,
+    pageSize: Math.max(0, ...pages.map(page => page.pageSize || page.items.length)),
+    info: pages.find(page => page.info)?.info || null
+  };
 }
 
 export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps) {

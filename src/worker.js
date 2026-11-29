@@ -154,7 +154,7 @@ async function fetchJson(url, options = {}) {
   }
   return response.json();
 }
-async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAULT_LANGUAGE) {
+async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAULT_LANGUAGE, requestBudget = null) {
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
   const params = new URLSearchParams({
     page_size: String(SOURCE_PAGE_SIZE), page_number: String(page), term: term || ""
@@ -164,6 +164,7 @@ async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAUL
   if (filters.sort) params.set("sort", filters.sort);
   const path = "/search?" + params.toString();
   const results = await Promise.allSettled(API_BASES.map(async base => {
+    if (requestBudget) requestBudget.used++;
     const data = await fetchJson(base + path, { language });
     if (!data || !Array.isArray(data.results)) {
       throw new Error("CinemaBox search returned an invalid results payload");
@@ -796,10 +797,11 @@ async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, st
   // Store only that exact cursor so a continuation cannot start at a false offset.
   await writeShelfState(requestUrl, catalogId, skip + metas.length, state);
 }
-async function fetchCinemaBoxHome(language = DEFAULT_LANGUAGE) {
-  const results = await Promise.allSettled(API_BASES.map(async base => ({
-    base, payload: await fetchJson(base + "/home", { language })
-  })));
+async function fetchCinemaBoxHome(language = DEFAULT_LANGUAGE, requestBudget = null) {
+  const results = await Promise.allSettled(API_BASES.map(async base => {
+    if (requestBudget) requestBudget.used++;
+    return { base, payload: await fetchJson(base + "/home", { language }) };
+  }));
   const successful = results.filter(result => result.status === "fulfilled")
     .map(result => result.value);
   if (!successful.length) {
@@ -880,23 +882,26 @@ function matchesCuratedCatalog(catalog, info, item) {
   }
   return true;
 }
-function catalogDataDeps(language = DEFAULT_LANGUAGE) {
+function catalogDataDeps(language = DEFAULT_LANGUAGE, requestBudget = null) {
   return {
     apiBases: API_BASES,
-    fetchJson: url => fetchJson(url, { language }),
+    fetchJson: url => {
+      if (requestBudget) requestBudget.used++;
+      return fetchJson(url, { language });
+    },
     pageSize: SOURCE_PAGE_SIZE,
     extractSectionItems: parseSectionItems
   };
 }
-const fetchHomeSectionPage = (sectionId, pageNumber, language = DEFAULT_LANGUAGE) =>
-  fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps(language));
-async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language = DEFAULT_LANGUAGE) {
+const fetchHomeSectionPage = (sectionId, pageNumber, language = DEFAULT_LANGUAGE, requestBudget = null) =>
+  fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps(language, requestBudget));
+async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language = DEFAULT_LANGUAGE, requestBudget = null) {
   if (catalog.source === "search") {
     const page = await cinemaBoxSearch(catalog.type, String(extras.search || ""),
       pageNumber, {
         categoryId: String(catalog.categoryId),
         genre: String(extras.genre || "")
-      }, language);
+      }, language, requestBudget);
     return {
       items: page.rows,
       currentPage: page.currentPage,
@@ -904,18 +909,18 @@ async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language =
       pageSize: page.pageSize
     };
   }
-  return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps(language));
+  return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps(language, requestBudget));
 }
-async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, detailBudget = null) {
+async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, requestBudget = null) {
   return buildNuvioPagedSourceCatalog(requestUrl, catalog, extras, {
     pageSize: PAGE_SIZE,
     sourcePageSize: SOURCE_PAGE_SIZE,
     fetchPage: (sourceCatalog, pageNumber, sourceExtras) =>
-      fetchPagedSourcePage(sourceCatalog, pageNumber, sourceExtras, language),
+      fetchPagedSourcePage(sourceCatalog, pageNumber, sourceExtras, language, requestBudget),
     readShelfState,
     writeShelfStateForNextPage,
     mapLimit,
-    mapHomeItem: (...args) => mapHomeItem(...args, false, detailBudget),
+    mapHomeItem: (...args) => mapHomeItem(...args, false, requestBudget, language),
     sortByReleaseYearDesc
   });
 }
@@ -953,20 +958,20 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
   }));
 }
 async function getCatalogDetails(item, type, requestUrl, language, budget) {
-  if (!budget || !Number.isInteger(budget.remaining) || budget.remaining <= 0 ||
-      item?.id == null) return null;
+  if (!budget || !(budget.detailCache instanceof Map) || item?.id == null) return null;
   const sourceId = String(item.id);
   const key = String(type) + ":" + sourceId;
-  if (budget.cache.has(key)) return budget.cache.get(key);
-  budget.remaining--;
+  if (budget.detailCache.has(key)) return budget.detailCache.get(key);
   const pending = (async () => {
     const cached = await readSourceMeta(type, sourceId, requestUrl);
     if (cached?._cinemaboxDetails && cached.title) return cached;
+    // Check cache before consuming the per-invocation subrequest budget.
+    if (budget.used >= budget.maxSubrequests) return null;
+    budget.used++;
     // The live audit found pucinema is the active metadata host; cinema.albox.co
-    // returned 404 for the same routes. Use one detail request per card and keep
-    // the alternate host for the normal metadata fallback path.
+    // returned 404 for the same routes. Use one detail request per card.
     try {
-      const data = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/" +
+      const data = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/"
         encodeURIComponent(sourceId), { language });
       const info = data?.post_info;
       if (!info || String(info.id) !== sourceId || !info.title ||
@@ -977,7 +982,7 @@ async function getCatalogDetails(item, type, requestUrl, language, budget) {
       return null;
     }
   })();
-  budget.cache.set(key, pending);
+  budget.detailCache.set(key, pending);
   return pending;
 }
 function genreNames(info, item) {
@@ -1000,12 +1005,12 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, detailBudget = null, language = DEFAULT_LANGUAGE) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, requestBudget = null, language = DEFAULT_LANGUAGE) {
   return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
     matchesGenre, yearOf, dateTextOf, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames,
     getCatalogDetails: (sourceItem, sourceType) =>
-      getCatalogDetails(sourceItem, sourceType, requestUrl, language, detailBudget)
+      getCatalogDetails(sourceItem, sourceType, requestUrl, language, requestBudget)
   });
 }
 function resolveHomeCatalogSection(sections, catalog) {
@@ -1017,7 +1022,7 @@ function resolveHomeCatalogSection(sections, catalog) {
   }
   return sections.find(section => matchesNuvioHomeSection(section, catalog, normalizeTitle));
 }
-async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, detailBudget = null) {
+async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, requestBudget = null) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
@@ -1033,7 +1038,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
     let home = null;
     let section = null;
     if (!hasMatchingContinuation) {
-      home = await fetchCinemaBoxHome(language);
+      home = await fetchCinemaBoxHome(language, requestBudget);
       const sections = parseHomeSections(home);
       section = resolveHomeCatalogSection(sections, catalog);
       if (!section || section.id == null) return { metas: [] };
@@ -1053,7 +1058,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         !state.done && scannedPages < MAX_SOURCE_PAGES_PER_INVOCATION) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
-        if (!home) home = await fetchCinemaBoxHome(language);
+        if (!home) home = await fetchCinemaBoxHome(language, requestBudget);
         const sections = parseHomeSections(home);
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
           resolveHomeCatalogSection(sections, catalog);
@@ -1063,7 +1068,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         // Some curated shelves reject /more entirely, so preserve their preview
         // as a safe fallback rather than failing or returning an empty catalog.
         try {
-          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1, language);
+          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1, language, requestBudget);
           if (!sourcePage.items.length) {
             sourcePage = {
               items: parseSectionItems(section),
@@ -1082,7 +1087,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         }
       } else {
         try {
-          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage, language);
+          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage, language, requestBudget);
         } catch (error) {          // Some native home shelves expose only their preview items and reject
           // the paginated route. Keep the valid preview instead of failing the
           // entire catalog; still surface the error when no items were mapped.
@@ -1106,7 +1111,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         if (validType) seen.add(String(item.id));
         return validType;
       });
-      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl, false, detailBudget, language));
+      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl, false, requestBudget, language));
       const uniqueMapped = mapped.filter(meta => {
         if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
         if (selectedSearch && !normalizeTitle(meta.name || "").includes(selectedSearch)) return false;
@@ -1140,7 +1145,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
     return { metas };
   }
 
-  const home = await fetchCinemaBoxHome(language);
+  const home = await fetchCinemaBoxHome(language, requestBudget);
   const sections = parseHomeSections(home);
   const candidates = [];
   const seenSourceIds = new Set();
@@ -1164,19 +1169,21 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
 }
 async function buildCinemaBoxCatalog(requestUrl, catalog, extras, config = {}) {
   const language = normalizeLocale(config.language);
-  const detailBudget = { remaining: PAGE_SIZE, cache: new Map() };
+  // Reserve five of Cloudflare's 50 free-plan subrequests for route overhead.
+  // Source pages and detail hydration share this budget so sparse catalogs cannot exceed it.
+  const requestBudget = { used: 0, maxSubrequests: 45, detailCache: new Map() };
   // Keep CinemaBox-specific source selection behind the addon catalog boundary.
   // Nuvio only sees a catalog request and the normalized { metas } response.
   if (["collection", "category", "genre", "search"].includes(catalog.source)) {
-    return buildPagedSourceCatalog(requestUrl, catalog, extras, language, detailBudget);
+    return buildPagedSourceCatalog(requestUrl, catalog, extras, language, requestBudget);
   }
   if (catalog.source === "home" ||
       (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0)) {
-    return buildHomeCatalog(requestUrl, catalog, extras, language, detailBudget);
+    return buildHomeCatalog(requestUrl, catalog, extras, language, requestBudget);
   }
-  return buildCatalog(requestUrl, catalog.type, extras, catalog, language, detailBudget);
+  return buildCatalog(requestUrl, catalog.type, extras, catalog, language, requestBudget);
 }
-async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAULT_LANGUAGE, detailBudget = null) {
+async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAULT_LANGUAGE, requestBudget = null) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
@@ -1191,7 +1198,7 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
   for (let batch = 0; batch < SOURCE_PAGES_PER_REQUEST && !done &&
       collected.length < wantedCount; batch++, nextPage++) {
     const sourcePage = await cinemaBoxSearch(type, term, nextPage,
-      { ...catalog, genre: extras.genre || "" }, language);
+      { ...catalog, genre: extras.genre || "" }, language, requestBudget);
     const rows = sourcePage.rows;
     if (!rows.length && !sourcePage.incomplete) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
@@ -1199,7 +1206,7 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
       if (!matchesMediaType({ type: info.type || item.type }, type) ||
           !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
-      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl, false, detailBudget, language);
+      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl, false, requestBudget, language);
     });
     for (const meta of pageMetas) {
       if (!meta) continue;

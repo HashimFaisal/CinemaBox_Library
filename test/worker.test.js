@@ -386,7 +386,7 @@ test("native home shelf catalog returns preview metadata without fetching full p
     else globalThis.caches = originalCaches;
   }
 });
-test("native home catalog previews do not fetch details to fill missing release years", async () => {
+test("native home catalog previews hydrate missing year and IMDb score from post_info", async () => {
   const originalFetch = globalThis.fetch;
   let detailCalls = 0;
   globalThis.fetch = async input => {
@@ -395,9 +395,17 @@ test("native home catalog previews do not fetch details to fill missing release 
       id: "movies-year-test", title: "Movies", pagination: { total_pages: 1 },
       data: [{ id: "43332", type: "MOVIE", title: "Wicker", image: "https://img.test/wicker.jpg" }]
     }] } });
+    if (url.hostname === "pucinema.albox.co" && url.pathname === "/api/v4/shows/shows/dynamic/43332") {
+      detailCalls++;
+      return Response.json({ post_info: {
+        id: "43332", type: "MOVIE", title: "Wicker",
+        release_date: "2025-01-01",
+        rating: { sources: [{ title: "IMDb", value: 7.4 }] }
+      }});
+    }
     if (url.pathname.includes("/shows/shows/dynamic/")) {
       detailCalls++;
-      throw new Error("catalog preview must not fetch item details");
+      return new Response("Not Found", { status: 404 });
     }
     throw new Error("Unexpected mocked request: " + url.href);
   };
@@ -410,14 +418,15 @@ test("native home catalog previews do not fetch details to fill missing release 
     const body = await response.json();
     assert.equal(body.metas.length, 1);
     assert.equal(body.metas[0].name, "Wicker");
-    assert.equal(body.metas[0].releaseInfo, undefined);
-    assert.equal(detailCalls, 0);
+    assert.equal(body.metas[0].releaseInfo, "2025");
+    assert.equal(body.metas[0].imdbRating, "7.4");
+    assert.equal(detailCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("native series catalog previews keep only release years supplied by the shelf", async () => {
+test("native series catalog previews hydrate the release year from post_info", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
@@ -433,8 +442,15 @@ test("native series catalog previews keep only release years supplied by the she
       return Response.json({ results: [], pagination: { current_page: 1, total_pages: 1 } });
     }
     if (url.hostname === "cinema.albox.co") return new Response("Not Found", { status: 404 });
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/81235") {
+      return Response.json({ post_info: {
+        id: "81235", type: "SERIES", title: "Alias Year Series",
+        release_date: "2022-01-01"
+      }});
+    }
     if (url.pathname.includes("/shows/shows/dynamic/")) {
-      throw new Error("catalog preview must not fetch item details");
+      return new Response("Not Found", { status: 404 });
     }
     throw new Error("Unexpected mocked request: " + url.href);
   };
@@ -445,7 +461,7 @@ test("native series catalog previews keep only release years supplied by the she
     assert.equal(response.status, 200);
     const metas = (await response.json()).metas;
     assert.equal(metas.length, 1);
-    assert.equal(metas[0].releaseInfo, undefined);
+    assert.equal(metas[0].releaseInfo, "2022");
   } finally {
     globalThis.fetch = originalFetch;
   }
