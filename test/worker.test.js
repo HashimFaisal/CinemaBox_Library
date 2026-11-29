@@ -872,13 +872,13 @@ test("short home preview shelves continue through the section pagination endpoin
     if (url.pathname === "/api/v4/home/section/104/more") {
       const page = Number(url.searchParams.get("page_number") || 1);
       if (page === 1) {
-        pageOneCalls++;
+        if (url.hostname === "pucinema.albox.co") pageOneCalls++;
         return Response.json({
           results: firstPage,
           pagination: { current_page: 1, total_pages: 2 }
         });
       }
-      moreCalls++;
+      if (url.hostname === "pucinema.albox.co") moreCalls++;
       return Response.json({
         results: secondPage,
         pagination: { current_page: 2, total_pages: 2 }
