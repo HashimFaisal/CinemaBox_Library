@@ -2562,6 +2562,46 @@ test("search merges unique results from both CinemaBox API hosts and enriches du
   }
 });
 
+test("search continues pagination when the fallback host returns a definitive 404", async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedPrimaryPages = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/search")) {
+      if (url.hostname === "cinema.albox.co") return new Response("Not Found", { status: 404 });
+      const page = Number(url.searchParams.get("page_number"));
+      requestedPrimaryPages.push(page);
+      const start = page === 1 ? 0 : 5;
+      const count = page === 1 ? 5 : 20;
+      return Response.json({
+        results: Array.from({ length: count }, (_, index) => {
+          const id = 83000 + start + index;
+          return { id, type: "MOVIE", title: "Search Page Movie " + id };
+        }),
+        pagination: { current_page: page, total_pages: 2 }
+      });
+    }
+    if (url.pathname.includes("/shows/shows/dynamic/")) {
+      return new Response("Not Found", { status: 404 });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-movies-new.json?search=matrix"
+    ));
+    assert.equal(response.status, 200, await response.clone().text());
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 20,
+      "a dead fallback route must not prevent the next primary source page from filling the Nuvio page");
+    assert.deepEqual(requestedPrimaryPages, [1, 2]);
+    assert.equal(metas[0].id, "cbx_83000");
+    assert.equal(metas.at(-1).id, "cbx_83019");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("search retries the same page when one CinemaBox host fails, then merges recovered results", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
