@@ -743,22 +743,6 @@ async function buildPagedSourceCatalog(requestUrl, catalog, extras) {
     sortByReleaseYearDesc
   });
 }
-async function readShelfState(requestUrl, catalogId, skip) {
-  if (typeof caches === "undefined" || !caches.default) return null;
-  const url = new URL(requestUrl);
-  const key = new Request(url.origin + "/__internal/shelf-state/" + MANIFEST.version + "/" +
-    encodeURIComponent(catalogId) + "/" + skip);
-  const response = await caches.default.match(key);
-  if (!response) return null;
-  try { return await response.json(); } catch (_) { return null; }
-}
-async function writeShelfState(requestUrl, catalogId, nextSkip, state) {
-  if (typeof caches === "undefined" || !caches.default) return;
-  const url = new URL(requestUrl);
-  const key = new Request(url.origin + "/__internal/shelf-state/" + MANIFEST.version + "/" +
-    encodeURIComponent(catalogId) + "/" + nextSkip);
-  await caches.default.put(key, json(state, 200, { "cache-control": "public, max-age=3600" }));
-}
 async function readSourceMeta(type, sourceId, requestUrl) {
   if (typeof caches === "undefined" || !caches.default) return null;
   const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
@@ -791,13 +775,6 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
       encodeURIComponent(type) + "/" + encodeURIComponent(externalId.toLowerCase()), requestUrl).toString());
     return caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
   }));
-}
-async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, state) {
-  // Nuvio clients differ: some advance skip by returned items, others by pageSize.
-  // Save the continuation cursor for both offsets so pagination never restarts at page one.
-  const offsets = new Set([skip + metas.length, skip + PAGE_SIZE]);
-  await Promise.all([...offsets].map(offset =>
-    writeShelfState(requestUrl, catalogId, offset, state)));
 }
 function genreNames(info, item) {
   const values = [];
