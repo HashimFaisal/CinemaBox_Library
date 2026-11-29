@@ -3872,3 +3872,60 @@ test("CinemaBox series metadata discovers every season from the season-scoped de
     globalThis.caches = originalCaches;
   }
 });
+
+
+test("incomplete CinemaBox seasons are supplemented by matching Cinemeta episodes", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = undefined;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/17951") {
+      return Response.json({ post_info: {
+        id: 17951, type: "SERIES", title: "Partial Season Coverage",
+        current_season_id: 7001, imdb_id: "tt0108778"
+      }});
+    }
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/seasons/player/7001") {
+      return Response.json({ episodes: [
+        { id: 1, title: "CinemaBox Pilot", episode_number: 1, description: "Native summary" },
+        { id: 2, title: "CinemaBox Episode Two", episode_number: 2 }
+      ]});
+    }
+    if (url.hostname === "cinema.albox.co") return new Response("Not found", { status: 404 });
+    if (url.hostname === "v3-cinemeta.strem.io" &&
+        url.pathname === "/meta/series/tt0108778.json") {
+      return Response.json({ meta: {
+        id: "tt0108778", type: "series", name: "External Series",
+        releaseInfo: "1994", imdbRating: "8.9",
+        videos: [
+          { id: "tt0108778:1:1", title: "External Pilot", season: 1, episode: 1 },
+          { id: "tt0108778:1:2", title: "External Episode Two", season: 1, episode: 2 },
+          { id: "tt0108778:2:1", title: "Season Two Pilot", season: 2, episode: 1 },
+          { id: "tt0108778:2:2", title: "Season Two Episode Two", season: 2, episode: 2 }
+        ]
+      }});
+    }
+    throw new Error("Unexpected metadata request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/meta/series/cbx_17951.json"));
+    assert.equal(response.status, 200);
+    const { meta } = await response.json();
+    assert.equal(meta.releaseInfo, "1994");
+    assert.equal(meta.imdbRating, "8.9");
+    assert.equal(meta.videos.length, 4);
+    assert.deepEqual(meta.videos.map(video => video.id), [
+      "cbx_17951:1:1", "cbx_17951:1:2", "cbx_17951:2:1", "cbx_17951:2:2"
+    ]);
+    assert.equal(meta.videos[0].title, "CinemaBox Pilot");
+    assert.equal(meta.videos[0].overview, "Native summary");
+    assert.equal(meta.videos[2].title, "Season Two Pilot");
+    assert.equal(meta.videos.some(video => "streams" in video), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});

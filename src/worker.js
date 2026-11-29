@@ -1187,7 +1187,29 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
   await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
   return { metas: collected.slice(skip, skip + PAGE_SIZE), _incomplete: !done };
 }
-function mergeExternalMetaFallback(sourceMeta, externalMeta) {
+function mergeSeriesVideos(sourceVideos, externalVideos, metaId, allowExternalEpisodes = false) {
+  const nativeRows = Array.isArray(sourceVideos) ? sourceVideos : [];
+  const externalRows = Array.isArray(externalVideos) ? externalVideos : [];
+  const byEpisode = new Map();
+  const add = video => {
+    if (!video || typeof video !== "object") return;
+    const season = Number(video.season ?? video.season_number);
+    const episode = Number(video.episode ?? video.episode_number);
+    if (!Number.isInteger(season) || season < 0 ||
+        !Number.isInteger(episode) || episode < 1) return;
+    const key = season + ":" + episode;
+    const { streams, ...metadata } = video;
+    const normalized = { ...metadata, id: String(metaId) + ":" + season + ":" + episode, season, episode };
+    const existing = byEpisode.get(key);
+    byEpisode.set(key, existing ? mergeCinemaBoxInfo(normalized, existing) : normalized);
+  };
+  if (allowExternalEpisodes || nativeRows.length === 0) {
+    for (const video of externalRows) add(video);
+  }
+  for (const video of nativeRows) add(video);
+  return [...byEpisode.values()].sort((a, b) => a.season - b.season || a.episode - b.episode);
+}
+function mergeExternalMetaFallback(sourceMeta, externalMeta, allowExternalEpisodes = false) {
   if (!sourceMeta || !externalMeta || typeof externalMeta !== "object") return sourceMeta;
   const merged = { ...sourceMeta };
   const fallbackFields = [
@@ -1210,7 +1232,11 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   merged.id = sourceMeta.id;
   merged.type = sourceMeta.type;
   merged.name = sourceMeta.name || externalMeta.name || "";
-  if (sourceMeta.videos?.length) merged.videos = sourceMeta.videos;
+  if (sourceMeta.type === "series") {
+    merged.videos = mergeSeriesVideos(sourceMeta.videos, externalMeta.videos, sourceMeta.id, allowExternalEpisodes);
+  } else if (sourceMeta.videos?.length) {
+    merged.videos = sourceMeta.videos;
+  }
   const sourceExtras = sourceMeta.app_extras && typeof sourceMeta.app_extras === "object"
     ? sourceMeta.app_extras : {};
   const externalExtras = externalMeta.app_extras && typeof externalMeta.app_extras === "object"
@@ -1263,7 +1289,7 @@ async function fetchCachedCinemetaMeta(type, imdbId, requestUrl, language = DEFA
   }
   return payload;
 }
-async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language = DEFAULT_LANGUAGE) {
+async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language = DEFAULT_LANGUAGE, seriesComplete = true) {
   const directId = String(info?.imdb_id || info?.imdbId || info?.imdbID || info?.imdb || "").trim();
   let imdbId = /^tt\d{7,10}$/i.test(directId) ? directId : "";
   if (!imdbId) {
@@ -1275,7 +1301,7 @@ async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, 
     const payload = await fetchCachedCinemetaMeta(type, imdbId, requestUrl, language);
     const externalMeta = payload?.meta;
     if (!externalMeta || externalMeta.type !== type) return sourceMeta;
-    return mergeExternalMetaFallback(sourceMeta, externalMeta);
+    return mergeExternalMetaFallback(sourceMeta, externalMeta, type === "series" && !seriesComplete);
   } catch (_) {
     return sourceMeta;
   }
@@ -1289,12 +1315,14 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl, language = DEF
   let info;
   try { info = await cached.json(); } catch (_) { return null; }
   let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  let seriesComplete = Boolean(info?._cinemaboxSeriesVideos);
   const sourceId = info?._cinemaboxSourceId;
   if (type === "series" && sourceId && !episodes) {
     const resolved = await getSeriesDetails({ id: sourceId }, language);
     if (resolved) {
       info = resolved.info;
       episodes = resolved.episodes;
+      seriesComplete = resolved.complete;
       await writeSourceMeta(type, sourceId, info, requestUrl, true, episodes, resolved.complete);
     }
   } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
@@ -1306,7 +1334,7 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl, language = DEF
   }
   if (normalizeMediaType(info) !== type) return null;
   const sourceMeta = buildSourceMeta(id, type, info, requestUrl, episodes);
-  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language);
+  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language, seriesComplete);
 }
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
@@ -1932,11 +1960,13 @@ export default {
         try {
           let info = await readSourceMeta(type, sourceId, request.url);
           let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  let seriesComplete = Boolean(info?._cinemaboxSeriesVideos);
           if (type === "series" && !episodes) {
             const resolved = await getSeriesDetails({ id: sourceId }, config.language);
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
+              seriesComplete = resolved.complete;
               await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails) {
@@ -1950,7 +1980,7 @@ export default {
           const kind = normalizeMediaType(info);
           if (kind !== type) return json({ meta: null, error: "source_type_mismatch", sourceType: info.type || null });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
-          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language, seriesComplete);
           return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
@@ -1962,12 +1992,14 @@ export default {
           if (!cached) return json({ meta: null, error: "tmdb_meta_missing" });
           let info = await cached.json();
           let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  let seriesComplete = Boolean(info?._cinemaboxSeriesVideos);
           const sourceId = info?._cinemaboxSourceId;
           if (type === "series" && sourceId && !episodes) {
             const resolved = await getSeriesDetails({ id: sourceId }, config.language);
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
+              seriesComplete = resolved.complete;
               await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
@@ -1979,7 +2011,7 @@ export default {
           }
           if (normalizeMediaType(info) !== type) return json({ meta: null, error: "source_type_mismatch" });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
-          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language, seriesComplete);
           return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
