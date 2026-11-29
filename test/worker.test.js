@@ -1166,7 +1166,7 @@ test("Pages Function forwards Nuvio manifest requests to the worker", async () =
   assert.equal(response.status, 200);
   const manifest = await response.json();
   assert.equal(manifest.name, "CinemaBox Library");
-  assert.equal(manifest.catalogs.length, 49);
+  assert.equal(manifest.catalogs.length, 50);
 });
 
 
