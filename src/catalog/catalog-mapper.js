@@ -43,7 +43,7 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
   // Only TMDB IDs need a source-to-TMDB lookup record. cbx_ IDs resolve their
   // full source metadata lazily in /meta, avoiding one cache write per catalog card.
-  if (String(outputId).startsWith("tmdb:")) {
+  if (matched?.id && item.id != null) {
     await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, false);
   }
   return {
