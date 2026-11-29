@@ -842,11 +842,18 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
           sections.find(entry => matchesHomeSection(entry, catalog));
         if (!section) { state.done = true; break; }
-        sourcePage = {
-          items: extractSectionItems(section),
-          currentPage: 1,
-          totalPages: Number(section.pagination?.total_pages) || 0
-        };
+        if (catalog.id === "cinemabox-cartoon") {
+          // The Cartoon home shelf exposes only a three-item preview in /home.
+          // Load its real first page just like subsequent pages so the catalog
+          // starts with the complete, correctly paginated source list.
+          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1);
+        } else {
+          sourcePage = {
+            items: extractSectionItems(section),
+            currentPage: 1,
+            totalPages: Number(section.pagination?.total_pages) || 0
+          };
+        }
       } else {
         try {
           sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage);
