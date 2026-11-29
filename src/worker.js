@@ -840,7 +840,7 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   if (!sourceMeta || !externalMeta || typeof externalMeta !== "object") return sourceMeta;
   const merged = { ...sourceMeta };
   const fallbackFields = [
-    "poster", "background", "logo", "description", "releaseInfo", "released",
+    "name", "poster", "background", "logo", "description", "releaseInfo", "released",
     "runtime", "genres", "director", "writer", "cast", "country", "language",
     "awards", "website", "status", "lastAirDate", "ageRating", "imdbRating",
     "trailers", "links"
@@ -858,7 +858,7 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   // Source identity and native CinemaBox episode data always remain authoritative.
   merged.id = sourceMeta.id;
   merged.type = sourceMeta.type;
-  merged.name = sourceMeta.name;
+  merged.name = sourceMeta.name || externalMeta.name || "";
   if (sourceMeta.videos?.length) merged.videos = sourceMeta.videos;
   if (sourceMeta.app_extras) merged.app_extras = sourceMeta.app_extras;
   return merged;
