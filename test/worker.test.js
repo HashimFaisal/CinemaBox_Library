@@ -837,7 +837,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
     put: async (request, response) => { cache.set(request.url, response.clone()); }
   }};
   const records = [
-    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, imdb_id: "tt0133093", image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: ["Director One"], writer: ["Writer One"], cast: [{ name: "Actor One", character: "Hero", profile_image: "https://online01.albox.co/shows/actor-one.jpg" }], country: "USA", language: "English", age_rating: "PG-13" },
+    { id: "101", type: "MOVIE", title: "TMDB Movie", tmdb_id: 603, imdb_id: "tt0133093", image: "https://img.test/movie.jpg", description: "Movie details", runtime: "2h 10min", director: [], directors: ["Director One"], writer: ["Writer One"], cast: [], actors: [{ name: "Actor One", character: "Hero", profile_image: "https://online01.albox.co/shows/actor-one.jpg" }], country: [], countries: [{ english_name: "USA" }], language: [], languages: [{ value: "English" }], age_rating: "PG-13" },
     { id: "202", type: "TV", title: "TMDB Series", tmdb_id: 1399, imdb_id: "tt0944947", image: "https://img.test/series.jpg", description: "Series details",
       sections: [{ section_type: "seasons", title: "Seasons", data: [{ id: 6138, type: "season", title: "1" }] }] }
   ];
