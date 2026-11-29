@@ -362,6 +362,58 @@ test("verified category, genre, and collection feeds use their native CinemaBox 
   }
 });
 
+test("category catalogs recover sparse duplicate records from the secondary CinemaBox host", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/47/shows/more") {
+      const rows = url.hostname === "pucinema.albox.co"
+        ? [{ id: 4740, type: "MOVIE" }]
+        : [{ id: 4740, type: "MOVIE", title: "Recovered Cartoon Movie", image: "https://img.test/recovered.jpg" }];
+      return Response.json({ results: rows, pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1);
+    assert.equal(metas[0].id, "cbx_4740");
+    assert.equal(metas[0].name, "Recovered Cartoon Movie");
+    assert.equal(metas[0].poster, "https://img.test/recovered.jpg");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("category catalogs do not let a same-ID series record hide a movie from the other host", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/47/shows/more") {
+      const rows = url.hostname === "pucinema.albox.co"
+        ? [{ id: 4741, type: "SERIES", title: "Same ID Series" }]
+        : [{ id: 4741, type: "MOVIE", title: "Same ID Movie", imdb_id: "tt1474741" }];
+      return Response.json({ results: rows, pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.deepEqual(metas.map(item => item.id), ["tt1474741"]);
+    assert.equal(metas[0].name, "Same ID Movie");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("category catalogs merge unique items from both CinemaBox API hosts", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
