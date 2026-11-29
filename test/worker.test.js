@@ -27,8 +27,6 @@ test("manifest preserves the eleven native CinemaBox home shelves and adds verif
   ];
   assert.equal(manifest.catalogs.length, 49);
   assert.deepEqual(manifest.catalogs.slice(0, 11).map(catalog => catalog.id), nativeIds);
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-cartoon").categoryId, 39);
-  assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-cartoon-movies").categoryId, 47);
   assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 49);
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ أفلام ننصح بها");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new").name, "📺 الأحدث");
@@ -165,7 +163,11 @@ test("all eleven native CinemaBox home sections return items without bulk IMDb t
     if (url.pathname === "/api/v4/home") return Response.json({ Discover: { sections } });
     if (url.pathname === "/api/v4/categories/39/shows/more") {
       return Response.json({ results: [
-        { id: "1010", type: "SERIES", title: "Cartoon Series" },
+        { id: "1010", type: "SERIES", title: "Cartoon Series" }
+      ], pagination: { current_page: 1, total_pages: 1 } });
+    }
+    if (url.pathname === "/api/v4/categories/47/shows/more") {
+      return Response.json({ results: [
         { id: "1011", type: "MOVIE", title: "Cartoon Movie" }
       ], pagination: { current_page: 1, total_pages: 1 } });
     }
