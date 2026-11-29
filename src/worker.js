@@ -962,6 +962,9 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     if (remainingSkip > 0 && !state.done) {
       throw new Error("CinemaBox home pagination offset exceeds the safe per-request reconstruction window");
     }
+    if (!state.done && state.buffer.length < PAGE_SIZE) {
+      throw new Error("CinemaBox home page exceeds the safe per-request reconstruction window");
+    }
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
     state.seenMetaIds = [...seenMeta].slice(-1000);
