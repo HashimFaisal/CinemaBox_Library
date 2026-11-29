@@ -22,10 +22,29 @@ function normalizeTitle(value) {
     .replace(/&/g, " and ").replace(/[^a-z0-9\u0600-\u06ff]+/g, " ")
     .trim().replace(/\s+/g, " ");
 }
+function dateTextOf(value) {
+  if (value == null || value === "") return undefined;
+  const raw = String(value).trim();
+  const numericTimestamp = typeof value === "number" ||
+    (typeof value === "string" && /^\d{10,13}$/.test(raw));
+  if (numericTimestamp) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 1000000000) {
+      const timestamp = numeric > 1000000000000 ? numeric : numeric * 1000;
+      const date = new Date(timestamp);
+      if (Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10);
+    }
+  }
+  return raw;
+}
 function yearOf(value) {
   if (value == null || value === "") return "";
   const n = Number(value);
-  if (Number.isFinite(n) && n > 1000000000) return String(new Date(n).getUTCFullYear());
+  if (Number.isFinite(n) && n > 1000000000) {
+    const timestamp = n > 1000000000000 ? n : n * 1000;
+    const date = new Date(timestamp);
+    if (Number.isFinite(date.getTime())) return String(date.getUTCFullYear());
+  }
   const m = String(value).match(/\b(?:19|20)\d{2}\b/);
   return m ? m[0] : "";
 }
@@ -255,7 +274,7 @@ async function getSeriesDetails(item) {
         thumbnail: episode?.image || episode?.thumbnail || episode?.poster || undefined,
         seasonPoster: episode?.seasonPoster || episode?.season_poster_path || seasonPoster || undefined,
         overview: episode?.description || episode?.overview || undefined,
-        released: episode?.release_date || episode?.released || episode?.air_date || undefined,
+        released: dateTextOf(episode?.release_date || episode?.released || episode?.air_date),
         available: !(episode?.available === false || episode?.available === 0 ||
           String(episode?.available).toLowerCase() === "false"),
         runtime: runtimeNumber || undefined,
@@ -318,9 +337,8 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     description: info.description || info.overview || info.plot || undefined,
     releaseInfo: yearOf(info.release_date || info.releaseDate || info.release_year ||
       info.releaseYear || info.first_air_date || info.firstAirDate || info.premiered || info.year) || undefined,
-    released: (info.released || info.release_date || info.releaseDate ||
-      info.first_air_date || info.firstAirDate) == null ? undefined :
-      String(info.released || info.release_date || info.releaseDate || info.first_air_date || info.firstAirDate),
+    released: dateTextOf(info.released || info.release_date || info.releaseDate ||
+      info.first_air_date || info.firstAirDate),
     runtime: (info.runtime ?? info.duration) == null ? undefined : String(info.runtime ?? info.duration),
     genres: genreNames(info, info),
     director: directors.length ? directors : undefined,
@@ -609,7 +627,7 @@ async function getHomeReleaseYear(item, type, requestUrl) {
         ["TV", "SERIES", "SHOW"].includes(kind);
       if (!valid) continue;
       year = yearOf(info.release_date || info.releaseDate || info.release_year ||
-        info.releaseYear || info.first_air_date || info.premiered || info.year);
+        info.releaseYear || info.first_air_date || info.firstAirDate || info.premiered || info.year);
       if (year) break;
     } catch (_) {}
   }
