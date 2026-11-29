@@ -26,7 +26,7 @@ test("home diagnostic reports actual upstream sections and their catalog matches
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
     assert.equal(body.diagnostic, "home-shelves-v1");
-    assert.equal(body.manifestVersion, "1.4.39");
+    assert.equal(body.manifestVersion, "1.4.40");
     assert.equal(body.upstream.length, 2);
     assert.deepEqual(body.upstream.map(entry => entry.sectionCount), [1, 1]);
     assert.deepEqual(body.merged.matchedCatalogs, [
@@ -38,13 +38,32 @@ test("home diagnostic reports actual upstream sections and their catalog matches
   }
 });
 
+
+
+test("live CinemaBox home section titles are mapped to their native shelves", () => {
+  const expected = {
+    "cinemabox-trending-series": "مسلسلات مميزة",
+    "cinemabox-movies-must-see": "أفلام يجب مشاهدتها",
+    "cinemabox-shows-must-watch": "مسلسلات يجب مشاهدتها",
+    "cinemabox-top-anime": "افضل الانميات",
+    "cinemabox-tv-shows": "البرامج التلفزيونية",
+    "cinemabox-cartoon": "كارتون",
+    "cinemabox-home-cartoon-movies": "كارتون"
+  };
+  for (const [id, title] of Object.entries(expected)) {
+    const catalog = HOME_CATALOGS.find(entry => entry.id === id);
+    assert.ok(catalog, "missing catalog " + id);
+    assert.ok(catalog.sectionNames.includes(title), id + " does not recognize " + title);
+  }
+});
+
 test("health endpoint responds with service identity", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"));
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.39");
+  assert.equal(body.version, "1.4.40");
 });
 
 test("temporary header diagnostic captures bounded Cloudflare response details", async () => {
@@ -158,11 +177,11 @@ test("temporary series diagnostic summarizes player response season and episode 
   }
 });
 
-test("manifest preserves the eleven native CinemaBox home shelves and adds verified source catalogs", async () => {
+test("manifest preserves native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.39");
+  assert.equal(manifest.version, "1.4.40");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -171,9 +190,9 @@ test("manifest preserves the eleven native CinemaBox home shelves and adds verif
     "cinemabox-trending-series", "cinemabox-movies-must-see", "cinemabox-shows-must-watch",
     "cinemabox-anime", "cinemabox-top-anime", "cinemabox-tv-shows", "cinemabox-cartoon", "cinemabox-cartoon-movies"
   ];
-  assert.equal(manifest.catalogs.length, 49);
+  assert.equal(manifest.catalogs.length, 50);
   assert.deepEqual(manifest.catalogs.slice(0, 11).map(catalog => catalog.id), nativeIds);
-  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 49);
+  assert.equal(new Set(manifest.catalogs.map(catalog => catalog.id)).size, 50);
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-movies-must-see").name, "🎞️ أفلام ننصح بها");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-series-new").name, "📺 الأحدث");
   assert.equal(manifest.catalogs.find(catalog => catalog.id === "cinemabox-category-arabic-movies").name, "أفلام عربية");
