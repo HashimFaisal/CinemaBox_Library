@@ -991,6 +991,8 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         duration: 104,
         rating: { score: 8.7 },
         content_rating: "PG-13",
+        country: [{ english_name: "United States" }],
+        language: [{ value: "English" }],
         genres: [{ name: "Drama" }, { name: "Mystery" }]
       }});
     }
@@ -1016,6 +1018,10 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
       "content_rating should map to the Nuvio ageRating field");
     assert.equal(meta.runtime, "104");
     assert.equal(meta.imdbRating, "8.7");
+    assert.equal(meta.country, "United States",
+      "structured country objects should resolve their english_name");
+    assert.equal(meta.language, "English",
+      "structured language objects should resolve their value");
     assert.deepEqual(meta.genres, ["Drama", "Mystery"]);
   } finally {
     globalThis.fetch = originalFetch;
