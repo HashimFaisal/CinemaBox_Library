@@ -134,7 +134,8 @@ async function auditOne(host, home, c) {
 async function auditHost(host) {
   let home = null, homeError = null;
   const probePaths = ["/home", "/search?page_size=5&page_number=1&term=matrix",
-    "/categories/39/shows/more?page_size=5&page_number=1"];
+    "/categories/39/shows/more?page_size=5&page_number=1",
+    "/shows/shows/dynamic/11861"];
   const probes = await Promise.all(probePaths.map(async path => {
     try {
       const response = await fetch(host.base + path, {
@@ -143,8 +144,20 @@ async function auditHost(host) {
         signal: AbortSignal.timeout(20000)
       });
       const body = await response.text();
+      let payload = null;
+      try { payload = JSON.parse(body); } catch (_) {}
+      const info = payload?.post_info || payload?.data?.post_info || null;
       return { path, status: response.status, contentType: response.headers.get("content-type"),
-        bodyPreview: body.slice(0, 350) };
+        bodyPreview: body.slice(0, 350),
+        payloadKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+        postInfoKeys: info ? Object.keys(info) : [],
+        postInfoSample: info ? {
+          id: info.id, title: info.title, type: info.type,
+          year: info.year, release_date: info.release_date,
+          release_info: info.release_info, description: info.description,
+          overview: info.overview, image: info.image, poster: info.poster,
+          style: info.style
+        } : null };
     } catch (error) { return { path, error: String(error?.message || error) }; }
   }));
   hostDiagnostics.push({ host: host.name, probes });
