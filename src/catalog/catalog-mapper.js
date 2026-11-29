@@ -35,12 +35,12 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   // Streaming add-ons commonly resolve titles by IMDb ID. Prefer a verified
   // IMDb match over a TMDB-only identifier; retain TMDB only when no IMDb
   // identity can be established.
-  const imdbMatch = /^tt\\d{7,10}$/i.test(directImdb)
+  const imdbMatch = /^tt\d{7,10}$/i.test(directImdb)
     ? { id: directImdb, name: title }
     : resolveImdb ? await findImdbMeta(catalog.type, title, year, requestUrl) : null;
-  const matched = imdbMatch && /^tt\\d{7,10}$/i.test(String(imdbMatch.id || ""))
+  const matched = imdbMatch && /^tt\d{7,10}$/i.test(String(imdbMatch.id || ""))
     ? imdbMatch
-    : /^\\d+$/.test(directTmdb)
+    : /^\d+$/.test(directTmdb)
       ? { id: "tmdb:" + directTmdb, name: title }
       : null;
   // Prefer public IMDb/TMDB IDs, but never drop a valid CinemaBox shelf item
