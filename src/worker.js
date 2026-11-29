@@ -241,12 +241,21 @@ async function getSeriesDetails(item) {
       if (!info || String(info.id) !== sourceId || !info.title ||
           !["TV", "SERIES", "SHOW"].includes(String(info.type || "").toUpperCase())) continue;
       const sections = Array.isArray(payload.sections) ? payload.sections : [];
+      // The original CinemaBox app identifies season cards by Data.card_type,
+      // not necessarily by the containing section title/type.
+      const seasonCards = sections.flatMap(section =>
+        Array.isArray(section?.data) ? section.data : []
+      ).filter(card =>
+        card && card.id != null &&
+        String(card.card_type || "").toLowerCase() === "seasonposter"
+      );
       const seasonSection = sections.find(section => {
         const marker = (String(section?.section_type || "") + " " + String(section?.title || "")).toLowerCase();
         return marker.includes("season") && Array.isArray(section?.data);
       });
-      const seasons = (seasonSection?.data || []).filter(season =>
-        season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
+      const seasons = seasonCards.length ? seasonCards :
+        (seasonSection?.data || []).filter(season =>
+          season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
       // Do not fall back to current_season_id: that would silently omit earlier seasons.
       if (!seasons.length) continue;
       const collected = [];
