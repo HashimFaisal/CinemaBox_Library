@@ -863,7 +863,31 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   if (sourceMeta.app_extras) merged.app_extras = sourceMeta.app_extras;
   return merged;
 }
-async function enrichSourceMetaFromCinemeta(sourceMeta, info, type) {
+async function fetchCachedCinemetaMeta(type, imdbId, requestUrl) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const key = cache ? new Request(new URL(
+    "/__internal/cinemeta-meta/" + MANIFEST.version + "/" + encodeURIComponent(type) +
+      "/" + encodeURIComponent(imdbId.toLowerCase()),
+    requestUrl
+  ).toString()) : null;
+  if (cache && key) {
+    const cached = await cache.match(key);
+    if (cached) {
+      try {
+        const payload = await cached.json();
+        if (payload?.meta?.type === type) return payload;
+      } catch (_) {}
+    }
+  }
+  const payload = await fetchJson(
+    CINEMETA + "/meta/" + type + "/" + encodeURIComponent(imdbId) + ".json"
+  );
+  if (cache && key && payload?.meta?.type === type) {
+    await cache.put(key, json(payload, 200, { "cache-control": "public, max-age=3600" }));
+  }
+  return payload;
+}
+async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl) {
   const directId = String(info?.imdb_id || info?.imdb || "").trim();
   let imdbId = /^tt\d{7,10}$/i.test(directId) ? directId : "";
   if (!imdbId) {
@@ -872,7 +896,7 @@ async function enrichSourceMetaFromCinemeta(sourceMeta, info, type) {
   }
   if (!imdbId) return sourceMeta;
   try {
-    const payload = await fetchJson(CINEMETA + "/meta/" + type + "/" + encodeURIComponent(imdbId) + ".json");
+    const payload = await fetchCachedCinemetaMeta(type, imdbId, requestUrl);
     const externalMeta = payload?.meta;
     if (!externalMeta || externalMeta.type !== type) return sourceMeta;
     return mergeExternalMetaFallback(sourceMeta, externalMeta);
@@ -909,7 +933,7 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl) {
     ["TV", "SERIES", "SHOW"].includes(kind);
   if (!valid) return null;
   const sourceMeta = buildSourceMeta(id, type, info, requestUrl, episodes);
-  return enrichSourceMetaFromCinemeta(sourceMeta, info, type);
+  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
 }
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
