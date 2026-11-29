@@ -1114,6 +1114,95 @@ export default {
     if (url.pathname === "/manifest.json") return json(MANIFEST, 200,
       { "cache-control": "public, max-age=300, s-maxage=3600" });
     if (url.pathname === "/health") return json({ ok: true, service: "CinemaBox Library", version: MANIFEST.version });
+    // Temporary Hrins comparison for series 17950. Values from the network
+    // status response are forwarded upstream but never exposed in this diagnostic.
+    if (url.pathname === "/__debug/hrins/17950") {
+      const baseHeaders = {
+        accept: "application/json",
+        "accept-language": "ar",
+        "user-agent": "CinemaBox-Library/0.1",
+        "device-id": "cinemabox-library",
+        "device-model": "Android",
+        "device-os-version": "16",
+        "device-store": "googleplay",
+        "app-version": "4.6.12",
+        "x-hide-sensitive-content": "true",
+        "x-local-before": "false",
+        referer: "https://statuscheck.albox.co/",
+        origin: "https://statuscheck.albox.co"
+      };
+      let hrins = null;
+      let hrinsCheck;
+      try {
+        const response = await fetch("https://statuscheck.albox.co/", { headers: baseHeaders });
+        const body = await response.text();
+        let parsed = null;
+        try { parsed = JSON.parse(body); } catch (_) {}
+        hrinsCheck = {
+          status: response.status,
+          contentType: response.headers.get("content-type"),
+          server: response.headers.get("server"),
+          cfRay: response.headers.get("cf-ray"),
+          parsed: Boolean(parsed),
+          bodyPreview: parsed ? undefined : body.slice(0, 250)
+        };
+        if (response.ok && parsed && typeof parsed === "object") hrins = parsed;
+      } catch (error) {
+        hrinsCheck = { error: String(error?.message || error).slice(0, 180) };
+      }
+      const hrinsStatus = hrins?.status === true;
+      const headersWithHrins = {
+        ...baseHeaders,
+        referer: "https://cinema.albox.co/",
+        origin: "https://cinema.albox.co",
+        "x-local-before": String(hrinsStatus)
+      };
+      if (hrins?.id != null) headersWithHrins["x-isp-id"] = String(hrins.id);
+      if (hrins?.ip) headersWithHrins["x-ip"] = String(hrins.ip);
+      if (hrins?.city) headersWithHrins["x-city"] = String(hrins.city);
+      async function probeCinemaBox(label, headers) {
+        try {
+          const response = await fetch("https://cinema.albox.co/api/v4/shows/shows/dynamic/17950", { headers });
+          const body = await response.text();
+          let payload = null;
+          try { payload = JSON.parse(body); } catch (_) {}
+          const extracted = payload ? extractSeriesSections(payload) : { seasons: [] };
+          return {
+            label, status: response.status,
+            contentType: response.headers.get("content-type"),
+            server: response.headers.get("server"),
+            cfRay: response.headers.get("cf-ray"),
+            title: payload?.post_info?.title || null,
+            seasonIds: extracted.seasons.map(season => String(season.id)),
+            bodyPreview: payload ? undefined : body.slice(0, 180)
+          };
+        } catch (error) {
+          return { label, error: String(error?.message || error).slice(0, 180) };
+        }
+      }
+      const probes = await Promise.all([
+        probeCinemaBox("without_hrins_headers", {
+          ...baseHeaders,
+          referer: "https://cinema.albox.co/",
+          origin: "https://cinema.albox.co"
+        }),
+        hrins ? probeCinemaBox("with_hrins_headers", headersWithHrins) :
+          Promise.resolve({ label: "with_hrins_headers", skipped: "Hrins response unavailable" })
+      ]);
+      return json({
+        diagnostic: "temporary-hrins-compare-v1",
+        hrinsCheck,
+        hrinsSummary: hrins ? {
+          status: hrins.status === true,
+          hasIspId: hrins.id != null,
+          hasIp: Boolean(hrins.ip),
+          hasCity: Boolean(hrins.city),
+          companyPresent: Boolean(hrins.company),
+          countryPresent: Boolean(hrins.country)
+        } : null,
+        probes
+      }, 200, { "cache-control": "no-store" });
+    }
     // Temporary, fixed-scope diagnostic for series 17950. Uses the same
     // app-compatible fetcher and parsing path as the real metadata endpoint.
     if (url.pathname === "/__debug/series/17950") {
