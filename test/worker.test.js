@@ -3815,11 +3815,12 @@ test("CinemaBox name-only cast, director, and writer credits still produce Nuvio
 });
 
 
-test("CinemaBox series metadata discovers every season from the season-scoped detail response", async () => {
+test("CinemaBox series metadata discovers every season from the official LAST_SEASONS shelf", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
   globalThis.caches = undefined;
   const requestedPlayers = [];
+  let urlSearchParamsSeen = false;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     if (url.hostname === "pucinema.albox.co" &&
@@ -3828,12 +3829,12 @@ test("CinemaBox series metadata discovers every season from the season-scoped de
         id: 17950, type: "SERIES", title: "الدبور",
         current_season_id: 6138, release_year: 2007, imdb_rating: "7.6"
       };
-      if (!url.searchParams.has("season_id")) return Response.json({ post_info: info });
+      if (url.searchParams.has("season_id")) urlSearchParamsSeen = true;
       return Response.json({
         post_info: info,
         sections: [{
-          title: "Seasons",
-          section_type: "seasons",
+          title: "Last Seasons",
+          section_type: "LAST_SEASONS",
           data: [
             { id: 6138, title: "Season 1", season_number: 1, card_type: "seasonPoster" },
             { id: 6139, title: "Season 2", season_number: 2, card_type: "seasonPoster" }
@@ -3882,6 +3883,7 @@ test("CinemaBox series metadata discovers every season from the season-scoped de
     assert.equal(meta.videos[0].id, "cbx_17950:1:1");
     assert.equal(meta.videos.at(-1).id, "cbx_17950:2:35");
     assert.deepEqual(requestedPlayers, ["6138", "6139"]);
+    assert.equal(urlSearchParamsSeen, false, "season discovery must use the ordinary dynamic response");
     assert.equal(meta.videos.some(video => "streams" in video), false,
       "CinemaBox Library must remain metadata-only");
   } finally {
