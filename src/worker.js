@@ -933,7 +933,7 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl) {
     ["TV", "SERIES", "SHOW"].includes(kind);
   if (!valid) return null;
   const sourceMeta = buildSourceMeta(id, type, info, requestUrl, episodes);
-  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
+  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl);
 }
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
@@ -1107,7 +1107,7 @@ export default {
             ["TV", "SERIES", "SHOW"].includes(kind);
           if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
-          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
           return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
@@ -1138,7 +1138,7 @@ export default {
           const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) : ["TV", "SERIES", "SHOW"].includes(kind);
           if (!valid) return json({ meta: null, error: "source_type_mismatch" });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
-          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
           return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
