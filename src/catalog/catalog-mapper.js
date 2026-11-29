@@ -32,11 +32,17 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     info.tmdb_id || info.tmdbId || info.tmdb?.id ||
     item.tmdb_id || item.tmdbId || item.tmdb?.id || ""
   ).trim();
-  const matched = /^tt\d{7,10}$/i.test(directImdb)
+  // Streaming add-ons commonly resolve titles by IMDb ID. Prefer a verified
+  // IMDb match over a TMDB-only identifier; retain TMDB only when no IMDb
+  // identity can be established.
+  const imdbMatch = /^tt\\d{7,10}$/i.test(directImdb)
     ? { id: directImdb, name: title }
-    : /^\d+$/.test(directTmdb)
+    : resolveImdb ? await findImdbMeta(catalog.type, title, year, requestUrl) : null;
+  const matched = imdbMatch && /^tt\\d{7,10}$/i.test(String(imdbMatch.id || ""))
+    ? imdbMatch
+    : /^\\d+$/.test(directTmdb)
       ? { id: "tmdb:" + directTmdb, name: title }
-      : resolveImdb ? await findImdbMeta(catalog.type, title, year) : null;
+      : null;
   // Prefer public IMDb/TMDB IDs, but never drop a valid CinemaBox shelf item
   // just because external title matching failed. The cbx_ prefix is declared
   // by this catalog's meta resource and resolves through the source-meta route.
