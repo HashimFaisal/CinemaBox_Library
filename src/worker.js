@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.13",
+  version: "1.4.14",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -210,124 +210,182 @@ async function cinemaBoxSearch(type, term, page, filters = {}) {
   }
   throw lastError || new Error("CinemaBox API unavailable");
 }
+function mergeCinemaBoxInfo(primary, secondary) {
+  const merged = { ...(secondary || {}), ...(primary || {}) };
+  for (const [key, value] of Object.entries(secondary || {})) {
+    if (merged[key] == null || merged[key] === "" ||
+        (Array.isArray(merged[key]) && !merged[key].length)) merged[key] = value;
+  }
+  return merged;
+}
+function extractSeriesSections(payload) {
+  const sections = Array.isArray(payload?.sections) ? payload.sections :
+    Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+  const allRows = sections.flatMap(section =>
+    Array.isArray(section?.data) ? section.data :
+      Array.isArray(section?.items) ? section.items : []
+  );
+  const seasonCards = allRows.filter(card =>
+    card && card.id != null &&
+    String(card.card_type || "").toLowerCase() === "seasonposter"
+  );
+  const seasonSection = sections.find(section => {
+    const marker = (String(section?.section_type || "") + " " +
+      String(section?.title || "")).toLowerCase();
+    return marker.includes("season") &&
+      (Array.isArray(section?.data) || Array.isArray(section?.items));
+  });
+  const seasons = seasonCards.length ? seasonCards :
+    ((seasonSection?.data || seasonSection?.items || []).filter(season =>
+      season && season.id != null &&
+      (!season.type || String(season.type).toLowerCase() === "season")));
+  const directEpisodes = allRows.filter(episode =>
+    episode && episode.id != null &&
+    (String(episode.card_type || "").toLowerCase() === "episode" ||
+      String(episode.type || "").toLowerCase() === "episode")
+  );
+  return { seasons, directEpisodes };
+}
+function extractEpisodeRows(payload) {
+  if (Array.isArray(payload?.episodes)) return payload.episodes;
+  if (Array.isArray(payload?.data?.episodes)) return payload.data.episodes;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return extractSeriesSections(payload).directEpisodes;
+}
 async function getDetails(item, type) {
   const path = "/shows/shows/dynamic/" + encodeURIComponent(item.id);
-  let lastError;
+  let merged = null;
+  let lastError = null;
   for (const base of API_BASES) {
     try {
       const data = await fetchJson(base + path);
-      const info = data && data.post_info;
-      if (!info || String(info.id) !== String(item.id) || !info.title) return null;
+      const info = data?.post_info;
+      if (!info || String(info.id) !== String(item.id) || !info.title) continue;
       const kind = String(info.type || "").toUpperCase();
       const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
         ["TV", "SERIES", "SHOW"].includes(kind);
-      return valid ? info : null;
+      if (!valid) continue;
+      merged = mergeCinemaBoxInfo(merged, info);
     } catch (error) { lastError = error; }
   }
+  if (merged) return merged;
   if (lastError) throw lastError;
   return null;
 }
 
-// Resolve series metadata from one API host at a time. A host is accepted only
-// when it exposes seasons and at least one season-player response contains episodes.
+// Merge metadata and season discovery across every available CinemaBox API host.
+// Playback retrieval is best-effort per season, with the alternate host and the
+// season-scoped dynamic endpoint used when the player endpoint is unavailable.
 async function getSeriesDetails(item) {
   const sourceId = String(item.id);
   const path = "/shows/shows/dynamic/" + encodeURIComponent(sourceId);
+  const payloads = [];
+  let info = null;
   let lastError = null;
   for (const base of API_BASES) {
     try {
       const payload = await fetchJson(base + path);
-      const info = payload?.post_info;
-      if (!info || String(info.id) !== sourceId || !info.title ||
-          !["TV", "SERIES", "SHOW"].includes(String(info.type || "").toUpperCase())) continue;
-      const sections = Array.isArray(payload.sections) ? payload.sections : [];
-      // The original CinemaBox app identifies season cards by Data.card_type,
-      // not necessarily by the containing section title/type.
-      const seasonCards = sections.flatMap(section =>
-        Array.isArray(section?.data) ? section.data : []
-      ).filter(card =>
-        card && card.id != null &&
-        String(card.card_type || "").toLowerCase() === "seasonposter"
-      );
-      const seasonSection = sections.find(section => {
-        const marker = (String(section?.section_type || "") + " " + String(section?.title || "")).toLowerCase();
-        return marker.includes("season") && Array.isArray(section?.data);
-      });
-      const seasons = seasonCards.length ? seasonCards :
-        (seasonSection?.data || []).filter(season =>
-          season && season.id != null && (!season.type || String(season.type).toLowerCase() === "season"));
-      const episodeSection = sections.find(section =>
-        String(section?.section_type || "").toLowerCase() === "episodes" &&
-        Array.isArray(section?.data)
-      );
-      const directEpisodes = (episodeSection?.data || []).filter(episode =>
-        episode && episode.id != null &&
-        (String(episode.card_type || "").toLowerCase() === "episode" ||
-          String(episode.type || "").toLowerCase() === "episode")
-      );
-      // A valid post_info is sufficient for series metadata. If the API does
-      // not expose a season list, current_season_id is the only confirmed
-      // season we can safely request; never infer or fabricate other seasons.
-      const resolvedSeasons = seasons.length ? seasons :
-        (directEpisodes.length || info.current_season_id != null ? [{
-          id: info.current_season_id ?? null,
-          season_number: Number(info.season_number) || 1,
-          directEpisodes
-        }] : []);
-
-      const collected = [];
-      const seen = new Set();
-      for (let index = 0; index < resolvedSeasons.length; index++) {
-        const season = resolvedSeasons[index];
-        const seasonId = season.id == null ? null : String(season.id);
-        const seasonNumber = Number(
-          season.season_number ?? season.seasonNumber ?? season.number ?? season.title ?? season.name
-        ) || index + 1;
-        let rows = [];
-        if (seasonId != null) {
-          try {
-            const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
-            rows = Array.isArray(player?.episodes) ? player.episodes :
-              Array.isArray(player?.data?.episodes) ? player.data.episodes :
-              Array.isArray(player?.data) ? player.data : [];
-          } catch (error) {
-            if (!Array.isArray(season.directEpisodes) || !season.directEpisodes.length) {
-              lastError = error;
-            }
-          }
-        }
-        if (!rows.length && Array.isArray(season.directEpisodes)) rows = season.directEpisodes;
-        if (!rows.length) continue;
-        for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
-          const episode = rows[episodeIndex];
-          const title = String(episode?.title || "");
-          const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
-          const episodeNumber = Number(
-            episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
-          ) || episodeIndex + 1;
-          const unique = seasonNumber + ":" + episodeNumber;
-          if (seen.has(unique)) continue;
-          seen.add(unique);
-          collected.push({
-            season: seasonNumber,
-            episode: episodeNumber,
-            title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
-            thumbnail: episode?.image || episode?.thumbnail || undefined,
-            overview: episode?.description || episode?.overview || undefined,
-            released: episode?.release_date || episode?.released || undefined
-          });
-        }
-      }
-      collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
-      // Episode retrieval is best-effort. Return the validated series info even
-      // when one or more season-player requests fail or no season is published.
-      return { info, episodes: collected };
+      const candidate = payload?.post_info;
+      if (!candidate || String(candidate.id) !== sourceId || !candidate.title ||
+          !["TV", "SERIES", "SHOW"].includes(String(candidate.type || "").toUpperCase())) continue;
+      info = mergeCinemaBoxInfo(info, candidate);
+      payloads.push({ base, payload });
     } catch (error) { lastError = error; }
   }
-  if (lastError) throw lastError;
-  return null;
-}
+  if (!info) {
+    if (lastError) throw lastError;
+    return null;
+  }
 
+  const seasonMap = new Map();
+  const directEpisodes = [];
+  for (const { payload } of payloads) {
+    const extracted = extractSeriesSections(payload);
+    directEpisodes.push(...extracted.directEpisodes);
+    for (const season of extracted.seasons) {
+      const id = String(season.id);
+      const previous = seasonMap.get(id) || {};
+      seasonMap.set(id, mergeCinemaBoxInfo(season, previous));
+    }
+  }
+  const hasPublishedSeasonList = seasonMap.size > 0;
+  if (!seasonMap.size && (directEpisodes.length || info.current_season_id != null)) {
+    const id = info.current_season_id == null ? null : String(info.current_season_id);
+    seasonMap.set(id || "current", {
+      id,
+      season_number: Number(info.season_number) || 1,
+      directEpisodes
+    });
+  }
+
+  const seasons = [...seasonMap.values()];
+  const collected = [];
+  const seen = new Set();
+  let everySeasonResolved = seasons.length > 0 && hasPublishedSeasonList;
+  for (let index = 0; index < seasons.length; index++) {
+    const season = seasons[index];
+    const seasonId = season.id == null ? null : String(season.id);
+    const seasonNumber = Number(
+      season.season_number ?? season.seasonNumber ?? season.number ??
+      String(season.title || season.name || "").match(/\d+/)?.[0]
+    ) || index + 1;
+    let rows = [];
+    let seasonResolved = false;
+
+    if (seasonId != null) {
+      for (const base of API_BASES) {
+        try {
+          const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId));
+          rows = extractEpisodeRows(player);
+          seasonResolved = true;
+          if (rows.length) break;
+        } catch (error) { lastError = error; }
+      }
+      if (!rows.length) {
+        for (const base of API_BASES) {
+          try {
+            const detailUrl = base + path + "?season_id=" + encodeURIComponent(seasonId);
+            const seasonPayload = await fetchJson(detailUrl);
+            const seasonInfo = seasonPayload?.post_info;
+            if (seasonInfo && String(seasonInfo.id) === sourceId) {
+              info = mergeCinemaBoxInfo(info, seasonInfo);
+            }
+            rows = extractEpisodeRows(seasonPayload);
+            seasonResolved = true;
+            if (rows.length) break;
+          } catch (error) { lastError = error; }
+        }
+      }
+    }
+    if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
+      rows = season.directEpisodes;
+      seasonResolved = true;
+    }
+    if (!seasonResolved) everySeasonResolved = false;
+
+    for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
+      const episode = rows[episodeIndex];
+      const title = String(episode?.title || "");
+      const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
+      const episodeNumber = Number(
+        episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
+      ) || episodeIndex + 1;
+      const unique = seasonNumber + ":" + episodeNumber;
+      if (seen.has(unique)) continue;
+      seen.add(unique);
+      collected.push({
+        season: seasonNumber,
+        episode: episodeNumber,
+        title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
+        thumbnail: episode?.image || episode?.thumbnail || undefined,
+        overview: episode?.description || episode?.overview || undefined,
+        released: episode?.release_date || episode?.released || undefined
+      });
+    }
+  }
+  collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
+  return { info, episodes: collected, complete: everySeasonResolved };
+}
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const meta = {
     id, type, name: String(info.title || ""),
@@ -534,7 +592,7 @@ async function readSourceMeta(type, sourceId, requestUrl) {
   if (!response) return null;
   try { return await response.json(); } catch (_) { return null; }
 }
-async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails = false, seriesEpisodes = null) {
+async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails = false, seriesEpisodes = null, seriesComplete = true) {
   if (typeof caches === "undefined" || !caches.default || sourceId == null || !info) return;
   const key = new Request(new URL("/__internal/source-meta/" + MANIFEST.version + "/" +
     encodeURIComponent(type) + "/" + encodeURIComponent(sourceId), requestUrl).toString());
@@ -543,7 +601,7 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
   const record = {
     ...info,
     _cinemaboxDetails: isFullDetails,
-    _cinemaboxSeriesVideos: Array.isArray(seriesEpisodes) && seriesEpisodes.length > 0,
+    _cinemaboxSeriesVideos: seriesComplete && Array.isArray(seriesEpisodes) && seriesEpisodes.length > 0,
     ...(Array.isArray(seriesEpisodes) ? { _cinemaboxEpisodes: seriesEpisodes } : {}),
     _cinemaboxSourceId: String(sourceId)
   };
@@ -1004,7 +1062,7 @@ export default {
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
-              await writeSourceMeta(type, sourceId, info, request.url, true, episodes);
+              await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails) {
             const details = await getDetails({ id: sourceId }, type).catch(() => null);
@@ -1035,7 +1093,7 @@ export default {
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
-              await writeSourceMeta(type, sourceId, info, request.url, true, episodes);
+              await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
             const details = await getDetails({ id: sourceId }, type).catch(() => null);
