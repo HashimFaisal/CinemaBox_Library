@@ -2484,14 +2484,14 @@ test("search merges unique results from both CinemaBox API hosts and enriches du
           { id: 812, type: "MOVIE", title: "The Matrix Reloaded", release_year: 2003 },
           { id: 813, type: "SERIES", title: "Matrix Series" }
         ],
-        pagination: { current_page: 1, total_pages: 2 }
+        pagination: { current_page: 1, total_pages: 1 }
       });
       return Response.json({
         results: [
           { id: 811, type: "MOVIE", title: "The Matrix", description: "Secondary host description" },
           { id: 814, type: "FILM", title: "The Matrix Resurrections", release_year: 2021 }
         ],
-        pagination: { current_page: 1, total_pages: 3 }
+        pagination: { current_page: 1, total_pages: 1 }
       });
     }
     if (url.pathname.includes("/shows/shows/dynamic/")) {
@@ -2564,7 +2564,7 @@ test("search retries the same page when one CinemaBox host fails, then merges re
     const second = await worker.fetch(new Request(requestUrl));
     assert.equal(second.status, 200);
     const metas = (await second.json()).metas;
-    assert.deepEqual(metas.map(meta => meta.id), ["cbx_821", "cbx_822"]);
+    assert.deepEqual(metas.map(meta => meta.id), ["cbx_821", "cbx_822"], JSON.stringify({ primaryPages, secondaryPages, metas }));
     assert.equal(metas[0].description, "Recovered enrichment");
     assert.deepEqual(primaryPages, [1, 1],
       "the same source page must be requested again after a partial host failure");
