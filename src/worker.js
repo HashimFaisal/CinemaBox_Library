@@ -718,7 +718,7 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
   };
   await caches.default.put(key, json(record, 200, { "cache-control": "public, max-age=3600" }));
   const externalIds = [
-    String(info.imdb_id || info.imdb || ""),
+    String(info.imdb_id || info.imdbId || info.imdbID || info.imdb || ""),
     /^\d+$/.test(String(info.tmdb_id || info.tmdbId || info.tmdb?.id || ""))
       ? "tmdb:" + String(info.tmdb_id || info.tmdbId || info.tmdb?.id) : ""
   ].filter(Boolean);
@@ -1028,7 +1028,7 @@ async function fetchCachedCinemetaMeta(type, imdbId, requestUrl) {
   return payload;
 }
 async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl) {
-  const directId = String(info?.imdb_id || info?.imdb || "").trim();
+  const directId = String(info?.imdb_id || info?.imdbId || info?.imdbID || info?.imdb || "").trim();
   let imdbId = /^tt\d{7,10}$/i.test(directId) ? directId : "";
   if (!imdbId) {
     const match = await findImdbMeta(type, sourceMeta.name, sourceMeta.releaseInfo).catch(() => null);
