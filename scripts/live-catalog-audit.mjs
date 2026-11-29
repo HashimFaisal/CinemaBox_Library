@@ -97,7 +97,8 @@ async function auditOne(host, home, c) {
   try {
     let path = getPath(c), section = null;
     if (c.source === "home") {
-      section = extractHomeSections(home).find(s => matchesHomeSection(s, c, normalizeTitle));
+      section = extractHomeSections(home).find(s => c.sectionId != null && String(s?.id) === String(c.sectionId)) ||
+        extractHomeSections(home).find(s => matchesHomeSection(s, c, normalizeTitle));
       if (!section || section.id == null) throw new Error("matching home shelf not found");
       path = "/home/section/" + encodeURIComponent(section.id) + "/more";
     }
@@ -111,7 +112,7 @@ async function auditOne(host, home, c) {
           page_number: String(page)
         });
         if (c.source === "search") {
-          params.set("term", "");
+          params.set("q", "");
           params.set("category_id", String(c.categoryId));
         }
         data = await getJson(host.base + path + "?" + params.toString());
@@ -152,7 +153,8 @@ async function auditOne(host, home, c) {
 }
 async function auditHost(host) {
   let home = null, homeError = null;
-  const probePaths = ["/home", "/search?page_size=5&page_number=1&term=matrix",
+  const probePaths = ["/home", "/search?page_size=5&page_number=1&q=matrix&category_id=18",
+    "/search?page_size=5&page_number=1&term=matrix&category_id=18",
     "/categories/39/shows/more?page_size=5&page_number=1",
     "/shows/shows/dynamic/11861"];
   const probes = await Promise.all(probePaths.map(async path => {
@@ -179,9 +181,22 @@ async function auditHost(host) {
         } : null };
     } catch (error) { return { path, error: String(error?.message || error) }; }
   }));
-  hostDiagnostics.push({ host: host.name, probes });
   try { home = await getJson(host.base + "/home"); }
   catch (e) { homeError = String(e?.message || e); }
+  const homeSections = extractHomeSections(home).map(section => ({
+    id: section?.id == null ? null : String(section.id),
+    title: String(section?.title || section?.name || ""),
+    sectionType: section?.section_type || section?.sectionType || null,
+    itemCount: extractSectionItems(section).length,
+    sampleItems: extractSectionItems(section).slice(0, 4).map(item => ({
+      id: item?.id ?? null,
+      title: item?.title || item?.name || null,
+      type: item?.type || item?.media_type || item?.content_type || null,
+      cardType: item?.card_type || item?.cardType || null,
+      keys: item && typeof item === "object" ? Object.keys(item).slice(0, 24) : []
+    }))
+  }));
+  hostDiagnostics.push({ host: host.name, probes, homeError, homeSections });
   const results = new Array(catalogs.length);
   let next = 0;
   async function runPool() {
