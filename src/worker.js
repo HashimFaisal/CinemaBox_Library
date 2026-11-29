@@ -1,7 +1,7 @@
 import { mapHomeItem as mapNuvioCatalogItem } from "./catalog/catalog-mapper.js";
 import { buildPagedSourceCatalog as buildNuvioPagedSourceCatalog, fetchHomeSectionPage as fetchNuvioHomeSectionPage, fetchPagedSourcePage as fetchNuvioPagedSourcePage } from "./catalog/catalog-data.js";
 import { CURATED_CATALOGS, HOME_CATALOGS, MANIFEST, PAGE_SIZE, VERIFIED_SOURCE_CATALOGS } from "./catalog/catalog-definitions.js";
-import { extractHomeSections as parseHomeSections, extractSectionItems as parseSectionItems, matchesHomeSection as matchesNuvioHomeSection, matchesMediaType } from "./catalog/catalog-parser.js";
+import { extractHomeSections as parseHomeSections, extractSectionItems as parseSectionItems, matchesHomeSection as matchesNuvioHomeSection, matchesMediaType, normalizeMediaType } from "./catalog/catalog-parser.js";
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const SOURCE_PAGE_SIZE = 25;
@@ -171,10 +171,7 @@ async function getDetails(item, type) {
       const data = await fetchJson(base + path);
       const info = data?.post_info;
       if (!info || String(info.id) !== String(item.id) || !info.title) continue;
-      const kind = String(info.type || "").toUpperCase();
-      const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-        ["TV", "SERIES", "SHOW"].includes(kind);
-      if (!valid) continue;
+      if (normalizeMediaType(info) !== type) continue;
       merged = mergeCinemaBoxInfo(merged, info);
     } catch (error) { lastError = error; }
   }
@@ -197,7 +194,7 @@ async function getSeriesDetails(item) {
       const payload = await fetchJson(base + path);
       const candidate = payload?.post_info;
       if (!candidate || String(candidate.id) !== sourceId || !candidate.title ||
-          !["TV", "SERIES", "SHOW"].includes(String(candidate.type || "").toUpperCase())) continue;
+          normalizeMediaType(candidate) !== "series") continue;
       info = mergeCinemaBoxInfo(info, candidate);
       payloads.push({ base, payload });
     } catch (error) { lastError = error; }
@@ -984,10 +981,7 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl) {
       await writeSourceMeta(type, sourceId, info, requestUrl, true);
     }
   }
-  const kind = String(info?.type || "").toUpperCase();
-  const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-    ["TV", "SERIES", "SHOW"].includes(kind);
-  if (!valid) return null;
+  if (normalizeMediaType(info) !== type) return null;
   const sourceMeta = buildSourceMeta(id, type, info, requestUrl, episodes);
   return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl);
 }
@@ -1158,10 +1152,8 @@ export default {
             }
           }
           if (!info) return json({ meta: null, error: "source_meta_missing", sourceId });
-          const kind = String(info.type || "").toUpperCase();
-          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-            ["TV", "SERIES", "SHOW"].includes(kind);
-          if (!valid) return json({ meta: null, error: "source_type_mismatch", sourceType: kind });
+          const kind = normalizeMediaType(info);
+          if (kind !== type) return json({ meta: null, error: "source_type_mismatch", sourceType: info.type || null });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
           const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
           return json({ meta: enrichedMeta });
@@ -1190,9 +1182,7 @@ export default {
               await caches.default.put(externalKey, json(info, 200, { "cache-control": "public, max-age=3600" }));
             }
           }
-          const kind = String(info?.type || "").toUpperCase();
-          const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) : ["TV", "SERIES", "SHOW"].includes(kind);
-          if (!valid) return json({ meta: null, error: "source_type_mismatch" });
+          if (normalizeMediaType(info) !== type) return json({ meta: null, error: "source_type_mismatch" });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
           const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url);
           return json({ meta: enrichedMeta });
