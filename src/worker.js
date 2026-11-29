@@ -131,35 +131,70 @@ function mergeCinemaBoxInfo(primary, secondary) {
 function extractSeriesSections(payload) {
   const sections = Array.isArray(payload?.sections) ? payload.sections :
     Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+  const rowsOf = value => {
+    if (Array.isArray(value)) return value;
+    if (Array.isArray(value?.data)) return value.data;
+    if (Array.isArray(value?.items)) return value.items;
+    if (Array.isArray(value?.results)) return value.results;
+    return [];
+  };
   const allRows = sections.flatMap(section =>
-    Array.isArray(section?.data) ? section.data :
-      Array.isArray(section?.items) ? section.items : []
+    rowsOf(section?.data).length ? rowsOf(section.data) :
+      rowsOf(section?.items).length ? rowsOf(section.items) :
+        rowsOf(section?.results)
   );
-  const seasonCards = allRows.filter(card =>
-    card && card.id != null &&
-    String(card.card_type || "").toLowerCase() === "seasonposter"
+  const markerOf = value => String(value?.card_type || value?.cardType ||
+    value?.item_type || value?.itemType || value?.content_type ||
+    value?.contentType || value?.type || "").toLowerCase().replace(/[\\s_-]+/g, "");
+  const isSeason = value => {
+    const marker = markerOf(value);
+    return marker === "season" || marker === "seasonposter" ||
+      marker === "tvseason" || marker === "seasoncard";
+  };
+  const isEpisode = value => {
+    const marker = markerOf(value);
+    return marker === "episode" || marker === "episodecard" ||
+      marker === "tvepisode";
+  };
+  const explicitSeasonCards = allRows.filter(card =>
+    card && card.id != null && isSeason(card)
   );
   const seasonSection = sections.find(section => {
-    const marker = (String(section?.section_type || "") + " " +
-      String(section?.title || "")).toLowerCase();
+    const marker = (String(section?.section_type || section?.sectionType || "") + " " +
+      String(section?.title || section?.name || "")).toLowerCase();
     return marker.includes("season") &&
-      (Array.isArray(section?.data) || Array.isArray(section?.items));
+      (Array.isArray(section?.data) || Array.isArray(section?.items) ||
+        Array.isArray(section?.results));
   });
-  const seasons = seasonCards.length ? seasonCards :
-    ((seasonSection?.data || seasonSection?.items || []).filter(season =>
-      season && season.id != null &&
-      (!season.type || String(season.type).toLowerCase() === "season")));
-  const directEpisodes = allRows.filter(episode =>
-    episode && episode.id != null &&
-    (String(episode.card_type || "").toLowerCase() === "episode" ||
-      String(episode.type || "").toLowerCase() === "episode")
-  );
+  const declaredSeasons = [
+    ...rowsOf(payload?.seasons), ...rowsOf(payload?.data?.seasons),
+    ...rowsOf(seasonSection?.data), ...rowsOf(seasonSection?.items),
+    ...rowsOf(seasonSection?.results)
+  ].filter(season => season && season.id != null &&
+    (isSeason(season) || !markerOf(season) ||
+      String(season?.section_type || "").toLowerCase().includes("season")));
+  const seasons = [];
+  const seasonIds = new Set();
+  for (const season of [...explicitSeasonCards, ...declaredSeasons]) {
+    const id = String(season.id);
+    if (seasonIds.has(id)) continue;
+    seasonIds.add(id);
+    seasons.push(season);
+  }
+  const directEpisodes = [
+    ...allRows.filter(episode => episode && episode.id != null && isEpisode(episode)),
+    ...rowsOf(payload?.episodes), ...rowsOf(payload?.data?.episodes)
+  ];
   return { seasons, directEpisodes };
 }
 function extractEpisodeRows(payload) {
-  if (Array.isArray(payload?.episodes)) return payload.episodes;
-  if (Array.isArray(payload?.data?.episodes)) return payload.data.episodes;
-  if (Array.isArray(payload?.data)) return payload.data;
+  const candidates = [
+    payload?.episodes, payload?.data?.episodes, payload?.results,
+    payload?.data?.results, payload?.data, payload?.items
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+  }
   return extractSeriesSections(payload).directEpisodes;
 }
 async function getDetails(item, type) {
@@ -302,15 +337,19 @@ async function getSeriesDetails(item) {
       const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
       const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
       const seasonPoster = season.image || season.poster || season.thumbnail ||
-        season.image_url || season.poster_url || season.style?.image || null;
+        season.image_url || season.poster_url || season.poster_path ||
+        season.cover || season.cover_image || season.style?.image || null;
       collected.push({
         season: seasonNumber,
         episode: episodeNumber,
         title: title || ("Episode " + String(episodeNumber).padStart(2, "0")),
-        thumbnail: episode?.image || episode?.thumbnail || episode?.poster || undefined,
-        seasonPoster: episode?.seasonPoster || episode?.season_poster_path || seasonPoster || undefined,
-        overview: episode?.description || episode?.overview || undefined,
-        released: dateTextOf(episode?.release_date || episode?.released || episode?.air_date),
+        thumbnail: episode?.image || episode?.thumbnail || episode?.poster ||
+          episode?.image_url || episode?.poster_url || episode?.poster_path || undefined,
+        seasonPoster: episode?.seasonPoster || episode?.season_poster || episode?.season_poster_path ||
+          episode?.seasonPosterUrl || seasonPoster || undefined,
+        overview: episode?.description || episode?.overview || episode?.plot || undefined,
+        released: dateTextOf(episode?.release_date || episode?.releaseDate || episode?.released ||
+          episode?.air_date || episode?.airDate),
         available: !(episode?.available === false || episode?.available === 0 ||
           String(episode?.available).toLowerCase() === "false"),
         runtime: runtimeNumber || undefined,
@@ -331,7 +370,8 @@ async function getSeriesDetails(item) {
     const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
       String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
     const poster = season.image || season.poster || season.thumbnail ||
-      season.image_url || season.poster_url || season.style?.image;
+      season.image_url || season.poster_url || season.poster_path ||
+      season.cover || season.cover_image || season.style?.image;
     if (poster) seasonPosters[String(number)] = poster;
   });
   const enrichedInfo = Object.keys(seasonPosters).length
