@@ -195,14 +195,13 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   };
 
   // Nuvio sends skip as the number of metas returned by the previous request.
-  // If the edge cache has lost its continuation state, rebuild that exact
-  // position from CinemaBox's source pages instead of silently restarting.
+  // Reconstruct the offset and requested page within one bounded upstream budget.
+  let scannedPages = 0;
   if (skip > 0) {
     let remainingToSkip = skip;
-    let reconstructedPages = 0;
-    while (remainingToSkip > 0 && !state.done && reconstructedPages < 12) {
+    while (remainingToSkip > 0 && !state.done && scannedPages < 12) {
       await scanNextSourcePage();
-      reconstructedPages++;
+      scannedPages++;
       const consumed = Math.min(remainingToSkip, state.buffer.length);
       if (consumed > 0) {
         state.buffer.splice(0, consumed);
@@ -214,10 +213,12 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
     }
   }
 
-  let scannedPages = 0;
   while (state.buffer.length < pageSize && !state.done && scannedPages < 12) {
     await scanNextSourcePage();
     scannedPages++;
+  }
+  if (!state.done && state.buffer.length < pageSize) {
+    throw new Error("CinemaBox catalog page exceeds the safe per-request reconstruction window");
   }
   const metas = state.buffer.splice(0, pageSize);
   state.bufferSourceIds.splice(0, metas.length);
