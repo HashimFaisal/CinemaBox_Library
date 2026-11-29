@@ -100,10 +100,29 @@ async function inspect(host, item, profile) {
     const currentSeasonId = info?.current_season_id ?? info?.currentSeasonId ?? null;
     const scoped = currentSeasonId == null ? null :
       await requestJson(url + "?season_id=" + encodeURIComponent(String(currentSeasonId)), profile);
+    const zeroScoped = await requestJson(url + "?season_id=0", profile);
+    const alternateKnown = item.expectedSeasonIds?.[1]
+      ? await requestJson(url + "?season_id=" + encodeURIComponent(String(item.expectedSeasonIds[1])), profile)
+      : null;
     const initialSeasons = seasonRows(initial.payload);
     const scopedSeasons = seasonRows(scoped?.payload);
+    const zeroSeasons = seasonRows(zeroScoped?.payload);
+    const alternateSeasons = seasonRows(alternateKnown?.payload);
+    const sectionSummary = payload => (Array.isArray(payload?.sections) ? payload.sections : [])
+      .map(section => ({
+        sectionType: section?.section_type || null,
+        title: section?.title || null,
+        rowCount: Array.isArray(section?.data) ? section.data.length : 0,
+        rowTypes: [...new Set((Array.isArray(section?.data) ? section.data : [])
+          .map(row => String(row?.type || row?.card_type || row?.cardType || "").toLowerCase())
+          .filter(Boolean))],
+        sampleRows: (Array.isArray(section?.data) ? section.data : []).slice(0, 3)
+          .map(row => ({ id: row?.id ?? null, title: row?.title ?? null,
+            type: row?.type ?? null, card_type: row?.card_type ?? null,
+            cardType: row?.cardType ?? null }))
+      }));
     const discovered = [...initialSeasons];
-    for (const row of scopedSeasons) {
+    for (const row of [...scopedSeasons, ...zeroSeasons, ...alternateSeasons]) {
       if (!discovered.some(value => value.id === row.id)) discovered.push(row);
     }
     const expectedIds = (item.expectedSeasonIds || []).map(String);
@@ -150,6 +169,14 @@ async function inspect(host, item, profile) {
       initialSeasonIds: initialSeasons.map(row => row.id),
       scopedStatus: scoped?.status ?? null,
       scopedSeasonIds: scopedSeasons.map(row => row.id),
+      zeroScopedStatus: zeroScoped.status,
+      zeroScopedSeasonIds: zeroSeasons.map(row => row.id),
+      alternateSeasonStatus: alternateKnown?.status ?? null,
+      alternateSeasonIds: alternateSeasons.map(row => row.id),
+      initialSections: sectionSummary(initial.payload),
+      scopedSections: sectionSummary(scoped?.payload),
+      zeroScopedSections: sectionSummary(zeroScoped.payload),
+      alternateSections: sectionSummary(alternateKnown?.payload),
       discoveredSeasonIds: discovered.map(row => row.id),
       expectedSeasonIds: expectedIds.length ? expectedIds : null,
       expectedSeasonsDiscovered: expectedIds.length
