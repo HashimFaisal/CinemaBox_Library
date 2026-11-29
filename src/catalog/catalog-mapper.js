@@ -1,12 +1,35 @@
+function imdbRatingFrom(...items) {
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const direct = item.imdbRating ?? item.imdb_rating;
+    const sources = [
+      item.rating?.sources,
+      item.ratings,
+      item.ratingSources,
+      item.rating_sources
+    ].flatMap(value => Array.isArray(value) ? value : []);
+    const imdbSource = sources.find(source => /\bimdb\b/i.test(String(
+      source?.title || source?.name || source?.source || source?.provider || ""
+    )));
+    const raw = direct ?? imdbSource?.value ?? imdbSource?.rating;
+    if (raw == null || raw === "") continue;
+    const match = String(raw).trim().match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*10)?$/);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value >= 0 && value <= 10) return String(value);
+  }
+  return undefined;
+}
+
 export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, deps) {
   const {
     matchesGenre, yearOf, dateTextOf, findImdbMeta,
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   } = deps;
-  // Match Nuvio's catalog flow: catalog requests return preview metadata only.
-  // Full CinemaBox post_info and series videos are resolved by the /meta resource
-  // when the user opens an item, so one unavailable detail endpoint cannot hide a shelf.
-  const info = providedInfo || item;
+  // Catalog rows are intentionally lightweight. Hydrate missing year/IMDb score
+  // from one cached post_info lookup per item, within the Worker's shared request budget.
+  // Series seasons and videos remain resolved by the /meta resource.
+  let info = providedInfo || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || info.name || info.original_title || info.original_name ||
     item.title || item.name || item.original_title || item.original_name || "").trim();
@@ -15,14 +38,31 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
     info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
     info.first_air_date || info.firstAirDate || info.air_date || info.airDate ||
     info.premiere_date || info.premiereDate || info.premiered || info.year ||
-    info.release_info || info.releaseInfo || info.release || info.year_of_release ||
+    info.released || info.release_info || info.releaseInfo || info.release || info.year_of_release ||
     item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
     item.first_air_date || item.firstAirDate || item.air_date || item.airDate ||
     item.premiere_date || item.premiereDate || item.premiered || item.year ||
-    item.release_info || item.releaseInfo || item.release || item.year_of_release
+    item.released || item.release_info || item.releaseInfo || item.release || item.year_of_release
   );
-  // Catalog responses stay lightweight previews, matching Nuvio's catalog flow.
-  // Missing release years are not hydrated with per-item detail requests; /meta owns full details.
+  let rating = imdbRatingFrom(info, item);
+  let detailsLoaded = false;
+  if ((!year || rating == null) && typeof deps.getCatalogDetails === "function") {
+    const details = await deps.getCatalogDetails(item, catalog.type);
+    if (details && typeof details === "object") {
+      info = { ...info, ...details };
+      year = year || yearOf(
+        details.release_date || details.releaseDate || details.release_year ||
+        details.releaseYear || details.first_air_date || details.firstAirDate ||
+        details.air_date || details.airDate || details.premiere_date ||
+        details.premiereDate || details.premiered || details.year ||
+        details.released || details.release_info || details.releaseInfo ||
+        details.release || details.year_of_release
+      );
+      rating = rating ?? imdbRatingFrom(details);
+      detailsLoaded = true;
+    }
+  }
+  // Keep the catalog card compact; post_info supplies only missing metadata fields.
   const directImdb = String(info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
     item.imdb_id || item.imdbId || item.imdbID || item.imdb || "").trim();
   const directTmdb = String(
@@ -73,12 +113,9 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   const runtime = info.runtime ?? info.duration ?? info.length ?? info.episode_runtime ??
     item.runtime ?? item.duration ?? item.length ?? item.episode_runtime;
   const status = info.status || item.status;
-  const rating = info.rating?.value ?? info.rating?.score ??
-    (typeof info.rating === "object" ? undefined : info.rating) ??
-    info.imdbRating ?? info.imdb_rating ?? info.vote_average ?? info.tmdb_rating ??
-    item.rating?.value ?? item.rating?.score ??
-    (typeof item.rating === "object" ? undefined : item.rating) ??
-    item.imdbRating ?? item.imdb_rating ?? item.vote_average ?? item.tmdb_rating;
+  // Nuvio's imdbRating field is reserved for an IMDb-sourced score.
+  // Generic provider ratings and TMDB vote averages must not be mislabeled.
+  rating = rating ?? imdbRatingFrom(info, item);
   const sourceMeta = { ...item, ...info,
     imdb_id: /^tt\d{7,10}$/i.test(String(matched?.id || "")) ? matched.id :
       (info.imdb_id || info.imdbId || info.imdbID || info.imdb ||
@@ -89,7 +126,7 @@ export async function mapHomeItem(item, catalog, selectedGenre, providedInfo = n
   // Only TMDB IDs need a source-to-TMDB lookup record. cbx_ IDs resolve their
   // full source metadata lazily in /meta, avoiding one cache write per catalog card.
   if (matched?.id && item.id != null) {
-    await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, false);
+    await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, detailsLoaded);
   }
   return {
     id: outputId, type: catalog.type, name: title,

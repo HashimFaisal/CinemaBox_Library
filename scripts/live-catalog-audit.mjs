@@ -8,7 +8,7 @@ const hosts = [
 ];
 const catalogs = [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS];
 const pageSize = 25;
-const maxPages = 40; // Per-catalog safety cap; pageLimitReached is reported explicitly.
+const maxPages = Math.min(40, Math.max(1, Number(process.env.AUDIT_MAX_PAGES) || 40)); // Per-catalog safety cap; pageLimitReached is reported explicitly.
 
 function normalizeTitle(value) {
   return String(value || "").toLowerCase().normalize("NFKD")
@@ -36,7 +36,7 @@ function getPath(c) {
 }
 function summarize(rows, c) {
   const seen = new Set(), duplicates = new Set();
-  const missing = { title: 0, poster: 0, year: 0, description: 0 };
+  const missing = { title: 0, poster: 0, year: 0, description: 0, imdbRating: 0 };
   let matching = 0, unknown = 0, mismatch = 0;
   for (const item of rows) {
     const kind = normalizeMediaType(item);
@@ -56,6 +56,16 @@ function summarize(rows, c) {
       item.release_info || item.releaseInfo || item.release || item.released ||
       item.year_of_release)) missing.year++;
     if (!(item.description || item.overview || item.plot || item.synopsis || item.summary)) missing.description++;
+    const ratingSources = [
+      ...(Array.isArray(item.rating?.sources) ? item.rating.sources : []),
+      ...(Array.isArray(item.ratings) ? item.ratings : []),
+      ...(Array.isArray(item.rating_sources) ? item.rating_sources : [])
+    ];
+    const hasImdbRating = item.imdbRating != null || item.imdb_rating != null ||
+      ratingSources.some(source => /\\bimdb\\b/i.test(String(
+        source?.title || source?.name || source?.source || source?.provider || ""
+      )) && (source?.value != null || source?.rating != null));
+    if (!hasImdbRating) missing.imdbRating++;
     if (item.id != null) {
       const id = String(item.id);
       if (seen.has(id)) duplicates.add(id);

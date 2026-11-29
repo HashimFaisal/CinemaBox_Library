@@ -56,7 +56,7 @@ function dateTextOf(value) {
   if (numericTimestamp) {
     const numeric = Number(value);
     if (Number.isFinite(numeric) && numeric > 1000000000) {
-      const timestamp = numeric > 1000000000000 ? numeric : numeric * 1000;
+      const timestamp = numeric > 100000000000 ? numeric : numeric * 1000;
       const date = new Date(timestamp);
       if (Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10);
     }
@@ -67,7 +67,7 @@ function yearOf(value) {
   if (value == null || value === "") return "";
   const n = Number(value);
   if (Number.isFinite(n) && n > 1000000000) {
-    const timestamp = n > 1000000000000 ? n : n * 1000;
+    const timestamp = n > 100000000000 ? n : n * 1000;
     const date = new Date(timestamp);
     if (Number.isFinite(date.getTime())) return String(date.getUTCFullYear());
   }
@@ -154,7 +154,7 @@ async function fetchJson(url, options = {}) {
   }
   return response.json();
 }
-async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAULT_LANGUAGE) {
+async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAULT_LANGUAGE, requestBudget = null) {
   const accepted = type === "movie" ? ["MOVIE", "FILM"] : ["TV", "SERIES", "SHOW"];
   const params = new URLSearchParams({
     page_size: String(SOURCE_PAGE_SIZE), page_number: String(page), term: term || ""
@@ -164,6 +164,7 @@ async function cinemaBoxSearch(type, term, page, filters = {}, language = DEFAUL
   if (filters.sort) params.set("sort", filters.sort);
   const path = "/search?" + params.toString();
   const results = await Promise.allSettled(API_BASES.map(async base => {
+    if (requestBudget) requestBudget.used++;
     const data = await fetchJson(base + path, { language });
     if (!data || !Array.isArray(data.results)) {
       throw new Error("CinemaBox search returned an invalid results payload");
@@ -215,8 +216,12 @@ function mergeCinemaBoxInfo(primary, secondary) {
   return merged;
 }
 function extractSeriesSections(payload) {
-  const sections = Array.isArray(payload?.sections) ? payload.sections :
-    Array.isArray(payload?.data?.sections) ? payload.data.sections : [];
+  const sections = [
+    ...((Array.isArray(payload?.sections) ? payload.sections : [])),
+    ...((Array.isArray(payload?.Sections) ? payload.Sections : [])),
+    ...((Array.isArray(payload?.data?.sections) ? payload.data.sections : [])),
+    ...((Array.isArray(payload?.data?.Sections) ? payload.data.Sections : []))
+  ];
   const rowsOf = value => {
     if (Array.isArray(value)) return value;
     if (Array.isArray(value?.data)) return value.data;
@@ -242,23 +247,25 @@ function extractSeriesSections(payload) {
     return marker === "episode" || marker === "episodecard" ||
       marker === "tvepisode";
   };
+  const seasonSections = sections.filter(section => {
+    const marker = (String(section?.section_type || section?.sectionType || "") + " " +
+      String(section?.title || section?.name || "")).toLowerCase();
+    return marker.includes("season");
+  });
+  const seasonSources = [
+    payload?.seasons, payload?.Seasons, payload?.season_list, payload?.seasonList,
+    payload?.data?.seasons, payload?.data?.Seasons,
+    payload?.post_info?.seasons, payload?.post_info?.Seasons,
+    ...seasonSections.map(section => section?.data ?? section?.items ?? section?.results)
+  ];
   const explicitSeasonCards = allRows.filter(card =>
     card && card.id != null && isSeason(card)
   );
-  const seasonSection = sections.find(section => {
-    const marker = (String(section?.section_type || section?.sectionType || "") + " " +
-      String(section?.title || section?.name || "")).toLowerCase();
-    return marker.includes("season") &&
-      (Array.isArray(section?.data) || Array.isArray(section?.items) ||
-        Array.isArray(section?.results));
-  });
-  const declaredSeasons = [
-    ...rowsOf(payload?.seasons), ...rowsOf(payload?.data?.seasons),
-    ...rowsOf(seasonSection?.data), ...rowsOf(seasonSection?.items),
-    ...rowsOf(seasonSection?.results)
-  ].filter(season => season && season.id != null &&
-    (isSeason(season) || !markerOf(season) ||
-      String(season?.section_type || "").toLowerCase().includes("season")));  const seasons = [];
+  const declaredSeasons = seasonSources.flatMap(rowsOf).filter(season =>
+    season && season.id != null && (isSeason(season) || !markerOf(season) ||
+      String(season?.section_type || "").toLowerCase().includes("season"))
+  );
+  const seasons = [];
   const seasonIds = new Set();
   for (const season of [...explicitSeasonCards, ...declaredSeasons]) {
     const id = String(season.id);
@@ -268,14 +275,18 @@ function extractSeriesSections(payload) {
   }
   const directEpisodes = [
     ...allRows.filter(episode => episode && episode.id != null && isEpisode(episode)),
-    ...rowsOf(payload?.episodes), ...rowsOf(payload?.data?.episodes)
+    ...rowsOf(payload?.episodes), ...rowsOf(payload?.Episodes),
+    ...rowsOf(payload?.Episoedes), ...rowsOf(payload?.episoedes),
+    ...rowsOf(payload?.data?.episodes), ...rowsOf(payload?.data?.Episodes),
+    ...rowsOf(payload?.data?.Episoedes)
   ];
   return { seasons, directEpisodes };
 }
 function extractEpisodeRows(payload) {
   const candidates = [
-    payload?.episodes, payload?.data?.episodes, payload?.results,
-    payload?.data?.results, payload?.data, payload?.items
+    payload?.episodes, payload?.Episodes, payload?.Episoedes, payload?.episoedes,
+    payload?.data?.episodes, payload?.data?.Episodes, payload?.data?.Episoedes,
+    payload?.results, payload?.data?.results, payload?.data, payload?.items
   ];
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) return candidate;
@@ -309,14 +320,23 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   const payloads = [];
   let info = null;
   let lastError = null;
+
+  const addPayload = (base, payload) => {
+    const candidate = payload?.post_info || payload?.postInfo;
+    if (candidate && String(candidate.id) === sourceId && candidate.title &&
+        normalizeMediaType(candidate) === "series") {
+      info = mergeCinemaBoxInfo(info, candidate);
+      payloads.push({ base, payload });
+    }
+    const extracted = extractSeriesSections(payload);
+    return extracted;
+  };
+
+  // Start with the ordinary series detail response from each configured host.
   for (const base of API_BASES) {
     try {
       const payload = await fetchJson(base + path, { language });
-      const candidate = payload?.post_info;
-      if (!candidate || String(candidate.id) !== sourceId || !candidate.title ||
-          normalizeMediaType(candidate) !== "series") continue;
-      info = mergeCinemaBoxInfo(info, candidate);
-      payloads.push({ base, payload });
+      addPayload(base, payload);
     } catch (error) { lastError = error; }
   }
   if (!info) {
@@ -326,7 +346,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
 
   const seasonMap = new Map();
   const directEpisodes = [];
-  for (const { payload } of payloads) {
+  const mergeSeasonPayload = payload => {
     const extracted = extractSeriesSections(payload);
     directEpisodes.push(...extracted.directEpisodes);
     for (const season of extracted.seasons) {
@@ -334,21 +354,55 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
       const previous = seasonMap.get(id) || {};
       seasonMap.set(id, mergeCinemaBoxInfo(season, previous));
     }
+  };
+  for (const { payload } of payloads) mergeSeasonPayload(payload);
+
+  // CinemaBox can return only current_season_id in the unscoped response.
+  // Request the current season's detail once to obtain the full Seasons shelf
+  // (and the API's differently-cased Episoedes section when it is present).
+  const currentSeasonId = info.current_season_id ?? info.currentSeasonId;
+  if (currentSeasonId != null && seasonMap.size <= 1) {
+    for (const base of [...new Set([...payloads.map(entry => entry.base), ...API_BASES])]) {
+      try {
+        const scoped = await fetchJson(base + path + "?season_id=" +
+          encodeURIComponent(String(currentSeasonId)), { language });
+        const candidate = scoped?.post_info || scoped?.postInfo;
+        if (candidate && String(candidate.id) === sourceId &&
+            normalizeMediaType(candidate) === "series") {
+          info = mergeCinemaBoxInfo(info, candidate);
+          payloads.push({ base, payload: scoped });
+        }
+        mergeSeasonPayload(scoped);
+        if (seasonMap.size > 1) break;
+      } catch (error) { lastError = error; }
+    }
   }
-  const hasPublishedSeasonList = seasonMap.size > 0;
-  if (!seasonMap.size && (directEpisodes.length || info.current_season_id != null)) {
-    const id = info.current_season_id == null ? null : String(info.current_season_id);
-    seasonMap.set(id || "current", {
-      id,
-      season_number: Number(info.season_number) || 1,
+
+  // A series with no published season shelf can still expose its current season.
+  // Keep that fallback, but do not mark it complete: it cannot prove all seasons
+  // have been discovered.
+  const hasPublishedSeasonList = seasonMap.size > 1 ||
+    payloads.some(({ payload }) => extractSeriesSections(payload).seasons.length > 0);
+  if (!seasonMap.size && (directEpisodes.length || currentSeasonId != null)) {
+    seasonMap.set(currentSeasonId == null ? "current" : String(currentSeasonId), {
+      id: currentSeasonId == null ? null : String(currentSeasonId),
+      season_number: Number(info.season_number ?? info.seasonNumber) || 1,
+      directEpisodes
+    });
+  } else if (seasonMap.size === 0 && currentSeasonId != null) {
+    seasonMap.set(String(currentSeasonId), {
+      id: String(currentSeasonId),
+      season_number: Number(info.season_number ?? info.seasonNumber) || 1,
       directEpisodes
     });
   }
 
   const seasons = [...seasonMap.values()];
+  const availableBases = [...new Set([...payloads.map(entry => entry.base), ...API_BASES])];
   const collected = [];
   const seen = new Set();
   let everySeasonResolved = seasons.length > 0 && hasPublishedSeasonList;
+
   for (let index = 0; index < seasons.length; index++) {
     const season = seasons[index];
     const seasonId = season.id == null ? null : String(season.id);
@@ -360,49 +414,37 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
     let seasonResolved = false;
 
     if (seasonId != null) {
-      // Collect every successful host response instead of stopping at the first
-      // non-empty one: alternate hosts may expose episodes missing from the primary.
-      const playerRows = [];
-      for (const base of API_BASES) {
+      // Merge each available host's season feed. One host can expose only
+      // part of a season, so the second host may add missing episode records.
+      const hostEpisodeRows = [];
+      for (const base of availableBases) {
         try {
-          const player = await fetchJson(base + "/shows/seasons/player/" + encodeURIComponent(seasonId), { language });
+          const player = await fetchJson(base + "/shows/seasons/player/" +
+            encodeURIComponent(seasonId), { language });
           const hostRows = extractEpisodeRows(player);
-          if (hostRows.length) playerRows.push(...hostRows);
+          if (hostRows.length) hostEpisodeRows.push(...hostRows);
         } catch (error) { lastError = error; }
       }
-      rows = playerRows;
+      rows = hostEpisodeRows;
       seasonResolved = rows.length > 0;
-
-      if (!rows.length) {
-        const detailRows = [];
-        for (const base of API_BASES) {
-          try {
-            const detailUrl = base + path + "?season_id=" + encodeURIComponent(seasonId);
-            const seasonPayload = await fetchJson(detailUrl, { language });
-            const seasonInfo = seasonPayload?.post_info;
-            if (seasonInfo && String(seasonInfo.id) === sourceId) {
-              info = mergeCinemaBoxInfo(info, seasonInfo);
-            }
-            const hostRows = extractEpisodeRows(seasonPayload);
-            if (hostRows.length) detailRows.push(...hostRows);
-          } catch (error) { lastError = error; }
-        }
-        rows = detailRows;
-        seasonResolved = rows.length > 0;
-      }
     }
+
     if (!rows.length && Array.isArray(season.directEpisodes) && season.directEpisodes.length) {
       rows = season.directEpisodes;
       seasonResolved = true;
     }
+    if (!rows.length && directEpisodes.length && seasonId != null &&
+        String(currentSeasonId) === seasonId) {
+      rows = directEpisodes;
+      seasonResolved = true;
+    }
     if (!seasonResolved) everySeasonResolved = false;
 
-    // Merge duplicate episode records from both API hosts. Keep the first
-    // host's populated values, but fill missing fields from the alternate host.
+    // Merge duplicate episode records by episode number, retaining populated fields.
     const mergedEpisodeRows = new Map();
     for (let episodeIndex = 0; episodeIndex < rows.length; episodeIndex++) {
       const episode = rows[episodeIndex];
-      const title = String(episode?.title || "");
+      const title = String(episode?.title || episode?.name || episode?.episode_title || "");
       const titleNumber = title.match(/episode\s*0*(\d+)/i)?.[1];
       const episodeNumber = Number(
         episode?.episode_number ?? episode?.episodeNumber ?? episode?.number ?? titleNumber
@@ -414,11 +456,11 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
     }
 
     for (const [episodeNumber, episode] of mergedEpisodeRows) {
-      const title = String(episode?.title || "");
+      const title = String(episode?.title || episode?.name || episode?.episode_title || "");
       const unique = seasonNumber + ":" + episodeNumber;
       if (seen.has(unique)) continue;
       seen.add(unique);
-      const runtimeNumber = episodeRuntimeMinutes(episode?.runtime ?? episode?.duration);
+      const runtimeNumber = episodeRuntimeMinutes(episode?.runtime ?? episode?.duration ?? episode?.length);
       const ratingNumber = Number(episode?.rating?.value ?? episode?.rating ?? episode?.imdbRating);
       const imdbEpisodeId = String(episode?.imdb_id || episode?.imdbId || "").trim();
       const seasonPoster = season.image || season.poster || season.thumbnail ||
@@ -449,6 +491,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
       });
     }
   }
+
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
   const seasonPosters = {};
   seasons.forEach((season, index) => {
@@ -483,14 +526,17 @@ function metadataTextList(value) {
   return [];
 }
 function metadataPeople(value, requestUrl) {
-  if (!Array.isArray(value)) return [];
-  return value.map(entry => {
+  const rows = Array.isArray(value) ? value :
+    value && typeof value === "object" ? [value] : [];
+  return rows.map(entry => {
     if (!entry || typeof entry !== "object") return null;
-    const name = String(entry.name || entry.title || entry.full_name || "").trim();
+    const name = String(entry.name || entry.title || entry.full_name ||
+      entry.fullName || entry.english_name || "").trim();
     if (!name) return null;
     const character = String(entry.character || entry.role || "").trim();
     const photoValue = entry.photo || entry.image || entry.profile_path ||
-      entry.profile_image || entry.profilePicture || entry.image_url || "";
+      entry.profile_image || entry.profilePicture || entry.profile_picture ||
+      entry.image_url || entry.profileUrl || entry.profile_url || "";
     const photo = proxyCinemaBoxImage(String(photoValue).trim(), requestUrl);
     return {
       name,
@@ -499,6 +545,41 @@ function metadataPeople(value, requestUrl) {
     };
   }).filter(Boolean);
 }
+function metadataCreditCards(value, requestUrl) {
+  const richPeople = metadataPeople(value, requestUrl);
+  if (richPeople.length) {
+    return richPeople.map(({ name, character, photo }) => ({
+      name,
+      ...(character ? { character } : {}),
+      ...(photo ? { photo } : {})
+    }));
+  }
+  return metadataTextList(value).map(name => ({ name }));
+}
+function firstRichPeopleSource(values) {
+  return values.find(value => metadataPeople(value, "https://example.invalid").length > 0) ??
+    firstMetadataValue(...values);
+}
+function normalizedImdbRating(info) {
+  const sourceLists = [
+    info?.rating?.sources,
+    info?.ratings,
+    info?.ratingSources,
+    info?.rating_sources
+  ];
+  const imdbSource = sourceLists.flatMap(value => Array.isArray(value) ? value : [])
+    .find(source => /\bimdb\b/i.test(String(
+      source?.title || source?.name || source?.source || source?.provider || ""
+    )));
+  const raw = info?.imdbRating ?? info?.imdb_rating ??
+    imdbSource?.value ?? imdbSource?.rating;
+  if (raw == null || raw === "") return undefined;
+  const match = String(raw).trim().match(/^(\d+(?:\.\d+)?)(?:\s*\/\s*10)?$/);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  return Number.isFinite(value) && value >= 0 && value <= 10
+    ? String(value) : undefined;
+}
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const country = metadataTextList(firstMetadataValue(info.country, info.countries)).join(", ");
   const language = metadataTextList(firstMetadataValue(info.language, info.languages)).join(", ");
@@ -506,10 +587,22 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
   const writers = metadataTextList(firstMetadataValue(info.writer, info.writers));
   const castSource = firstMetadataValue(info.cast, info.actors);
   const cast = metadataTextList(castSource);
-  const ratingValue = info.rating?.value ?? info.rating?.score ??
-    info.imdbRating ?? info.imdb_rating ?? info.vote_average ?? info.tmdb_rating ??
-    (typeof info.rating === "object" ? undefined : info.rating);
-  const castPeople = metadataPeople(castSource, requestUrl);
+  // Keep text cast names and rich actor cards independent: CinemaBox may return
+  // cast as strings while actors contains the corresponding profile objects.
+  const castPeople = metadataCreditCards(
+    firstRichPeopleSource([info.actors, info.cast]), requestUrl
+  );
+  const directorPeople = metadataCreditCards(
+    firstRichPeopleSource([info.directors, info.director]), requestUrl
+  );
+  const writerPeople = metadataCreditCards(
+    firstRichPeopleSource([info.writers, info.writer]), requestUrl
+  );
+  const ratingValue = normalizedImdbRating(info);
+  const certification = firstMetadataValue(info.age_rating, info.ageRating, info.certification,
+    info.content_rating, info.contentRating, info.maturity_rating, info.maturityRating,
+    info.rating_certificate, info.rating?.age, info.rating?.certificate,
+    info.rating?.certification, info.app_extras?.certification);
   const meta = {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdbId || info.imdbID || info.imdb || undefined,
@@ -548,9 +641,7 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     status: info.status || undefined,
     lastAirDate: dateTextOf(info.last_air_date || info.lastAirDate ||
       info.last_episode_to_air?.air_date || info.last_episode?.release_date),
-    ageRating: info.age_rating || info.ageRating || info.certification ||
-      info.content_rating || info.contentRating || info.maturity_rating ||
-      info.maturityRating || info.rating_certificate || undefined,
+    ageRating: certification || undefined,
     imdbRating: ratingValue == null ? undefined : String(ratingValue),
     trailers: Array.isArray(info.trailers) ? info.trailers : undefined,
     links: Array.isArray(info.links) ? info.links : undefined,
@@ -571,7 +662,14 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
       ...normalizedSeasonPosters
     };
   }
+  const certificationText = metadataTextList(certification).join(", ") ||
+    (typeof certification === "string" ? certification.trim() : "");
+  if (certificationText && appExtras.certification == null) {
+    appExtras.certification = certificationText;
+  }
   if (castPeople.length) appExtras.cast = castPeople;
+  if (directorPeople.length) appExtras.directors = directorPeople;
+  if (writerPeople.length) appExtras.writers = writerPeople;
   if (Object.keys(appExtras).length) meta.app_extras = appExtras;
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
@@ -699,10 +797,11 @@ async function writeShelfStateForNextPage(requestUrl, catalogId, skip, metas, st
   // Store only that exact cursor so a continuation cannot start at a false offset.
   await writeShelfState(requestUrl, catalogId, skip + metas.length, state);
 }
-async function fetchCinemaBoxHome(language = DEFAULT_LANGUAGE) {
-  const results = await Promise.allSettled(API_BASES.map(async base => ({
-    base, payload: await fetchJson(base + "/home", { language })
-  })));
+async function fetchCinemaBoxHome(language = DEFAULT_LANGUAGE, requestBudget = null) {
+  const results = await Promise.allSettled(API_BASES.map(async base => {
+    if (requestBudget) requestBudget.used++;
+    return { base, payload: await fetchJson(base + "/home", { language }) };
+  }));
   const successful = results.filter(result => result.status === "fulfilled")
     .map(result => result.value);
   if (!successful.length) {
@@ -783,23 +882,26 @@ function matchesCuratedCatalog(catalog, info, item) {
   }
   return true;
 }
-function catalogDataDeps(language = DEFAULT_LANGUAGE) {
+function catalogDataDeps(language = DEFAULT_LANGUAGE, requestBudget = null) {
   return {
     apiBases: API_BASES,
-    fetchJson: url => fetchJson(url, { language }),
+    fetchJson: url => {
+      if (requestBudget) requestBudget.used++;
+      return fetchJson(url, { language });
+    },
     pageSize: SOURCE_PAGE_SIZE,
     extractSectionItems: parseSectionItems
   };
 }
-const fetchHomeSectionPage = (sectionId, pageNumber, language = DEFAULT_LANGUAGE) =>
-  fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps(language));
-async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language = DEFAULT_LANGUAGE) {
+const fetchHomeSectionPage = (sectionId, pageNumber, language = DEFAULT_LANGUAGE, requestBudget = null) =>
+  fetchNuvioHomeSectionPage(sectionId, pageNumber, catalogDataDeps(language, requestBudget));
+async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language = DEFAULT_LANGUAGE, requestBudget = null) {
   if (catalog.source === "search") {
     const page = await cinemaBoxSearch(catalog.type, String(extras.search || ""),
       pageNumber, {
         categoryId: String(catalog.categoryId),
         genre: String(extras.genre || "")
-      }, language);
+      }, language, requestBudget);
     return {
       items: page.rows,
       currentPage: page.currentPage,
@@ -807,18 +909,18 @@ async function fetchPagedSourcePage(catalog, pageNumber, extras = {}, language =
       pageSize: page.pageSize
     };
   }
-  return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps(language));
+  return fetchNuvioPagedSourcePage(catalog, pageNumber, catalogDataDeps(language, requestBudget));
 }
-async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE) {
+async function buildPagedSourceCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, requestBudget = null) {
   return buildNuvioPagedSourceCatalog(requestUrl, catalog, extras, {
     pageSize: PAGE_SIZE,
     sourcePageSize: SOURCE_PAGE_SIZE,
     fetchPage: (sourceCatalog, pageNumber, sourceExtras) =>
-      fetchPagedSourcePage(sourceCatalog, pageNumber, sourceExtras, language),
+      fetchPagedSourcePage(sourceCatalog, pageNumber, sourceExtras, language, requestBudget),
     readShelfState,
     writeShelfStateForNextPage,
     mapLimit,
-    mapHomeItem,
+    mapHomeItem: (...args) => mapHomeItem(...args, false, requestBudget, language),
     sortByReleaseYearDesc
   });
 }
@@ -855,6 +957,34 @@ async function writeSourceMeta(type, sourceId, info, requestUrl, isFullDetails =
     return caches.default.put(externalKey, json(record, 200, { "cache-control": "public, max-age=3600" }));
   }));
 }
+async function getCatalogDetails(item, type, requestUrl, language, budget) {
+  if (!budget || !(budget.detailCache instanceof Map) || item?.id == null) return null;
+  const sourceId = String(item.id);
+  const key = String(type) + ":" + sourceId;
+  if (budget.detailCache.has(key)) return budget.detailCache.get(key);
+  const pending = (async () => {
+    const cached = await readSourceMeta(type, sourceId, requestUrl);
+    if (cached?._cinemaboxDetails && cached.title) return cached;
+    // Check cache before consuming the per-invocation subrequest budget.
+    if (budget.used >= budget.maxSubrequests) return null;
+    budget.used++;
+    // The live audit found pucinema is the active metadata host; cinema.albox.co
+    // returned 404 for the same routes. Use one detail request per card.
+    try {
+      const data = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/" +
+        encodeURIComponent(sourceId), { language });
+      const info = data?.post_info;
+      if (!info || String(info.id) !== sourceId || !info.title ||
+          normalizeMediaType(info) !== type) return null;
+      await writeSourceMeta(type, sourceId, info, requestUrl, true, null, false);
+      return info;
+    } catch (_) {
+      return null;
+    }
+  })();
+  budget.detailCache.set(key, pending);
+  return pending;
+}
 function genreNames(info, item) {
   const values = [];
   for (const source of [info?.genres, info?.genre, item?.genres, item?.genre]) {
@@ -875,10 +1005,12 @@ function matchesGenre(info, item, selectedGenre) {
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
-async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
+async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false, requestBudget = null, language = DEFAULT_LANGUAGE) {
   return mapNuvioCatalogItem(item, catalog, selectedGenre, providedInfo, requestUrl, resolveImdb, {
     matchesGenre, yearOf, dateTextOf, findImdbMeta,
-    writeSourceMeta, proxyCinemaBoxImage, genreNames
+    writeSourceMeta, proxyCinemaBoxImage, genreNames,
+    getCatalogDetails: (sourceItem, sourceType) =>
+      getCatalogDetails(sourceItem, sourceType, requestUrl, language, requestBudget)
   });
 }
 function resolveHomeCatalogSection(sections, catalog) {
@@ -890,7 +1022,7 @@ function resolveHomeCatalogSection(sections, catalog) {
   }
   return sections.find(section => matchesNuvioHomeSection(section, catalog, normalizeTitle));
 }
-async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE) {
+async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_LANGUAGE, requestBudget = null) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const selectedGenre = String(extras.genre || "").trim();
@@ -906,7 +1038,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
     let home = null;
     let section = null;
     if (!hasMatchingContinuation) {
-      home = await fetchCinemaBoxHome(language);
+      home = await fetchCinemaBoxHome(language, requestBudget);
       const sections = parseHomeSections(home);
       section = resolveHomeCatalogSection(sections, catalog);
       if (!section || section.id == null) return { metas: [] };
@@ -926,7 +1058,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         !state.done && scannedPages < MAX_SOURCE_PAGES_PER_INVOCATION) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
-        if (!home) home = await fetchCinemaBoxHome(language);
+        if (!home) home = await fetchCinemaBoxHome(language, requestBudget);
         const sections = parseHomeSections(home);
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
           resolveHomeCatalogSection(sections, catalog);
@@ -936,7 +1068,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         // Some curated shelves reject /more entirely, so preserve their preview
         // as a safe fallback rather than failing or returning an empty catalog.
         try {
-          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1, language);
+          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, 1, language, requestBudget);
           if (!sourcePage.items.length) {
             sourcePage = {
               items: parseSectionItems(section),
@@ -955,7 +1087,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         }
       } else {
         try {
-          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage, language);
+          sourcePage = await fetchHomeSectionPage(state.pageId || state.sectionId, state.nextPage, language, requestBudget);
         } catch (error) {          // Some native home shelves expose only their preview items and reject
           // the paginated route. Keep the valid preview instead of failing the
           // entire catalog; still surface the error when no items were mapped.
@@ -979,7 +1111,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
         if (validType) seen.add(String(item.id));
         return validType;
       });
-      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl));
+      const mapped = await mapLimit(candidates, 6, item => mapHomeItem(item, catalog, selectedGenre, item, requestUrl, false, requestBudget, language));
       const uniqueMapped = mapped.filter(meta => {
         if (!meta || !meta.id || seenMeta.has(String(meta.id))) return false;
         if (selectedSearch && !normalizeTitle(meta.name || "").includes(selectedSearch)) return false;
@@ -1013,7 +1145,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
     return { metas };
   }
 
-  const home = await fetchCinemaBoxHome(language);
+  const home = await fetchCinemaBoxHome(language, requestBudget);
   const sections = parseHomeSections(home);
   const candidates = [];
   const seenSourceIds = new Set();
@@ -1037,18 +1169,21 @@ async function buildHomeCatalog(requestUrl, catalog, extras, language = DEFAULT_
 }
 async function buildCinemaBoxCatalog(requestUrl, catalog, extras, config = {}) {
   const language = normalizeLocale(config.language);
+  // Reserve five of Cloudflare's 50 free-plan subrequests for route overhead.
+  // Source pages and detail hydration share this budget so sparse catalogs cannot exceed it.
+  const requestBudget = { used: 0, maxSubrequests: 45, detailCache: new Map() };
   // Keep CinemaBox-specific source selection behind the addon catalog boundary.
   // Nuvio only sees a catalog request and the normalized { metas } response.
   if (["collection", "category", "genre", "search"].includes(catalog.source)) {
-    return buildPagedSourceCatalog(requestUrl, catalog, extras, language);
+    return buildPagedSourceCatalog(requestUrl, catalog, extras, language, requestBudget);
   }
   if (catalog.source === "home" ||
       (Array.isArray(catalog.sectionNames) && catalog.sectionNames.length > 0)) {
-    return buildHomeCatalog(requestUrl, catalog, extras, language);
+    return buildHomeCatalog(requestUrl, catalog, extras, language, requestBudget);
   }
-  return buildCatalog(requestUrl, catalog.type, extras, catalog, language);
+  return buildCatalog(requestUrl, catalog.type, extras, catalog, language, requestBudget);
 }
-async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAULT_LANGUAGE) {
+async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAULT_LANGUAGE, requestBudget = null) {
   const term = String(extras.search || "").trim();
   const skip = Math.max(0, Number.parseInt(extras.skip || "0", 10) || 0);
   const wantedCount = skip + PAGE_SIZE;
@@ -1063,7 +1198,7 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
   for (let batch = 0; batch < SOURCE_PAGES_PER_REQUEST && !done &&
       collected.length < wantedCount; batch++, nextPage++) {
     const sourcePage = await cinemaBoxSearch(type, term, nextPage,
-      { ...catalog, genre: extras.genre || "" }, language);
+      { ...catalog, genre: extras.genre || "" }, language, requestBudget);
     const rows = sourcePage.rows;
     if (!rows.length && !sourcePage.incomplete) { done = true; break; }
     const pageMetas = await mapLimit(rows, 10, async item => {
@@ -1071,7 +1206,7 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
       if (!matchesMediaType({ type: info.type || item.type }, type) ||
           !matchesCuratedCatalog(catalog, info, item) ||
           !matchesGenre(info, item, extras.genre)) return null;
-      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl);
+      return mapHomeItem(item, { type }, extras.genre || "", info, requestUrl, false, requestBudget, language);
     });
     for (const meta of pageMetas) {
       if (!meta) continue;
@@ -1100,7 +1235,29 @@ async function buildCatalog(requestUrl, type, extras, catalog, language = DEFAUL
   await writeCatalogState(requestUrl, type, term, genre, { metas: collected, nextPage, done });
   return { metas: collected.slice(skip, skip + PAGE_SIZE), _incomplete: !done };
 }
-function mergeExternalMetaFallback(sourceMeta, externalMeta) {
+function mergeSeriesVideos(sourceVideos, externalVideos, metaId, allowExternalEpisodes = false) {
+  const nativeRows = Array.isArray(sourceVideos) ? sourceVideos : [];
+  const externalRows = Array.isArray(externalVideos) ? externalVideos : [];
+  const byEpisode = new Map();
+  const add = video => {
+    if (!video || typeof video !== "object") return;
+    const season = Number(video.season ?? video.season_number);
+    const episode = Number(video.episode ?? video.episode_number);
+    if (!Number.isInteger(season) || season < 0 ||
+        !Number.isInteger(episode) || episode < 1) return;
+    const key = season + ":" + episode;
+    const { streams, ...metadata } = video;
+    const normalized = { ...metadata, id: String(metaId) + ":" + season + ":" + episode, season, episode };
+    const existing = byEpisode.get(key);
+    byEpisode.set(key, existing ? mergeCinemaBoxInfo(normalized, existing) : normalized);
+  };
+  if (allowExternalEpisodes || nativeRows.length === 0) {
+    for (const video of externalRows) add(video);
+  }
+  for (const video of nativeRows) add(video);
+  return [...byEpisode.values()].sort((a, b) => a.season - b.season || a.episode - b.episode);
+}
+function mergeExternalMetaFallback(sourceMeta, externalMeta, allowExternalEpisodes = false) {
   if (!sourceMeta || !externalMeta || typeof externalMeta !== "object") return sourceMeta;
   const merged = { ...sourceMeta };
   const fallbackFields = [
@@ -1123,8 +1280,36 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta) {
   merged.id = sourceMeta.id;
   merged.type = sourceMeta.type;
   merged.name = sourceMeta.name || externalMeta.name || "";
-  if (sourceMeta.videos?.length) merged.videos = sourceMeta.videos;
-  if (sourceMeta.app_extras) merged.app_extras = sourceMeta.app_extras;
+  if (sourceMeta.type === "series") {
+    merged.videos = mergeSeriesVideos(sourceMeta.videos, externalMeta.videos, sourceMeta.id, allowExternalEpisodes);
+  } else if (sourceMeta.videos?.length) {
+    merged.videos = sourceMeta.videos;
+  }
+  const sourceExtras = sourceMeta.app_extras && typeof sourceMeta.app_extras === "object"
+    ? sourceMeta.app_extras : {};
+  const externalExtras = externalMeta.app_extras && typeof externalMeta.app_extras === "object"
+    ? externalMeta.app_extras : {};
+  const mergedExtras = { ...externalExtras, ...sourceExtras };
+  for (const [key, value] of Object.entries(externalExtras)) {
+    const current = mergedExtras[key];
+    const missing = current == null || current === "" ||
+      (Array.isArray(current) && current.length === 0);
+    if (missing && value != null && value !== "" &&
+        (!Array.isArray(value) || value.length > 0)) {
+      mergedExtras[key] = value;
+      continue;
+    }
+    if (["cast", "directors", "writers"].includes(key) &&
+        Array.isArray(current) && Array.isArray(value)) {
+      const byName = new Map(value.filter(person => person?.name)
+        .map(person => [normalizeTitle(person.name), person]));
+      mergedExtras[key] = current.map(person => {
+        const fallback = byName.get(normalizeTitle(person?.name));
+        return fallback ? { ...fallback, ...person } : person;
+      });
+    }
+  }
+  if (Object.keys(mergedExtras).length) merged.app_extras = mergedExtras;
   return merged;
 }
 async function fetchCachedCinemetaMeta(type, imdbId, requestUrl, language = DEFAULT_LANGUAGE) {
@@ -1152,7 +1337,7 @@ async function fetchCachedCinemetaMeta(type, imdbId, requestUrl, language = DEFA
   }
   return payload;
 }
-async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language = DEFAULT_LANGUAGE) {
+async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language = DEFAULT_LANGUAGE, seriesComplete = true) {
   const directId = String(info?.imdb_id || info?.imdbId || info?.imdbID || info?.imdb || "").trim();
   let imdbId = /^tt\d{7,10}$/i.test(directId) ? directId : "";
   if (!imdbId) {
@@ -1164,7 +1349,7 @@ async function enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, 
     const payload = await fetchCachedCinemetaMeta(type, imdbId, requestUrl, language);
     const externalMeta = payload?.meta;
     if (!externalMeta || externalMeta.type !== type) return sourceMeta;
-    return mergeExternalMetaFallback(sourceMeta, externalMeta);
+    return mergeExternalMetaFallback(sourceMeta, externalMeta, type === "series" && !seriesComplete);
   } catch (_) {
     return sourceMeta;
   }
@@ -1178,12 +1363,14 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl, language = DEF
   let info;
   try { info = await cached.json(); } catch (_) { return null; }
   let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  let seriesComplete = Boolean(info?._cinemaboxSeriesVideos);
   const sourceId = info?._cinemaboxSourceId;
   if (type === "series" && sourceId && !episodes) {
     const resolved = await getSeriesDetails({ id: sourceId }, language);
     if (resolved) {
       info = resolved.info;
       episodes = resolved.episodes;
+      seriesComplete = resolved.complete;
       await writeSourceMeta(type, sourceId, info, requestUrl, true, episodes, resolved.complete);
     }
   } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
@@ -1195,7 +1382,7 @@ async function loadCachedExternalSourceMeta(type, id, requestUrl, language = DEF
   }
   if (normalizeMediaType(info) !== type) return null;
   const sourceMeta = buildSourceMeta(id, type, info, requestUrl, episodes);
-  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language);
+  return enrichSourceMetaFromCinemeta(sourceMeta, info, type, requestUrl, language, seriesComplete);
 }
 async function cachedResponse(request, loader) {
   if (typeof caches === "undefined" || !caches.default) return loader();
@@ -1821,11 +2008,13 @@ export default {
         try {
           let info = await readSourceMeta(type, sourceId, request.url);
           let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  let seriesComplete = Boolean(info?._cinemaboxSeriesVideos);
           if (type === "series" && !episodes) {
             const resolved = await getSeriesDetails({ id: sourceId }, config.language);
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
+              seriesComplete = resolved.complete;
               await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails) {
@@ -1839,7 +2028,7 @@ export default {
           const kind = normalizeMediaType(info);
           if (kind !== type) return json({ meta: null, error: "source_type_mismatch", sourceType: info.type || null });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
-          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language, seriesComplete);
           return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
@@ -1851,12 +2040,14 @@ export default {
           if (!cached) return json({ meta: null, error: "tmdb_meta_missing" });
           let info = await cached.json();
           let episodes = info?._cinemaboxSeriesVideos ? info._cinemaboxEpisodes : null;
+  let seriesComplete = Boolean(info?._cinemaboxSeriesVideos);
           const sourceId = info?._cinemaboxSourceId;
           if (type === "series" && sourceId && !episodes) {
             const resolved = await getSeriesDetails({ id: sourceId }, config.language);
             if (resolved) {
               info = resolved.info;
               episodes = resolved.episodes;
+              seriesComplete = resolved.complete;
               await writeSourceMeta(type, sourceId, info, request.url, true, episodes, resolved.complete);
             }
           } else if (type === "movie" && !info?._cinemaboxDetails && sourceId) {
@@ -1868,7 +2059,7 @@ export default {
           }
           if (normalizeMediaType(info) !== type) return json({ meta: null, error: "source_type_mismatch" });
           const sourceMeta = buildSourceMeta(id, type, info, request.url, episodes);
-          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language);
+          const enrichedMeta = await enrichSourceMetaFromCinemeta(sourceMeta, info, type, request.url, config.language, seriesComplete);
           return json({ meta: enrichedMeta });
         } catch (error) { return json({ meta: null, error: String(error?.message || error) }); }
       }
