@@ -3055,7 +3055,7 @@ test("catalog previews normalize CinemaBox poster, backdrop, summary, and date a
       id: "83202", type: "MOVIE", title: "Cover Preview Film",
       cover_url: "https://img.test/cover-url.jpg",
       coverLandscape: "https://img.test/cover-landscape.jpg",
-      year_of_release: 2022
+      released: "2022-10-11"
     }
   ];
   globalThis.fetch = async input => {
@@ -3089,6 +3089,7 @@ test("catalog previews normalize CinemaBox poster, backdrop, summary, and date a
     assert.equal(metas[1].poster, "https://img.test/cover-url.jpg");
     assert.equal(metas[1].background, "https://img.test/cover-landscape.jpg");
     assert.equal(metas[1].releaseInfo, "2022");
+    assert.equal(metas[1].released, "2022-10-11");
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
