@@ -13,7 +13,7 @@ test("health endpoint responds with service identity", async () => {
   assert.equal(body.version, "1.4.38");
 });
 
-test("temporary header diagnostic compares current, Termux, and public APK headers", async () => {
+test("temporary header diagnostic captures bounded Cloudflare response details", async () => {
   const originalFetch = globalThis.fetch;
   const seen = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -31,7 +31,7 @@ test("temporary header diagnostic compares current, Termux, and public APK heade
     };
     return new Response(JSON.stringify(payload), {
       status,
-      headers: { "content-type": "application/json", server: "test-upstream" }
+      headers: { "content-type": status === 200 ? "application/json" : "text/html", server: status === 200 ? "test-upstream" : "cloudflare", "cf-ray": "test-ray", "cf-mitigated": status === 404 ? "challenge" : null }
     });
   };
   try {
@@ -39,11 +39,16 @@ test("temporary header diagnostic compares current, Termux, and public APK heade
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
-    assert.equal(body.diagnostic, "temporary-header-compare-17950-v1");
+    assert.equal(body.diagnostic, "temporary-header-compare-17950-v2");
     assert.deepEqual(body.results.map(result => result.label), [
       "current_worker_headers", "termux_success_headers", "apk_public_headers"
     ]);
     assert.deepEqual(body.results.map(result => result.status), [404, 200, 403]);
+    assert.equal(body.results[0].cfMitigated, "challenge");
+    assert.equal(body.results[0].server, "cloudflare");
+    assert.equal(typeof body.results[0].bodyPreview, "string");
+    assert.ok(body.results[0].bodyPreview.length <= 240);
+    assert.equal(body.results[1].cfMitigated, null);
     assert.deepEqual(body.results[1].seasonIds, ["6138", "6139"]);
     assert.equal(seen.length, 3);
     assert.equal(seen[1].headers["user-agent"], "okhttp/4.12.0");
