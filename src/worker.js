@@ -119,7 +119,7 @@ function catalogDisplayName(name, type) {
 }
 const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.15",
+  version: "1.4.16",
   name: "CinemaBox Library",
   description: "CinemaBox native home sections plus verified movie and series catalogs.",
   types: ["movie", "series"],
@@ -641,20 +641,19 @@ function matchesGenre(info, item, selectedGenre) {
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
 }
 async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, requestUrl, resolveImdb = false) {
-  // Native home shelves and paged source feeds pass the catalog row as providedInfo.
-  // That row is only a preview; resolve canonical post_info before building metadata
-  // so release year, description, rating and artwork are not lost.
-  const needsDetails = !providedInfo || providedInfo === item;
-  const fetchedDetails = needsDetails
-    ? await getDetails(item, catalog.type).catch(() => null)
-    : null;
-  const info = fetchedDetails
-    ? mergeCinemaBoxInfo(fetchedDetails, providedInfo || item)
-    : providedInfo || item;
+  // Match Nuvio's catalog flow: catalog requests return preview metadata only.
+  // Full CinemaBox post_info and series videos are resolved by the /meta resource
+  // when the user opens an item, so one unavailable detail endpoint cannot hide a shelf.
+  const info = providedInfo || item;
   if (!matchesGenre(info, item, selectedGenre)) return null;
   const title = String(info.title || item.title || item.name || "").trim();
   if (!title) return null;
-  const year = yearOf(info.release_date || info.releaseDate || info.year || item.release_date || item.releaseDate || item.year);
+  const year = yearOf(
+    info.release_date || info.releaseDate || info.release_year || info.releaseYear ||
+    info.first_air_date || info.premiered || info.year ||
+    item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
+    item.first_air_date || item.premiered || item.year
+  );
   const directImdb = String(info.imdb_id || info.imdb || item.imdb_id || item.imdb || "").trim();
   const directTmdb = String(
     info.tmdb_id || info.tmdbId || info.tmdb?.id ||
@@ -672,9 +671,14 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
   if (!outputId) return null;
   const image = info.image || info.poster || item.image || item.poster || item.style?.image;
   const background = info.background_image || item.background_image || item.style?.background;
-  const rating = info.rating?.value ?? item.rating?.value ?? item.rating;
+  const rating = info.rating?.value ?? info.rating ?? info.imdbRating ??
+    item.rating?.value ?? item.rating ?? item.imdbRating;
   const sourceMeta = { ...info, tmdb_id: info.tmdb_id || info.tmdbId || info.tmdb?.id || item.tmdb_id || item.tmdbId || item.tmdb?.id };
-  await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, Boolean(fetchedDetails) || (providedInfo != null && providedInfo !== item));
+  // Only TMDB IDs need a source-to-TMDB lookup record. cbx_ IDs resolve their
+  // full source metadata lazily in /meta, avoiding one cache write per catalog card.
+  if (String(outputId).startsWith("tmdb:")) {
+    await writeSourceMeta(catalog.type, item.id, sourceMeta, requestUrl, false);
+  }
   return {
     id: outputId, type: catalog.type, name: matched?.name || title,
     poster: proxyCinemaBoxImage(matched?.poster || image, requestUrl) || undefined,
