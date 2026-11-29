@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { onRequest } from "../functions/[[path]].js";
-import { GENRE_OPTIONS, HOME_CATALOGS, VERIFIED_SOURCE_CATALOGS } from "../src/catalog/catalog-definitions.js";
+import { HOME_CATALOGS, VERIFIED_SOURCE_CATALOGS } from "../src/catalog/catalog-definitions.js";
 
 test("home diagnostic reports actual upstream sections and their catalog matches", async () => {
   const originalFetch = globalThis.fetch;
