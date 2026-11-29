@@ -2837,3 +2837,46 @@ test("category pagination does not stop when one CinemaBox host omits total_page
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("category pagination enriches a buffered item when a richer duplicate appears on a later source page", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname !== "/api/v4/categories/47/shows/more") {
+      throw new Error("Unexpected mocked request: " + url.href);
+    }
+    const page = Number(url.searchParams.get("page_number"));
+    if (url.hostname === "pucinema.albox.co") {
+      if (page === 1) return Response.json({
+        results: [{ id: 47991, type: "MOVIE", title: "Buffered Cartoon Film" }],
+        pagination: { current_page: 1, total_pages: 2 }
+      });
+      if (page === 2) return Response.json({
+        results: [
+          { id: 47991, type: "FILM", poster_url: "https://img.test/later-poster.jpg",
+            release_year: 2022, synopsis: "Recovered from the later source page" },
+          { id: 47992, type: "MOVIE", title: "Second Cartoon Film", release_year: 2021 }
+        ],
+        pagination: { current_page: 2, total_pages: 2 }
+      });
+    }
+    return Response.json({ results: [],
+      pagination: { current_page: page, total_pages: 2 } });
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200, await response.clone().text());
+    const metas = (await response.json()).metas;
+    assert.deepEqual(metas.map(meta => meta.id), ["cbx_47991", "cbx_47992"]);
+    assert.equal(metas[0].name, "Buffered Cartoon Film");
+    assert.equal(metas[0].poster, "https://img.test/later-poster.jpg");
+    assert.equal(metas[0].releaseInfo, "2022");
+    assert.equal(metas[0].description, "Recovered from the later source page");
+    assert.equal(new Set(metas.map(meta => meta.id)).size, metas.length);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
