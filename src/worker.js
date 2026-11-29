@@ -875,10 +875,10 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
       if (!sourceItems.length) { state.done = true; break; }
       const candidates = sourceItems.filter(item => {
         if (!item || item.id == null || seen.has(String(item.id))) return false;
-        const kind = String(item.type || item.show_type || "").toUpperCase();
-        const validType = catalog.type === "movie"
-          ? (!kind || ["MOVIE", "FILM"].includes(kind))
-          : (!kind || ["SERIES", "TV", "SHOW"].includes(kind));
+        // Use the shared alias normalizer so media_type/content_type and
+        // FEATURE_FILM/TV_SHOW cannot leak into the opposite native shelf.
+        const normalizedType = normalizeMediaType(item);
+        const validType = !normalizedType || normalizedType === catalog.type;
         if (validType) seen.add(String(item.id));
         return validType;
       });
