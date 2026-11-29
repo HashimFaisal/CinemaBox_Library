@@ -886,6 +886,59 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
 });
 
 
+test("CinemaBox full metadata preserves catalog-supported artwork and detail aliases", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "pucinema.albox.co" &&
+        url.pathname === "/api/v4/shows/shows/dynamic/18889") {
+      return Response.json({ post_info: {
+        id: "18889", type: "MOVIE", title: "Metadata Alias Movie",
+        image_url: "https://img.test/poster.jpg",
+        banner: "https://img.test/banner.jpg",
+        landscape_poster: "https://img.test/landscape.jpg",
+        logo: "https://img.test/logo.png",
+        poster_shape: "landscape",
+        overview: "Description from overview",
+        first_air_date: "2023-04-05",
+        duration: 104,
+        rating: { score: 8.7 },
+        genres: [{ name: "Drama" }, { name: "Mystery" }]
+      }});
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/meta/movie/cbx_18889.json"
+    ));
+    assert.equal(response.status, 200);
+    const meta = (await response.json()).meta;
+    assert.equal(meta.name, "Metadata Alias Movie");
+    assert.equal(meta.poster, "https://img.test/poster.jpg");
+    assert.equal(meta.background, "https://img.test/banner.jpg");
+    assert.equal(meta.landscapePoster, "https://img.test/landscape.jpg");
+    assert.equal(meta.logo, "https://img.test/logo.png");
+    assert.equal(meta.posterShape, "landscape");
+    assert.equal(meta.description, "Description from overview");
+    assert.equal(meta.releaseInfo, "2023");
+    assert.equal(meta.released, "2023-04-05");
+    assert.equal(meta.runtime, "104");
+    assert.equal(meta.imdbRating, "8.7");
+    assert.deepEqual(meta.genres, ["Drama", "Mystery"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
 test("IMDb IDs from CinemaBox catalogs resolve native CinemaBox seasons and episodes", async () => {
   const originalFetch = globalThis.fetch;
   const originalCaches = globalThis.caches;
