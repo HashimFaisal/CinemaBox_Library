@@ -689,7 +689,7 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
     assert.equal(meta.videos[0].thumbnail, "https://cdn6.albox.co/one.jpg");
     assert.ok(!JSON.stringify(meta).includes("stream.invalid"));
     assert.ok(calls.some(url => url.includes("pucinema.albox.co")));
-    assert.ok(!calls.some(url => url.includes("cinema.albox.co")), "valid primary metadata should not fall through to the 404 host");
+    assert.ok(!calls.some(url => new URL(url).hostname === "cinema.albox.co"), "valid primary metadata should not fall through to the 404 host");
     const saved = await (await globalThis.caches.default.match(cacheKey)).json();
     assert.equal(saved._cinemaboxSeriesVideos, true);
     assert.equal(saved._cinemaboxEpisodes.length, 3);
