@@ -389,20 +389,23 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     id, type, name: String(info.title || ""),
     imdb_id: info.imdb_id || info.imdb || undefined,
     poster: proxyCinemaBoxImage(info.image || info.poster || info.image_url ||
-      info.poster_url || info.style?.image, requestUrl) || undefined,
-    background: proxyCinemaBoxImage(info.background_image || info.background ||
-      info.banner || info.style?.background, requestUrl) || undefined,
-    landscapePoster: proxyCinemaBoxImage(info.landscapePoster || info.landscape_poster, requestUrl) || undefined,
-    logo: proxyCinemaBoxImage(info.logo || info.style?.logo, requestUrl) || undefined,
+      info.poster_url || info.poster_path || info.thumbnail || info.thumb || info.style?.image, requestUrl) || undefined,
+    background: proxyCinemaBoxImage(info.background_image || info.backgroundImage || info.background ||
+      info.banner || info.backdrop || info.backdrop_path || info.style?.background, requestUrl) || undefined,
+    landscapePoster: proxyCinemaBoxImage(info.landscapePoster || info.landscape_poster || info.landscape_image ||
+      info.landscapeImage, requestUrl) || undefined,
+    logo: proxyCinemaBoxImage(info.logo || info.logo_url || info.style?.logo, requestUrl) || undefined,
     posterShape: ["square", "landscape", "poster"].includes(String(
       info.posterShape || info.poster_shape || "").toLowerCase())
       ? String(info.posterShape || info.poster_shape).toLowerCase() : undefined,
     description: info.description || info.overview || info.plot || undefined,
     releaseInfo: yearOf(info.release_date || info.releaseDate || info.release_year ||
       info.releaseYear || info.first_air_date || info.firstAirDate || info.air_date ||
-      info.premiered || info.released || info.year) || undefined,
+      info.airDate || info.premiere_date || info.premiereDate || info.premiered ||
+      info.release_info || info.releaseInfo || info.release || info.released || info.year) || undefined,
     released: dateTextOf(info.released || info.release_date || info.releaseDate ||
-      info.first_air_date || info.firstAirDate),
+      info.first_air_date || info.firstAirDate || info.air_date || info.airDate ||
+      info.premiere_date || info.premiereDate),
     runtime: (info.runtime ?? info.duration) == null ? undefined : String(info.runtime ?? info.duration),
     genres: genreNames(info, info),
     director: directors.length ? directors : undefined,
