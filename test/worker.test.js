@@ -987,9 +987,10 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
         logo: "https://img.test/logo.png",
         poster_shape: "landscape",
         overview: "Description from overview",
-        first_air_date: 1680652800000,
+        released: "2023-04-05",
         duration: 104,
         rating: { score: 8.7 },
+        content_rating: "PG-13",
         genres: [{ name: "Drama" }, { name: "Mystery" }]
       }});
     }
@@ -1008,8 +1009,11 @@ test("CinemaBox full metadata preserves catalog-supported artwork and detail ali
     assert.equal(meta.logo, "https://img.test/logo.png");
     assert.equal(meta.posterShape, "landscape");
     assert.equal(meta.description, "Description from overview");
-    assert.equal(meta.releaseInfo, "2023");
+    assert.equal(meta.releaseInfo, "2023",
+      "the year should be derived from the released date alias");
     assert.equal(meta.released, "2023-04-05");
+    assert.equal(meta.ageRating, "PG-13",
+      "content_rating should map to the Nuvio ageRating field");
     assert.equal(meta.runtime, "104");
     assert.equal(meta.imdbRating, "8.7");
     assert.deepEqual(meta.genres, ["Drama", "Mystery"]);
