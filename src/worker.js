@@ -377,8 +377,10 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   // A series with no published season shelf can still expose its current season.
   // Keep that fallback, but do not mark it complete: it cannot prove all seasons
   // have been discovered.
-  const hasPublishedSeasonList = hasLastSeasonsSection ||
-    payloads.some(({ payload }) => extractSeriesSections(payload).seasons.length > 0);
+  const hasPublishedSeasonList = seasonMap.size > 0 && (
+    hasLastSeasonsSection ||
+    payloads.some(({ payload }) => extractSeriesSections(payload).seasons.length > 0)
+  );
   if (!seasonMap.size && (directEpisodes.length || currentSeasonId != null)) {
     seasonMap.set(currentSeasonId == null ? "current" : String(currentSeasonId), {
       id: currentSeasonId == null ? null : String(currentSeasonId),
@@ -497,8 +499,7 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
   const seasonPosters = {};
   seasons.forEach((season, index) => {    const number = Number(season.season_number ?? season.seasonNumber ?? season.number ??
-      String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;
-    const poster = season.image || season.poster || season.thumbnail ||      season.image_url || season.poster_url || season.poster_path ||
+      String(season.title || season.name || "").match(/\d+/)?.[0]) || index + 1;    const poster = season.image || season.poster || season.thumbnail ||      season.image_url || season.poster_url || season.poster_path ||
       season.cover || season.cover_image || season.style?.image;
     if (poster) seasonPosters[String(number)] = poster;
   });
@@ -997,8 +998,7 @@ function genreNames(info, item) {
         }
       }    } else if (typeof source === "string") values.push(...source.split(/[,|]/));
   }  return [...new Set(values.map(value => String(value).trim()).filter(Boolean))];
-}
-function matchesGenre(info, item, selectedGenre) {
+}function matchesGenre(info, item, selectedGenre) {
   if (!selectedGenre) return true;
   const wanted = canonicalGenre(selectedGenre);
   return genreNames(info, item).some(value => canonicalGenre(value) === wanted);
@@ -1497,8 +1497,7 @@ export default {
         "device-model": "Android",        "device-os-version": "16",        "device-store": "Cinema Box",
         "app-version": "4.6.12",
         "x-hide-sensitive-content": "true",
-        "x-local-before": "false",
-        referer: origin + "/",
+        "x-local-before": "false",        referer: origin + "/",
         origin
       };
       async function probe(label, headers) {
