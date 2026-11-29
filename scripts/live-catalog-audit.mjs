@@ -8,7 +8,7 @@ const hosts = [
 ];
 const catalogs = [...HOME_CATALOGS, ...VERIFIED_SOURCE_CATALOGS];
 const pageSize = 25;
-const maxPages = 40;
+const maxPages = 40; // Per-catalog safety cap; pageLimitReached is reported explicitly.
 
 function normalizeTitle(value) {
   return String(value || "").toLowerCase().normalize("NFKD")
@@ -45,9 +45,16 @@ function summarize(rows, c) {
     const accepted = c.source === "home" ? (!kind || kind === c.type) : kind === c.type;
     if (!accepted) continue;
     if (!(item.title || item.name || item.original_name || item.original_title)) missing.title++;
-    if (!(item.image || item.poster || item.poster_url || item.poster_path || item.cover || item.cover_image || item.image_url)) missing.poster++;
-    if (!(item.release_date || item.releaseDate || item.premiere_date || item.first_air_date || item.year || item.release_year)) missing.year++;
-    if (!(item.description || item.overview || item.plot)) missing.description++;
+    if (!(item.poster || item.poster_url || item.posterUrl || item.poster_path ||
+      item.posterImage || item.poster_image || item.image || item.image_url || item.imageUrl ||
+      item.thumbnail || item.thumb || item.thumb_url || item.cover || item.cover_url ||
+      item.cover_image || item.coverImage || item.style?.image)) missing.poster++;
+    if (!(item.release_date || item.releaseDate || item.release_year || item.releaseYear ||
+      item.first_air_date || item.firstAirDate || item.air_date || item.airDate ||
+      item.premiere_date || item.premiereDate || item.premiered || item.year ||
+      item.release_info || item.releaseInfo || item.release || item.released ||
+      item.year_of_release)) missing.year++;
+    if (!(item.description || item.overview || item.plot || item.synopsis || item.summary)) missing.description++;
     if (item.id != null) {
       const id = String(item.id);
       if (seen.has(id)) duplicates.add(id);
@@ -56,7 +63,21 @@ function summarize(rows, c) {
   }
   return { rawRows: rows.length, uniqueIds: seen.size, duplicateIds: duplicates.size,
     matchingType: matching, unknownType: unknown, mismatchedType: mismatch, missingFields: missing,
-    ids: [...seen] };
+    ids: [...seen],
+    sampleFields: rows.slice(0, 2).map(item => ({
+      keys: Object.keys(item || {}),
+      styleKeys: Object.keys(item?.style || {}),
+      title: item?.title || item?.name || null,
+      imageFields: {
+        image: item?.image || null, poster: item?.poster || null,
+        poster_url: item?.poster_url || null, image_url: item?.image_url || null,
+        styleImage: item?.style?.image || null
+      },
+      yearFields: {
+        release_date: item?.release_date || null, release_info: item?.release_info || null,
+        releaseInfo: item?.releaseInfo || null, year: item?.year || null
+      }
+    })) };
 }
 async function auditOne(host, home, c) {
   const out = { id: c.id, name: c.name, type: c.type, source: c.source,
@@ -112,6 +133,21 @@ async function auditOne(host, home, c) {
 }
 async function auditHost(host) {
   let home = null, homeError = null;
+  const probePaths = ["/home", "/search?page_size=5&page_number=1&term=matrix",
+    "/categories/39/shows/more?page_size=5&page_number=1"];
+  const probes = await Promise.all(probePaths.map(async path => {
+    try {
+      const response = await fetch(host.base + path, {
+        headers: { accept: "application/json", "user-agent": "CinemaBox-Library-Live-Audit/1.1",
+          referer: new URL(host.base).origin + "/", origin: new URL(host.base).origin },
+        signal: AbortSignal.timeout(20000)
+      });
+      const body = await response.text();
+      return { path, status: response.status, contentType: response.headers.get("content-type"),
+        bodyPreview: body.slice(0, 350) };
+    } catch (error) { return { path, error: String(error?.message || error) }; }
+  }));
+  hostDiagnostics.push({ host: host.name, probes });
   try { home = await getJson(host.base + "/home"); }
   catch (e) { homeError = String(e?.message || e); }
   const results = new Array(catalogs.length);
@@ -131,6 +167,7 @@ async function auditHost(host) {
   return results;
 }
 const startedAt = new Date().toISOString();
+const hostDiagnostics = [];
 const results = await Promise.all(hosts.map(auditHost));
 const right = new Map(results[1].map(x => [x.id, x]));
 const comparison = results[0].map(a => {
@@ -142,15 +179,17 @@ const comparison = results[0].map(a => {
     pucinema: { status: a.status, count: a.metrics.uniqueIds, pages: a.pagesFetched,
       duplicates: a.metrics.duplicateIds, mismatches: a.metrics.mismatchedType,
       unknownTypes: a.metrics.unknownType, missing: a.metrics.missingFields,
-      fallbackPreview: a.fallbackPreview, error: a.error },
+      fallbackPreview: a.fallbackPreview, pageLimitReached: Boolean(a.pageLimitReached),
+      error: a.error },
     cinema: { status: b?.status || "missing", count: b?.metrics.uniqueIds || 0,
       pages: b?.pagesFetched || 0, duplicates: b?.metrics.duplicateIds || 0,
       mismatches: b?.metrics.mismatchedType || 0, unknownTypes: b?.metrics.unknownType || 0,
-      missing: b?.metrics.missingFields || null, fallbackPreview: Boolean(b?.fallbackPreview), error: b?.error || null },
+      missing: b?.metrics.missingFields || null, fallbackPreview: Boolean(b?.fallbackPreview),
+      pageLimitReached: Boolean(b?.pageLimitReached), error: b?.error || null },
     sharedIds: shared, onlyPucinema: ai.size - shared, onlyCinema: bi.size - shared };
 });
 const report = { startedAt, completedAt: new Date().toISOString(), pageSize, maxPages,
-  catalogCount: catalogs.length, hosts: hosts.map(x => x.name), comparison,
+  catalogCount: catalogs.length, hosts: hosts.map(x => x.name), hostDiagnostics, comparison,
   hostResults: results.map((list, i) => ({ host: hosts[i].name,
     catalogs: list.map(({ _ids, ...item }) => item) })) };
 await mkdir("artifacts", { recursive: true });
