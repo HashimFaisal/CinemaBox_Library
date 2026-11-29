@@ -391,7 +391,8 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
       ? String(info.posterShape || info.poster_shape).toLowerCase() : undefined,
     description: info.description || info.overview || info.plot || undefined,
     releaseInfo: yearOf(info.release_date || info.releaseDate || info.release_year ||
-      info.releaseYear || info.first_air_date || info.firstAirDate || info.premiered || info.year) || undefined,
+      info.releaseYear || info.first_air_date || info.firstAirDate || info.air_date ||
+      info.premiered || info.released || info.year) || undefined,
     released: dateTextOf(info.released || info.release_date || info.releaseDate ||
       info.first_air_date || info.firstAirDate),
     runtime: (info.runtime ?? info.duration) == null ? undefined : String(info.runtime ?? info.duration),
@@ -406,7 +407,9 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
     status: info.status || undefined,
     lastAirDate: dateTextOf(info.last_air_date || info.lastAirDate ||
       info.last_episode_to_air?.air_date || info.last_episode?.release_date),
-    ageRating: info.age_rating || info.ageRating || info.certification || undefined,
+    ageRating: info.age_rating || info.ageRating || info.certification ||
+      info.content_rating || info.contentRating || info.maturity_rating ||
+      info.maturityRating || info.rating_certificate || undefined,
     imdbRating: ratingValue == null ? undefined : String(ratingValue)
   };
   const seasonPosters = info._cinemaboxSeasonPosters &&
