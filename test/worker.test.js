@@ -2759,3 +2759,39 @@ test("catalog previews normalize CinemaBox poster, backdrop, summary, and date a
     else globalThis.caches = originalCaches;
   }
 });
+
+
+test("CinemaBox host merging treats MOVIE and FILM as the same type and recovers missing preview fields", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v4/categories/47/shows/more") {
+      const rows = url.hostname === "pucinema.albox.co"
+        ? [{ id: 4788, type: "MOVIE", title: "Primary Cartoon Film" }]
+        : [{
+            id: 4788, type: "FILM",
+            poster_url: "https://img.test/recovered-cartoon-poster.jpg",
+            release_year: 2021,
+            synopsis: "Recovered details from the secondary host"
+          }];
+      return Response.json({ results: rows,
+        pagination: { current_page: 1, total_pages: 1 } });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const response = await worker.fetch(new Request(
+      "https://example.test/catalog/movie/cinemabox-category-dubbed-animation-movies.json"
+    ));
+    assert.equal(response.status, 200);
+    const metas = (await response.json()).metas;
+    assert.equal(metas.length, 1, "equivalent media type aliases must not create duplicate cards");
+    assert.equal(metas[0].id, "cbx_4788");
+    assert.equal(metas[0].name, "Primary Cartoon Film");
+    assert.equal(metas[0].poster, "https://img.test/recovered-cartoon-poster.jpg");
+    assert.equal(metas[0].releaseInfo, "2021");
+    assert.equal(metas[0].description, "Recovered details from the secondary host");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
