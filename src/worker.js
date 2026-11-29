@@ -254,15 +254,42 @@ async function getSeriesDetails(item) {
   collected.sort((a, b) => a.season - b.season || a.episode - b.episode);
   return { info, episodes: collected, complete: everySeasonResolved };
 }
+function metadataTextList(value) {
+  if (Array.isArray(value)) return value.map(entry =>
+    typeof entry === "string" ? entry : entry?.name || entry?.title || entry?.full_name || ""
+  ).map(value => String(value).trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(/[,|]/).map(value => value.trim()).filter(Boolean);
+  if (value && typeof value === "object") {
+    const name = value.name || value.title || value.full_name;
+    return name ? [String(name)] : [];
+  }
+  return [];
+}
 function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
+  const country = metadataTextList(info.country || info.countries).join(", ");
+  const language = metadataTextList(info.language || info.languages).join(", ");
   const meta = {
     id, type, name: String(info.title || ""),
     poster: proxyCinemaBoxImage(info.image || info.poster, requestUrl) || undefined,
     background: proxyCinemaBoxImage(info.background_image, requestUrl) || undefined,
+    logo: proxyCinemaBoxImage(info.logo, requestUrl) || undefined,
     description: info.description || undefined,
-    releaseInfo: yearOf(info.release_date || info.releaseDate || info.year) || undefined,
+    releaseInfo: yearOf(info.release_date || info.releaseDate || info.release_year ||
+      info.releaseYear || info.first_air_date || info.premiered || info.year) || undefined,
+    runtime: info.runtime == null ? undefined : String(info.runtime),
     genres: genreNames(info, info),
-    imdbRating: info.rating?.value == null ? undefined : String(info.rating.value)
+    director: metadataTextList(info.director || info.directors),
+    writer: metadataTextList(info.writer || info.writers),
+    cast: metadataTextList(info.cast || info.actors),
+    country: country || undefined,
+    language: language || undefined,
+    awards: info.awards || undefined,
+    website: info.website || undefined,
+    status: info.status || undefined,
+    ageRating: info.age_rating || info.ageRating || info.certification || undefined,
+    imdbRating: info.rating?.value == null
+      ? (info.imdbRating == null ? undefined : String(info.imdbRating))
+      : String(info.rating.value)
   };
   if (type === "series" && Array.isArray(episodes) && episodes.length) {
     meta.videos = episodes.map(video => ({
