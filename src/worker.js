@@ -423,7 +423,9 @@ function buildSourceMeta(id, type, info, requestUrl, episodes = null) {
       info.maturityRating || info.rating_certificate || undefined,
     imdbRating: ratingValue == null ? undefined : String(ratingValue),
     trailers: Array.isArray(info.trailers) ? info.trailers : undefined,
-    links: Array.isArray(info.links) ? info.links : undefined
+    links: Array.isArray(info.links) ? info.links : undefined,
+    behaviorHints: info.behaviorHints && typeof info.behaviorHints === "object" &&
+      !Array.isArray(info.behaviorHints) ? info.behaviorHints : undefined
   };
   const seasonPosters = info._cinemaboxSeasonPosters &&
     typeof info._cinemaboxSeasonPosters === "object" ? info._cinemaboxSeasonPosters : {};
