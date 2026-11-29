@@ -1,8 +1,7 @@
 import { buildPagedSourceCatalog as buildNuvioPagedSourceCatalog, fetchHomeSectionPage as fetchNuvioHomeSectionPage, fetchPagedSourcePage as fetchNuvioPagedSourcePage } from "./catalog/catalog-data.js";
-import { CURATED_CATALOGS, HOME_CATALOGS, MANIFEST, VERIFIED_SOURCE_CATALOGS } from "./catalog/catalog-definitions.js";
+import { CURATED_CATALOGS, HOME_CATALOGS, MANIFEST, PAGE_SIZE, VERIFIED_SOURCE_CATALOGS } from "./catalog/catalog-definitions.js";
 const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
 const CINEMETA = "https://v3-cinemeta.strem.io";
-const PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 25;
 const SOURCE_PAGES_PER_REQUEST = 2;
 function json(data, status = 200, headers = {}) {
