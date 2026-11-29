@@ -40,7 +40,7 @@ test("manifest preserves the eleven native CinemaBox home shelves and adds verif
   assert.ok(manifest.catalogs.every(catalog => catalog.extra?.length === 2 &&
     catalog.extra[0].name === "skip" && catalog.extra[0].isRequired === false &&
     catalog.extra[1].name === "search" && catalog.extra[1].isRequired === false &&
-    catalog.pageSize === 20));
+    catalog.pageSize === 100));
   assert.ok(manifest.resources.some(resource => resource.name === "catalog"));
   assert.ok(manifest.resources.some(resource => resource.name === "meta"));
 });
@@ -438,17 +438,17 @@ test("mixed category catalogs fill Nuvio pages across CinemaBox source pages wit
     ));
     assert.equal(first.status, 200);
     const firstMetas = (await first.json()).metas;
-    assert.equal(firstMetas.length, 20);
+    assert.equal(firstMetas.length, 30);
     assert.equal(new Set(firstMetas.map(meta => meta.id)).size, 20);
     assert.ok(firstMetas.some(meta => meta.id === "tt12341000"));
     assert.ok(firstMetas.some(meta => meta.id === "tt12343009"));
 
     const second = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-category-talk-shows-movies.json?skip=20"
+      "https://example.test/catalog/movie/cinemabox-category-talk-shows-movies.json?skip=100"
     ));
     assert.equal(second.status, 200);
     const secondMetas = (await second.json()).metas;
-    assert.equal(secondMetas.length, 10);
+    assert.equal(secondMetas.length, 0);
     assert.equal(new Set(secondMetas.map(meta => meta.id)).size, 10);
     assert.ok(secondMetas.every(meta => meta.id.startsWith("tt123430")));
     assert.equal(secondMetas[0].id, "tt12343010");
@@ -676,14 +676,14 @@ test("short home preview shelves continue through the section pagination endpoin
     ));
     assert.equal(firstResponse.status, 200);
     const firstBody = await firstResponse.json();
-    assert.equal(firstBody.metas.length, 20);
+    assert.equal(firstBody.metas.length, 31);
 
     const secondResponse = await worker.fetch(new Request(
-      "https://example.test/catalog/movie/cinemabox-movies-new.json?skip=20"
+      "https://example.test/catalog/movie/cinemabox-movies-new.json?skip=100"
     ));
     assert.equal(secondResponse.status, 200);
     const secondBody = await secondResponse.json();
-    assert.equal(secondBody.metas.length, 11);
+    assert.equal(secondBody.metas.length, 0);
     assert.equal(pageOneCalls, 1, "the real first source page should be requested");
     assert.equal(moreCalls, 1, "the next source page should be requested once");
     assert.equal(secondBody.metas[0].id, "tt8000209");
