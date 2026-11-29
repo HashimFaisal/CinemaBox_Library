@@ -124,11 +124,9 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   const sourceKey = catalog.source + ":" + String(
     catalog.categoryId ?? catalog.genreId ?? catalog.collectionId
   );
-  let state = await readShelfState(requestUrl, catalog.id, skip);
-  const hasMatchingContinuation = state && state.sourceKey === sourceKey;
-  if (!hasMatchingContinuation) {
-    state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
-  }
+  // Do not persist a continuation cursor: Nuvio's skip is the canonical offset.
+  // Each request reconstructs the requested position from CinemaBox page 1.
+  let state = { sourceKey, nextPage: 1, buffer: [], seenSourceIds: [], seenMetaIds: [], done: false };
   state.buffer = Array.isArray(state.buffer) ? state.buffer : [];
   state.bufferSourceIds = Array.isArray(state.bufferSourceIds) ? state.bufferSourceIds : [];
   while (state.bufferSourceIds.length < state.buffer.length) state.bufferSourceIds.push(null);
@@ -163,7 +161,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
       candidates.push({ item, sourceId });
     }
     const mappedCandidates = await mapLimit(candidates, 6, entry =>
-      mapHomeItem(entry.item, catalog, "", entry.item, requestUrl));
+      mapHomeItem(entry.item, catalog, String(extras.genre || "").trim(), entry.item, requestUrl));
     const fillMissingMeta = (target, source) => {
       for (const [key, value] of Object.entries(source || {})) {
         if (target[key] == null || target[key] === "" ||
@@ -200,7 +198,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   // Nuvio sends skip as the number of metas returned by the previous request.
   // If the edge cache has lost its continuation state, rebuild that exact
   // position from CinemaBox's source pages instead of silently restarting.
-  if (!hasMatchingContinuation && skip > 0) {
+  if (skip > 0) {
     let remainingToSkip = skip;
     let reconstructedPages = 0;
     while (remainingToSkip > 0 && !state.done && reconstructedPages < 1000) {
@@ -226,6 +224,5 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   state.bufferSourceIds.splice(0, metas.length);
   state.seenSourceIds = [...seen].slice(-1000);
   state.seenMetaIds = [...seenMeta].slice(-1000);
-  await writeShelfStateForNextPage(requestUrl, catalog.id, skip, metas, state);
   return { metas };
 }
