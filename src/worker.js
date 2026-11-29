@@ -863,6 +863,15 @@ async function mapHomeItem(item, catalog, selectedGenre, providedInfo = null, re
     writeSourceMeta, proxyCinemaBoxImage, genreNames
   });
 }
+function resolveHomeCatalogSection(sections, catalog) {
+  // Prefer the stable native shelf ID; use title aliases only as a fallback
+  // when CinemaBox changes the upstream shelf identifier.
+  if (catalog.sectionId != null) {
+    const byId = sections.find(section => String(section?.id) === String(catalog.sectionId));
+    if (byId) return byId;
+  }
+  return sections.find(section => matchesNuvioHomeSection(section, catalog, normalizeTitle));
+}
 async function buildHomeCatalog(requestUrl, catalog, extras) {
   if (catalog.filter === "iraq-trending") return { metas: [] };
   if (String(extras.search || "").trim()) return buildCatalog(requestUrl, catalog.type, extras, catalog);
@@ -876,7 +885,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     if (!state || !state.sectionId) {
       home = await fetchCinemaBoxHome();
       const sections = parseHomeSections(home);
-      section = sections.find(entry => matchesNuvioHomeSection(entry, catalog, normalizeTitle));
+      section = resolveHomeCatalogSection(sections, catalog);
       if (!section || section.id == null) return { metas: [] };
       state = {
         sectionId: String(section.id),
@@ -896,7 +905,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         if (!home) home = await fetchCinemaBoxHome();
         const sections = parseHomeSections(home);
         section = sections.find(entry => String(entry?.id) === state.sectionId) ||
-          sections.find(entry => matchesNuvioHomeSection(entry, catalog, normalizeTitle));
+          resolveHomeCatalogSection(sections, catalog);
         if (!section) { state.done = true; break; }
         // Home shelves often expose only a small preview in /home. Try the
         // real paginated page 1 for every native shelf, not just its later pages.
