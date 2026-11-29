@@ -1264,7 +1264,7 @@ test("series details merge season lists across API hosts and fall back per seaso
     calls.push(url.hostname + url.pathname);
     if (url.pathname === "/api/v4/shows/shows/dynamic/555") {
       if (url.hostname === "pucinema.albox.co") return Response.json({
-        post_info: { id: "555", type: "SERIES", title: "Merged Series", description: "Primary description", last_air_date: "2025-06-15" },
+        post_info: { id: "555", type: "SERIES", title: "Merged Series", imdb_id: "tt7654321", description: "Primary description", last_air_date: "2025-06-15" },
         sections: [{ section_type: "seasons", title: "Seasons", data: [
           { id: 7001, type: "season", title: "Season 1", season_number: 1, image: "https://cdn6.albox.co/season-1.jpg" }
         ] }]
@@ -1306,6 +1306,7 @@ test("series details merge season lists across API hosts and fall back per seaso
     assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [
       [1, 1], [2, 1], [2, 2]
     ]);
+    assert.equal(meta.imdb_id, "tt7654321");
     assert.equal(meta.lastAirDate, "2025-06-15");
     assert.deepEqual(meta.app_extras.seasonPosters, {
       "1": "https://cdn6.albox.co/season-1.jpg",
