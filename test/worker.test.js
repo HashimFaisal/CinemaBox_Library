@@ -501,7 +501,7 @@ test("native home shelves fill the requested page from paginated CinemaBox resul
     globalThis.fetch = originalFetch;
   }
 });
-test("native shelves keep source items and skip expensive fallback title matching", async () => {
+test("native shelves resolve IMDb IDs while retaining source items after detail failures", async () => {
   const originalFetch = globalThis.fetch;
   const section = {
     id: "movies-section",
@@ -531,8 +531,9 @@ test("native shelves keep source items and skip expensive fallback title matchin
     ));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["cbx_12", "tt1234567"]);
+    assert.deepEqual(body.metas.map(meta => meta.id).sort(), ["tt1234567", "tt7654321"]);
     assert.equal(body.metas.find(meta => meta.id === "tt1234567").poster, "https://img.test/one.jpg");
+    assert.equal(body.metas.find(meta => meta.id === "tt7654321").name, "The Example Movie");
   } finally {
     globalThis.fetch = originalFetch;
   }
