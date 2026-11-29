@@ -44,3 +44,14 @@ jobs:
           name: cinemabox-live-catalog-metadata-audit
           path: artifacts/live-catalog-audit.json
           if-no-files-found: ignore
+      - name: Probe exact-title external series metadata (read-only)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node scripts/live-external-series-probe.mjs
+      - name: Upload external series probe
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemabox-external-series-probe
+          path: artifacts/cinemabox-external-series-probe.json
+          if-no-files-found: ignore
