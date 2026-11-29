@@ -9,14 +9,14 @@ test("health endpoint responds with service identity", async () => {
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "CinemaBox Library");
-  assert.equal(body.version, "1.4.13");
+  assert.equal(body.version, "1.4.14");
 });
 
 test("manifest preserves the ten native CinemaBox home shelves and adds verified source catalogs", async () => {
   const response = await worker.fetch(new Request("https://example.test/manifest.json"));
   assert.equal(response.status, 200);
   const manifest = await response.json();
-  assert.equal(manifest.version, "1.4.13");
+  assert.equal(manifest.version, "1.4.14");
   assert.equal(manifest.name, "CinemaBox Library");
   assert.deepEqual(manifest.types, ["movie", "series"]);
   assert.deepEqual(manifest.resources.find(resource => resource.name === "meta").idPrefixes, ["tt", "tmdb:", "cbx_"]);
@@ -623,7 +623,7 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
   };
   try {
     for (const [type, record] of [["movie", records[0]], ["series", records[1]]]) {
-      const key = new Request("https://example.test/__internal/external-meta/1.4.13/" + type + "/tmdb%3A" + record.tmdb_id);
+      const key = new Request("https://example.test/__internal/external-meta/1.4.14/" + type + "/tmdb%3A" + record.tmdb_id);
       await globalThis.caches.default.put(key, Response.json({ ...record, _cinemaboxDetails: false, _cinemaboxSourceId: record.id }));
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);
@@ -674,7 +674,7 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.13/series/17950");
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.14/series/17950");
     await globalThis.caches.default.put(cacheKey, Response.json({
       id: "17950", type: "SERIES", title: "الدبور", _cinemaboxDetails: true,
       _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17950"
@@ -689,7 +689,7 @@ test("series metadata resolves seasons into Nuvio videos without exposing playba
     assert.equal(meta.videos[0].thumbnail, "https://cdn6.albox.co/one.jpg");
     assert.ok(!JSON.stringify(meta).includes("stream.invalid"));
     assert.ok(calls.some(url => url.includes("pucinema.albox.co")));
-    assert.ok(!calls.some(url => new URL(url).hostname === "cinema.albox.co"), "valid primary metadata should not fall through to the 404 host");
+    assert.ok(calls.some(url => new URL(url).hostname === "cinema.albox.co"), "the alternate host should be checked so additional seasons are not missed");
     const saved = await (await globalThis.caches.default.match(cacheKey)).json();
     assert.equal(saved._cinemaboxSeriesVideos, true);
     assert.equal(saved._cinemaboxEpisodes.length, 3);
@@ -739,7 +739,7 @@ test("series metadata resolves a direct episodes section as the current season",
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.13/series/17714");
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.14/series/17714");
     await globalThis.caches.default.put(cacheKey, Response.json({
       id: "17714", type: "SERIES", title: "عبور", _cinemaboxDetails: true,
       _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17714"
@@ -779,7 +779,7 @@ test("series meta resolves episodes with the requested TMDB ID prefix", async ()
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const key = new Request("https://example.test/__internal/external-meta/1.4.13/series/tmdb%3A123");
+    const key = new Request("https://example.test/__internal/external-meta/1.4.14/series/tmdb%3A123");
     await globalThis.caches.default.put(key, Response.json({
       id: "17950", type: "SERIES", title: "الدبور", tmdb_id: 123,
       _cinemaboxSourceId: "17950", _cinemaboxDetails: true, _cinemaboxSeriesVideos: false
@@ -936,7 +936,7 @@ test("series metadata remains available when no season list exists and current-s
     throw new Error("Unexpected mocked request: " + url.href);
   };
   try {
-    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.13/series/17950");
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.14/series/17950");
     await globalThis.caches.default.put(cacheKey, Response.json({
       id: "17950", type: "SERIES", title: "الدبور",
       _cinemaboxDetails: true, _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "17950"
@@ -953,6 +953,77 @@ test("series metadata remains available when no season list exists and current-s
     const saved = await (await globalThis.caches.default.match(cacheKey)).json();
     assert.equal(saved.title, "الدبور");
     assert.equal(saved._cinemaboxSeriesVideos, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
+
+test("series details merge season lists across API hosts and fall back per season for episode retrieval", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  const calls = [];
+  globalThis.caches = { default: {
+    match: async request => cache.get(request.url)?.clone() || null,
+    put: async (request, response) => { cache.set(request.url, response.clone()); }
+  }};
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname + url.pathname);
+    if (url.pathname === "/api/v4/shows/shows/dynamic/555") {
+      if (url.hostname === "pucinema.albox.co") return Response.json({
+        post_info: { id: "555", type: "SERIES", title: "Merged Series", description: "Primary description" },
+        sections: [{ section_type: "seasons", title: "Seasons", data: [
+          { id: 7001, type: "season", title: "Season 1", season_number: 1 }
+        ] }]
+      });
+      if (url.hostname === "cinema.albox.co") return Response.json({
+        post_info: { id: "555", type: "SERIES", title: "Merged Series", image: "https://img.test/merged.jpg" },
+        sections: [{ section_type: "seasons", title: "Seasons", data: [
+          { id: 7001, type: "season", title: "Season 1", season_number: 1 },
+          { id: 7002, type: "season", title: "Season 2", season_number: 2 }
+        ] }]
+      });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/7001") {
+      return Response.json({ episodes: [
+        { id: 1, episode_number: 1, title: "S1 Episode 1" }
+      ] });
+    }
+    if (url.pathname === "/api/v4/shows/seasons/player/7002") {
+      if (url.hostname === "pucinema.albox.co") return new Response("temporary failure", { status: 503 });
+      return Response.json({ episodes: [
+        { id: 2, episode_number: 1, title: "S2 Episode 1" },
+        { id: 3, episode_number: 2, title: "S2 Episode 2" }
+      ] });
+    }
+    throw new Error("Unexpected mocked request: " + url.href);
+  };
+  try {
+    const cacheKey = new Request("https://example.test/__internal/source-meta/1.4.14/series/555");
+    await globalThis.caches.default.put(cacheKey, Response.json({
+      id: "555", type: "SERIES", title: "Merged Series",
+      _cinemaboxDetails: true, _cinemaboxSeriesVideos: false, _cinemaboxSourceId: "555"
+    }));
+    const response = await worker.fetch(new Request("https://example.test/meta/series/cbx_555.json"));
+    assert.equal(response.status, 200);
+    const meta = (await response.json()).meta;
+    assert.equal(meta.name, "Merged Series");
+    assert.equal(meta.description, "Primary description");
+    assert.equal(meta.poster, "https://img.test/merged.jpg");
+    assert.deepEqual(meta.videos.map(video => [video.season, video.episode]), [
+      [1, 1], [2, 1], [2, 2]
+    ]);
+    assert.ok(calls.includes("pucinema.albox.co/api/v4/shows/shows/dynamic/555"));
+    assert.ok(calls.includes("cinema.albox.co/api/v4/shows/shows/dynamic/555"));
+    assert.ok(calls.includes("cinema.albox.co/api/v4/shows/seasons/player/7002"),
+      "the second host should supply a season unavailable from the primary host");
+    const saved = await (await globalThis.caches.default.match(cacheKey)).json();
+    assert.equal(saved._cinemaboxSeriesVideos, true);
+    assert.equal(saved._cinemaboxEpisodes.length, 3);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
