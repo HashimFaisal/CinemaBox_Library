@@ -536,7 +536,8 @@ async function findImdbMeta(type, title, year) {
       const score = titleSimilarity(title, meta.name);
       const yearMatch = Boolean(year && yearOf(meta.releaseInfo) === year);
       const rankedScore = score + (yearMatch ? 0.08 : 0);
-      if (score === 1) return meta;
+      // Exact title matches can still be the wrong remake or season-era entry.
+      // Prefer a matching release year before accepting the first exact title.
       if (rankedScore > bestScore) {
         best = meta;
         bestScore = rankedScore;
