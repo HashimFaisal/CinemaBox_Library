@@ -1,4 +1,4 @@
-export const PAGE_SIZE = 20;
+export const PAGE_SIZE = 100;
 export const GENRE_OPTIONS = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western"];
 export const HOME_CATALOGS = [
   { id: "cinemabox-movies-new", type: "movie", name: "🎬 أحدث الأفلام", source: "home", sectionNames: ["Movies", "Latest Movies", "New Movies", "أفلام", "الأفلام", "أحدث الأفلام"] },
