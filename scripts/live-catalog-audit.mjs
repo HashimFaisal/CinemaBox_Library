@@ -153,8 +153,8 @@ async function auditOne(host, home, c) {
 }
 async function auditHost(host) {
   let home = null, homeError = null;
-  const probePaths = ["/home", "/search?page_size=5&page_number=1&q=matrix",
-    "/search?page_size=5&page_number=1&term=matrix",
+  const probePaths = ["/home", "/search?page_size=5&page_number=1&q=matrix&category_id=18",
+    "/search?page_size=5&page_number=1&term=matrix&category_id=18",
     "/categories/39/shows/more?page_size=5&page_number=1",
     "/shows/shows/dynamic/11861"];
   const probes = await Promise.all(probePaths.map(async path => {
@@ -187,7 +187,14 @@ async function auditHost(host) {
     id: section?.id == null ? null : String(section.id),
     title: String(section?.title || section?.name || ""),
     sectionType: section?.section_type || section?.sectionType || null,
-    itemCount: extractSectionItems(section).length
+    itemCount: extractSectionItems(section).length,
+    sampleItems: extractSectionItems(section).slice(0, 4).map(item => ({
+      id: item?.id ?? null,
+      title: item?.title || item?.name || null,
+      type: item?.type || item?.media_type || item?.content_type || null,
+      cardType: item?.card_type || item?.cardType || null,
+      keys: item && typeof item === "object" ? Object.keys(item).slice(0, 24) : []
+    }))
   }));
   hostDiagnostics.push({ host: host.name, probes, homeError, homeSections });
   const results = new Array(catalogs.length);
