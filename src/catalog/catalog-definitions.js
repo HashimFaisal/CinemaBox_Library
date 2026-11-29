@@ -127,7 +127,7 @@ function catalogDisplayName(name, type) {
 }
 export const MANIFEST = {
   id: "tv.hashimfaisal.cinemabox.library",
-  version: "1.4.54",
+  version: "1.4.55",
   name: "CinemaBox Library",
   description: "Metadata-only CinemaBox catalog for Nuvio; playback is provided by other addons.",
   types: ["movie", "series"],
