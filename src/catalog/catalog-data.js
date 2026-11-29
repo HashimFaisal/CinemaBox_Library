@@ -64,7 +64,7 @@ export async function buildPagedSourceCatalog(requestUrl, catalog, extras, deps)
   const seen = new Set(state.seenSourceIds.map(String));
   const seenMeta = new Set(state.seenMetaIds.map(String));
   let scannedPages = 0;
-  while (state.buffer.length < pageSize && !state.done && scannedPages < 5) {
+  while (state.buffer.length < pageSize && !state.done && scannedPages < 12) {
     const page = await fetchPage(catalog, state.nextPage);
     state.nextPage++;
     scannedPages++;
