@@ -96,7 +96,11 @@ async function fetchJson(url) {
     accept: "application/json", "user-agent": "CinemaBox-Library/0.1",
     referer: origin + "/", origin
   }});
-  if (!response.ok) throw new Error("Upstream HTTP " + response.status);
+  if (!response.ok) {
+    const error = new Error("Upstream HTTP " + response.status);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 async function cinemaBoxSearch(type, term, page, filters = {}) {
@@ -142,7 +146,11 @@ async function cinemaBoxSearch(type, term, page, filters = {}) {
     rows: [...byId.values()],
     currentPage: Math.max(page, ...successful.map(source => source.currentPage)),
     totalPages: Math.max(0, ...successful.map(source => source.totalPages)),
-    incomplete: successful.length !== API_BASES.length
+    // A 404 means this host does not expose this API route; do not block
+    // pagination when another configured host returned a valid page. Retry
+    // the same page only for transient failures (network errors / 5xx / 429).
+    incomplete: results.some(result => result.status === "rejected" &&
+      Number(result.reason?.status) !== 404)
   };
 }
 function mergeCinemaBoxInfo(primary, secondary) {
@@ -775,10 +783,9 @@ async function getHomeReleaseYear(item, type, requestUrl) {
       const data = await fetchJson(base + path);
       const info = data?.post_info;
       if (!info || String(info.id) !== sourceId || !info.title) continue;
-      const kind = String(info.type || "").toUpperCase();
-      const valid = type === "movie" ? ["MOVIE", "FILM"].includes(kind) :
-        ["TV", "SERIES", "SHOW"].includes(kind);
-      if (!valid) continue;
+      // Use the same media-type alias normalizer as catalog parsing so
+      // TV_SHOW / FEATURE_FILM metadata can still hydrate missing release years.
+      if (normalizeMediaType(info) !== type) continue;
       year = yearOf(info.release_date || info.releaseDate || info.release_year ||
         info.releaseYear || info.first_air_date || info.firstAirDate ||
         info.air_date || info.airDate || info.premiere_date || info.premiereDate ||
