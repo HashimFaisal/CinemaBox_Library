@@ -971,7 +971,7 @@ async function getCatalogDetails(item, type, requestUrl, language, budget) {
     // The live audit found pucinema is the active metadata host; cinema.albox.co
     // returned 404 for the same routes. Use one detail request per card.
     try {
-      const data = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/"
+      const data = await fetchJson(API_BASES[0] + "/shows/shows/dynamic/" +
         encodeURIComponent(sourceId), { language });
       const info = data?.post_info;
       if (!info || String(info.id) !== sourceId || !info.title ||
