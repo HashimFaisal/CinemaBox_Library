@@ -878,7 +878,7 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
     const seenMeta = new Set(state.seenMetaIds.map(String));
     let scannedPages = 0;
     while ((remainingSkip > 0 || state.buffer.length < PAGE_SIZE) &&
-        !state.done && scannedPages < 1000) {
+        !state.done && scannedPages < 12) {
       let sourcePage = { items: [], currentPage: state.nextPage, totalPages: 0 };
       if (state.nextPage === 1) {
         if (!home) home = await fetchCinemaBoxHome();
@@ -958,6 +958,9 @@ async function buildHomeCatalog(requestUrl, catalog, extras) {
         state.done = true;
       }
       if (currentPage >= 100) { state.done = true; break; }
+    }
+    if (remainingSkip > 0 && !state.done) {
+      throw new Error("CinemaBox home pagination offset exceeds the safe per-request reconstruction window");
     }
     const metas = state.buffer.splice(0, PAGE_SIZE);
     state.seenSourceIds = [...seen].slice(-1000);
