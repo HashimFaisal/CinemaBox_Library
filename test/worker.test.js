@@ -2475,7 +2475,7 @@ test("search merges unique results from both CinemaBox API hosts and enriches du
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async input => {
     const url = new URL(String(input));
-    if (url.pathname === "/search") {
+    if (url.pathname.endsWith("/search")) {
       assert.equal(url.searchParams.get("term"), "matrix");
       assert.equal(url.searchParams.get("page_number"), "1");
       if (url.hostname === "pucinema.albox.co") return Response.json({
@@ -2528,7 +2528,7 @@ test("search retries the same page when one CinemaBox host fails, then merges re
   const secondaryPages = [];
   globalThis.fetch = async input => {
     const url = new URL(String(input));
-    if (url.pathname === "/search") {
+    if (url.pathname.endsWith("/search")) {
       const page = Number(url.searchParams.get("page_number"));
       if (url.hostname === "pucinema.albox.co") {
         primaryPages.push(page);
