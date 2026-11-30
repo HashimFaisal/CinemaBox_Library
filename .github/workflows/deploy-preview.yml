@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - rebuild/nuvio-enhanced-v2
+      - fix/v2.1-seasons-rows-images
   workflow_dispatch:
 
 jobs:
@@ -22,6 +23,25 @@ jobs:
         run: |
           npm run check
           npm test
+      - name: Bind KV store (optional)
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # Remembers cast lists and discovered seasons across data centers.
+          # Without it the addon falls back to the edge cache.
+          find_id() {
+            npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="cinemabox-library-data"||x.title.endsWith("-cinemabox-library-data"));process.stdout.write(n?n.id:"")}catch{}})'
+          }
+          ID=$(find_id)
+          if [ -z "$ID" ]; then npx wrangler kv namespace create cinemabox-library-data || true; ID=$(find_id); fi
+          if [ -n "$ID" ]; then
+            printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml
+            echo "KV namespace bound"
+          else
+            echo "KV namespace not available; using edge cache"
+          fi
       - name: Deploy preview to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

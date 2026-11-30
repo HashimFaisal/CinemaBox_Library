@@ -59,7 +59,19 @@ for (const catalog of manifest.catalogs) {
     continue;
   }
   if (genre) {
-    for (const option of genre.options) {
+    // Year options: audit recent years plus a sample of older ones.
+    const options = genre.options.filter((o) => {
+      const m = /^سنة: (\d{4})$/.exec(o);
+      return !m || Number(m[1]) >= 2015 || Number(m[1]) % 10 === 0;
+    });
+    for (const option of options) {
+      const yearMatch = /^سنة: (\d{4})$/.exec(option);
+      if (yearMatch) {
+        const metas = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`, { mustHaveItems: Number(yearMatch[1]) >= 1980 });
+        const wrong = metas.filter((m) => m.releaseInfo !== yearMatch[1]).length;
+        check(`${catalog.id} [${option}] only that year`, wrong === 0, `${wrong} other-year items`);
+        continue;
+      }
       const first = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`);
       if (hasSkip && first.length >= 50) {
         const next = await auditCatalog(catalog, `genre=${enc(option)}&skip=${first.length}`, `${catalog.id} [${option}] page 2`, { mustHaveItems: false });
@@ -89,6 +101,26 @@ for (const [id, type] of metaIds) {
   else metaOk++;
 }
 check(`meta samples`, metaOk === metaIds.length, `${metaOk}/${metaIds.length} valid`);
+
+// Seasons hidden from non-Iraqi IPs must still be listed (verified minimum counts).
+for (const [id, name, minSeasons] of [["cbx_21315", "Breaking Bad", 5], ["cbx_16789", "Supernatural", 15], ["cbx_14413", "The Simpsons", 30], ["cbx_17094", "Peaky Blinders", 5]]) {
+  const r = await call(`/meta/series/${id}.json`);
+  const seasons = new Set((r.body?.meta?.videos || []).map((v) => v.season).filter((n) => n > 0));
+  check(`seasons ${name}`, r.status === 200 && seasons.size >= minSeasons, `${seasons.size} seasons, ${r.ms}ms`);
+}
+
+// Images: posters must be small resized images that load quickly.
+{
+  const r = await call("/catalog/movie/cbx-latest-movies.json");
+  const posters = (r.body?.metas || []).slice(0, 5).map((m) => m.poster).filter(Boolean);
+  for (const url of posters) {
+    const started = Date.now();
+    const res = await fetch(url);
+    const bytes = (await res.arrayBuffer()).byteLength;
+    const type = res.headers.get("content-type") || "";
+    check(`poster image ${url.slice(0, 60)}...`, res.ok && type.startsWith("image/") && bytes < 250000, `${type} ${Math.round(bytes / 1024)}KB ${Date.now() - started}ms`);
+  }
+}
 
 const notFound = await call("/meta/movie/cbx_999999999.json");
 check("unknown id -> 404", notFound.status === 404 && notFound.cors === "*");

@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "2.0.0";
+export const ADDON_VERSION = "2.1.0";
 export const ID_PREFIX = "cbx_";
 
 export const API_BASES = [
@@ -19,31 +19,94 @@ export const UPSTREAM_HEADERS = {
 export const UPSTREAM_TIMEOUT_MS = 12000;
 // Number of items requested from CinemaBox per page and returned to Nuvio per page.
 export const PAGE_SIZE = 50;
-// Cloudflare limits subrequests per invocation (50 on the free plan). Keep a margin.
-export const MAX_SEASON_REQUESTS = 40;
+// Cloudflare limits subrequests per invocation (50 on the free plan). Every
+// invocation keeps its own count below this budget.
+export const SUBREQUEST_BUDGET = 44;
 export const MAX_COLLECTION_PAGES = 6;
 
-// Home shelves. `section` is the CinemaBox /home section id.
-// paged: section has a "more" endpoint (/home/section/{id}/more) and supports skip.
-// fixed: section only exposes the items embedded in /home (no skip extra).
+// Season discovery. CinemaBox hides the season list from non-Iraqi IPs, but
+// /shows/shows/dynamic/{show}?season_id={id} only answers with that season when the
+// id belongs to the show. Season ids of one show are allocated close together, so
+// ids around current_season_id are probed outward until SEASON_PROBE_MISSES
+// consecutive ids in a direction do not belong to the show.
+export const SEASON_PROBE_MISSES = 4;
+export const SEASON_PROBE_WAVE = 4;
+export const MAX_SEASONS = 80;
+// Number of season player payloads fetched by one internal batch invocation.
+export const EPISODE_BATCH = 40;
+
+// Images: CinemaBox serves original-size files (often ~1 MB per poster). They are
+// delivered through the wsrv.nl image cache, resized and converted to WebP; on any
+// proxy error wsrv redirects to the original image (default=).
+export const IMAGE_PROXY = "https://wsrv.nl/";
+export const IMAGE_WIDTH = {
+  poster: 400,
+  background: 1280,
+  logo: 500,
+  thumbnail: 480,
+  photo: 240,
+};
+
+// Year filter range for the discover catalogs (newest first).
+export const FIRST_YEAR = 1950;
+// Upper bound (pages of 100) used when locating a year in the release-date list.
+export const YEAR_SEARCH_MAX_PAGE = 512;
+
+// Home shelves (all paged unless marked fixed).
+//  home       -> items embedded in /home section `section` (fixed, no skip)
+//  latest     -> /search?type=&sort=release_date
+//  category   -> /search?type=&category_id=&sort=release_date (newest release first)
+//  collection -> /shows/collections/{id}/more, filtered by type, newest year first
+const movieRow = (id, name, kind, value) => ({ id, type: "movie", name: `CinemaBox • ${name}`, kind, value });
+const seriesRow = (id, name, kind, value) => ({ id, type: "series", name: `CinemaBox • ${name}`, kind, value });
+
 export const HOME_CATALOGS = [
-  { id: "cbx-featured", type: "movie", name: "CinemaBox • مميز", section: 144, paged: false },
-  { id: "cbx-featured-series", type: "series", name: "CinemaBox • مسلسلات مميزة", section: 98, paged: false },
-  { id: "cbx-must-watch-movies", type: "movie", name: "CinemaBox • أفلام يجب مشاهدتها", section: 112, paged: false },
-  { id: "cbx-movies", type: "movie", name: "CinemaBox • أفلام", section: 104, paged: true },
-  { id: "cbx-series", type: "series", name: "CinemaBox • مسلسلات", section: 105, paged: true },
-  { id: "cbx-must-watch-series", type: "series", name: "CinemaBox • مسلسلات يجب مشاهدتها", section: 101, paged: false },
-  { id: "cbx-anime", type: "series", name: "CinemaBox • أنمي", section: 106, paged: true },
-  { id: "cbx-top-anime", type: "series", name: "CinemaBox • أفضل الأنميات", section: 118, paged: false },
-  { id: "cbx-tv-shows", type: "series", name: "CinemaBox • البرامج التلفزيونية", section: 107, paged: true },
-  { id: "cbx-cartoon", type: "series", name: "CinemaBox • كارتون", section: 108, paged: true },
-];
+  movieRow("cbx-featured", "مميز", "home", 144),
+  seriesRow("cbx-featured-series", "مسلسلات مميزة", "home", 98),
+  movieRow("cbx-latest-movies", "أحدث الأفلام", "latest"),
+  seriesRow("cbx-latest-series", "أحدث المسلسلات", "latest"),
+  seriesRow("cbx-ramadan", "مسلسلات رمضان", "category", 50),
+  movieRow("cbx-must-watch-movies", "أفلام يجب مشاهدتها", "home", 112),
+  seriesRow("cbx-must-watch-series", "مسلسلات يجب مشاهدتها", "home", 101),
+  movieRow("cbx-movies-foreign", "أفلام أجنبية", "category", 25),
+  movieRow("cbx-movies-arabic", "أفلام عربية", "category", 24),
+  movieRow("cbx-movies-turkish", "أفلام تركية", "category", 26),
+  movieRow("cbx-movies-indian", "أفلام هندية", "category", 27),
+  movieRow("cbx-movies-asian", "أفلام آسيوية", "category", 28),
+  movieRow("cbx-movies-animation", "أفلام أنميشن", "category", 32),
+  movieRow("cbx-movies-anime", "أفلام أنمي", "category", 31),
+  movieRow("cbx-movies-dubbed", "أفلام مدبلجة", "category", 47),
+  seriesRow("cbx-series-foreign", "مسلسلات أجنبية", "category", 33),
+  seriesRow("cbx-series-arabic", "مسلسلات عربية", "category", 34),
+  seriesRow("cbx-series-turkish", "مسلسلات تركية", "category", 35),
+  seriesRow("cbx-series-indian", "مسلسلات هندية", "category", 36),
+  seriesRow("cbx-series-asian", "مسلسلات آسيوية", "category", 37),
+  seriesRow("cbx-anime", "أنمي", "category", 8),
+  seriesRow("cbx-top-anime", "أفضل الأنميات", "home", 118),
+  seriesRow("cbx-cartoon", "كارتون", "category", 39),
+  seriesRow("cbx-tv-shows", "البرامج التلفزيونية", "category", 9),
+  seriesRow("cbx-tv-entertainment", "برامج ترفيه", "category", 40),
+  seriesRow("cbx-tv-talk", "برامج حوارية", "category", 41),
+  seriesRow("cbx-tv-quiz", "مسابقات", "category", 42),
+  seriesRow("cbx-tv-documentary", "وثائقي", "category", 44),
+  movieRow("cbx-movies-documentary", "أفلام وثائقية", "category", 44),
+  movieRow("cbx-plays", "مسرحيات", "category", 46),
+  movieRow("cbx-col-marvel", "Marvel", "collection", 6),
+  movieRow("cbx-col-dc", "DC", "collection", 11),
+  movieRow("cbx-col-top250", "أفضل 250 فيلم", "collection", 19),
+  movieRow("cbx-col-pixar", "Pixar", "collection", 23),
+  movieRow("cbx-col-disney", "Disney", "collection", 25),
+  movieRow("cbx-col-ghibli", "Ghibli", "collection", 38),
+  seriesRow("cbx-col-hbo", "HBO", "collection", 32),
+  seriesRow("cbx-col-netflix", "Netflix", "collection", 27),
+].map((c) => ({ ...c, paged: c.kind !== "home" }));
 
 // Discover filters. kind:
 //  sort       -> /search?type=&sort=
 //  category   -> /search?type=&category_id=&sort=release_date
 //  genre      -> /search?type=&genre=<english name>&sort=release_date
 //  collection -> /shows/collections/{id}/more (all pages, filtered by type)
+//  year       -> release-date list restricted to one release year
 const COMMON_GENRES = [
   ["أكشن", "Action"],
   ["مغامرة", "Adventure"],
@@ -58,6 +121,12 @@ const COMMON_GENRES = [
   ["تشويق", "Suspense"],
   ["سحر", "Magic"],
 ];
+
+const yearOptions = (now = new Date()) => {
+  const out = [];
+  for (let y = now.getUTCFullYear(); y >= FIRST_YEAR; y--) out.push({ label: `سنة: ${y}`, kind: "year", value: y });
+  return out;
+};
 
 const genreOptions = () => COMMON_GENRES.map(([label, value]) => ({ label: `تصنيف: ${label}`, kind: "genre", value }));
 
@@ -85,6 +154,7 @@ export const DISCOVER_OPTIONS = {
     { label: "مجموعة: Pixar", kind: "collection", value: 23 },
     { label: "مجموعة: Disney", kind: "collection", value: 25 },
     { label: "مجموعة: Ghibli", kind: "collection", value: 38 },
+    ...yearOptions(),
   ],
   series: [
     { label: "الأحدث", kind: "sort", value: "release_date" },
@@ -107,6 +177,8 @@ export const DISCOVER_OPTIONS = {
     ...genreOptions(),
     { label: "مجموعة: HBO", kind: "collection", value: 32 },
     { label: "مجموعة: Netflix", kind: "collection", value: 27 },
+    { label: "مسلسلات رمضان", kind: "category", value: 50 },
+    ...yearOptions(),
   ],
 };
 
@@ -126,4 +198,10 @@ export const CACHE = {
   search: 600,
   meta: 3600,
   metaPartial: 120,
+  // Persistent store (KV or edge cache) TTLs, seconds.
+  seasons: 6 * 3600,
+  // Seasons reported by the plugin are verified; keep them longer.
+  reportedSeasons: 30 * 24 * 3600,
+  cast: 30 * 24 * 3600,
+  yearIndex: 12 * 3600,
 };

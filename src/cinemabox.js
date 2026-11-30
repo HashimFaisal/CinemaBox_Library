@@ -1,7 +1,9 @@
 // Minimal CinemaBox API client. Every method performs exactly one upstream request
 // (except collections, which are bounded by MAX_COLLECTION_PAGES).
+// A client is created per incoming request and counts its upstream requests so a
+// single invocation never exceeds the Cloudflare subrequest limit.
 
-import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES } from "./config.js";
+import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES, SUBREQUEST_BUDGET } from "./config.js";
 
 export class UpstreamError extends Error {
   constructor(message, status = 502) {
@@ -18,10 +20,25 @@ export class NotFoundError extends Error {
   }
 }
 
-export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, timeoutMs = UPSTREAM_TIMEOUT_MS } = {}) {
-  let preferred = 0;
+export class BudgetError extends UpstreamError {
+  constructor() {
+    super("subrequest_budget_exhausted", 503);
+    this.name = "BudgetError";
+  }
+}
+
+export function createClient({
+  fetchImpl = globalThis.fetch,
+  bases = API_BASES,
+  timeoutMs = UPSTREAM_TIMEOUT_MS,
+  budget = SUBREQUEST_BUDGET,
+  state = { preferred: 0 },
+} = {}) {
+  let used = 0;
 
   async function requestOnce(base, path) {
+    if (used >= budget) throw new BudgetError();
+    used++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -48,16 +65,17 @@ export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, 
     let lastError = null;
     let sawNotFound = false;
     for (let i = 0; i < bases.length; i++) {
-      const index = (preferred + i) % bases.length;
+      const index = (state.preferred + i) % bases.length;
       try {
         const result = await requestOnce(bases[index], path);
         if (result.notFound) {
           sawNotFound = true;
           continue;
         }
-        preferred = index;
+        state.preferred = index;
         return result.data;
       } catch (err) {
+        if (err instanceof BudgetError) throw err;
         lastError = err;
       }
     }
@@ -73,6 +91,8 @@ export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, 
 
   return {
     get,
+    remaining: () => Math.max(0, budget - used),
+    used: () => used,
     home: () => get("home"),
     sectionPage: (sectionId, page, pageSize) =>
       get(`home/section/${sectionId}/more?${qs({ page_size: pageSize, page_number: page })}`),
@@ -92,6 +112,9 @@ export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, 
       return all;
     },
     details: (showId) => get(`shows/shows/dynamic/${showId}`),
+    // Answers with the requested season only when it belongs to the show; any other
+    // id falls back to the show's current season.
+    detailsSeason: (showId, seasonId) => get(`shows/shows/dynamic/${showId}?${qs({ season_id: seasonId })}`),
     seasonPlayer: (seasonId) => get(`shows/seasons/player/${seasonId}`),
   };
 }

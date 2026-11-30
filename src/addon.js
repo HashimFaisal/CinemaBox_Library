@@ -4,6 +4,8 @@ import { ADDON_VERSION, CACHE, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOG
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { resolveCatalog } from "./catalogs.js";
 import { resolveMeta } from "./meta.js";
+import { episodesBatch, probeDirection, reportSeasons } from "./seasons.js";
+import { createStore, memoryStore } from "./store.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -87,10 +89,53 @@ function stripJson(segment) {
   return segment.endsWith(".json") ? segment.slice(0, -5) : segment;
 }
 
-export function createAddon({ fetchImpl } = {}) {
-  const client = createClient(fetchImpl ? { fetchImpl } : {});
+// Internal endpoints used to split series loading over several invocations:
+//   /_cbx/probe/{showId}/{startSeasonId}/{dir}.json   (dir = 1 | -1)
+//   /_cbx/episodes/{seasonId,seasonId,...}.json
+//   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
+async function handleInternal(client, store, parts, origin) {
+  if (parts[1] === "report" && parts.length === 4) {
+    const showId = Number(parts[2]);
+    const ids = stripJson(parts[3]).split(",").map(Number);
+    if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+    const result = await reportSeasons(client, store, showId, ids);
+    if (result.added > 0 && typeof caches !== "undefined" && caches?.default) {
+      // Drop this data center's cached meta so the next open shows every season.
+      try {
+        await caches.default.delete(new Request(`${origin}/meta/series/cbx_${showId}.json`));
+      } catch {
+        // ignore
+      }
+    }
+    return json(result, 200, 0);
+  }
+  if (parts[1] === "probe" && parts.length === 5) {
+    const showId = Number(parts[2]);
+    const start = Number(parts[3]);
+    const dir = Number(stripJson(parts[4]));
+    if (!Number.isInteger(showId) || showId <= 0 || !Number.isInteger(start) || start <= 0 || (dir !== 1 && dir !== -1)) return null;
+    const result = await probeDirection(client, showId, start, dir);
+    return json(result, 200, result.next === null ? CACHE.meta : 0);
+  }
+  if (parts[1] === "episodes" && parts.length === 3) {
+    const ids = stripJson(parts[2]).split(",").map(Number);
+    if (!ids.length || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+    const result = await episodesBatch(client, ids);
+    return json(result, 200, result.complete ? CACHE.catalog : 0);
+  }
+  return null;
+}
 
-  async function handle(request) {
+// options.fetchImpl: upstream fetch (tests). options.selfFetch: how internal
+// endpoints of this addon are called (defaults to global fetch of the same origin).
+export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
+  const clientState = { preferred: 0 };
+  const fallbackStore = fixedStore || null;
+  let memory = null;
+
+  async function handle(request, env = {}) {
+    const client = createClient({ ...(fetchImpl ? { fetchImpl } : {}), state: clientState });
+    const store = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
@@ -105,6 +150,17 @@ export function createAddon({ fetchImpl } = {}) {
       return json({ ok: true, version: ADDON_VERSION }, 200, 0);
     }
 
+    if (parts[0] === "_cbx") {
+      try {
+        const res = await handleInternal(client, store, parts, url.origin);
+        if (res) return res;
+      } catch (err) {
+        if (err instanceof UpstreamError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        return json({ error: "internal_error" }, 500);
+      }
+      return json({ error: "not_found" }, 404);
+    }
+
     const [resource, rawType, ...rest] = parts;
     const type = safeDecode(rawType || "");
     if (type !== "movie" && type !== "series") return json({ error: "not_found" }, 404);
@@ -115,7 +171,7 @@ export function createAddon({ fetchImpl } = {}) {
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, type, id, extra);
+        const result = await resolveCatalog(client, store, type, id, extra);
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const maxAge = result.kind === "search" ? CACHE.search : CACHE.catalog;
         return json({ metas: result.metas }, 200, maxAge);
@@ -123,7 +179,12 @@ export function createAddon({ fetchImpl } = {}) {
 
       if (resource === "meta" && rest.length === 1) {
         const id = safeDecode(stripJson(rest[0]));
-        const { meta, complete } = await resolveMeta(client, type, id);
+        // A custom upstream (tests) without selfFetch runs everything inline.
+        const doSelfFetch = selfFetch || (fetchImpl ? null : (req) => fetch(req));
+        const fanout = doSelfFetch
+          ? (path) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json" } }), env)
+          : null;
+        const { meta, complete } = await resolveMeta(client, store, type, id, { fanout });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial);
       }
     } catch (err) {
