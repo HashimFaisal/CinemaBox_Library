@@ -51,7 +51,7 @@
     fact("في مكتبة CinemaBox", `${p.inLibrary} عمل`),
   );
   const bio = p.biography
-    ? el("div", {}, el("div", { class: "bio", text: p.biography }), p.biographyLanguage === "en" ? el("p", { class: "note", text: "السيرة غير متوفرة بالعربية؛ النص المعروض بالإنجليزية من المصدر." }) : null)
+    ? el("div", {}, el("div", { class: "bio", text: p.biography, dir: p.biographyLanguage === "en" ? "ltr" : "rtl", lang: p.biographyLanguage }), p.biographyLanguage === "en" ? el("p", { class: "note", text: "السيرة غير متوفرة بالعربية؛ النص المعروض بالإنجليزية من المصدر." }) : null)
     : el("div", { class: "na", text: "السيرة الذاتية غير متاحة في المصدر." });
 
   const grid = el("div", { class: "works" });
