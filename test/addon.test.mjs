@@ -428,3 +428,27 @@ test("missing cast is fetched once with an uncached request and remembered", asy
   await get(second2.addon, "/meta/series/cbx_15335.json");
   assert.equal(noCast.filter((l) => l !== "ar").length, 1);
 });
+
+test("year list does not depend on the global-scope clock and skips unknown-year pages", async () => {
+  const { discoverOptions } = await import("../src/config.js");
+  const at1970 = discoverOptions("movie", new Date(0)).filter((o) => o.kind === "year");
+  assert.equal(at1970[0].value, 2026);
+  assert.equal(at1970.at(-1).value, 1950);
+  // 1975 x100, then a full page of year 0 (no date), then 1963 x100, 1900 placeholders.
+  const list = [
+    ...Array.from({ length: 150 }, (_, i) => ({ id: 1 + i, type: "MOVIE", title: `a${i}`, year: 1975 })),
+    ...Array.from({ length: 100 }, (_, i) => ({ id: 500 + i, type: "MOVIE", title: `z${i}`, year: 0 })),
+    ...Array.from({ length: 120 }, (_, i) => ({ id: 1000 + i, type: "MOVIE", title: `b${i}`, year: 1963 })),
+    ...Array.from({ length: 30 }, (_, i) => ({ id: 2000 + i, type: "MOVIE", title: `c${i}`, year: 1900 })),
+  ];
+  const up = fakeUpstream({}, { searchPages: pagesOf(list) });
+  const { addon } = makeAddon(up);
+  const y1963 = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1963")}.json`);
+  assert.equal(y1963.body.metas.length, 50);
+  assert.equal(y1963.body.metas[0].id, "cbx_1000");
+  const y1975 = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1975")}&skip=100.json`);
+  assert.equal(y1975.body.metas.length, 50);
+  assert.ok(y1975.body.metas.every((m) => m.releaseInfo === "1975"));
+  const y1970 = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1970")}.json`);
+  assert.deepEqual(y1970.body.metas, []);
+});

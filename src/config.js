@@ -122,15 +122,18 @@ const COMMON_GENRES = [
   ["سحر", "Magic"],
 ];
 
+// Built per request: Cloudflare Workers report 1970 as the time at global scope.
+const MIN_LAST_YEAR = 2026;
 const yearOptions = (now = new Date()) => {
   const out = [];
-  for (let y = now.getUTCFullYear(); y >= FIRST_YEAR; y--) out.push({ label: `سنة: ${y}`, kind: "year", value: y });
+  const last = Math.max(MIN_LAST_YEAR, now.getUTCFullYear());
+  for (let y = last; y >= FIRST_YEAR; y--) out.push({ label: `سنة: ${y}`, kind: "year", value: y });
   return out;
 };
 
 const genreOptions = () => COMMON_GENRES.map(([label, value]) => ({ label: `تصنيف: ${label}`, kind: "genre", value }));
 
-export const DISCOVER_OPTIONS = {
+const STATIC_OPTIONS = {
   movie: [
     { label: "الأحدث", kind: "sort", value: "release_date" },
     { label: "الأكثر مشاهدة", kind: "sort", value: "views" },
@@ -154,7 +157,6 @@ export const DISCOVER_OPTIONS = {
     { label: "مجموعة: Pixar", kind: "collection", value: 23 },
     { label: "مجموعة: Disney", kind: "collection", value: 25 },
     { label: "مجموعة: Ghibli", kind: "collection", value: 38 },
-    ...yearOptions(),
   ],
   series: [
     { label: "الأحدث", kind: "sort", value: "release_date" },
@@ -178,9 +180,16 @@ export const DISCOVER_OPTIONS = {
     { label: "مجموعة: HBO", kind: "collection", value: 32 },
     { label: "مجموعة: Netflix", kind: "collection", value: 27 },
     { label: "مسلسلات رمضان", kind: "category", value: 50 },
-    ...yearOptions(),
   ],
 };
+
+export function discoverOptions(type, now = new Date()) {
+  const base = STATIC_OPTIONS[type];
+  return base ? [...base, ...yearOptions(now)] : [];
+}
+
+// Snapshot for tests / tooling.
+export const DISCOVER_OPTIONS = { movie: discoverOptions("movie"), series: discoverOptions("series") };
 
 export const DISCOVER_CATALOGS = [
   { id: "cbx-discover-movies", type: "movie", name: "CinemaBox • استكشاف الأفلام" },

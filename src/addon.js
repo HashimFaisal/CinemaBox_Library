@@ -1,6 +1,6 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, DISCOVER_CATALOGS, discoverOptions, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { resolveCatalog } from "./catalogs.js";
 import { resolveMeta } from "./meta.js";
@@ -26,7 +26,7 @@ export function buildManifest(origin = "") {
       id: c.id,
       name: c.name,
       extra: [
-        { name: "genre", isRequired: true, options: DISCOVER_OPTIONS[c.type].map((o) => o.label) },
+        { name: "genre", isRequired: true, options: discoverOptions(c.type).map((o) => o.label) },
         { name: "skip", isRequired: false },
       ],
     })),

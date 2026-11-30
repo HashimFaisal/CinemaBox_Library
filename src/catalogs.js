@@ -5,7 +5,7 @@
 import {
   CACHE,
   DISCOVER_CATALOGS,
-  DISCOVER_OPTIONS,
+  discoverOptions,
   HOME_CATALOGS,
   PAGE_SIZE,
   SEARCH_CATALOGS,
@@ -73,23 +73,40 @@ async function yearPage(client, type, page) {
   return resultsOf(await client.search({ type: upstreamType(type), sort: "release_date", page, pageSize: YEAR_PAGE_SIZE }));
 }
 
+// Last known year of a page. Pages made only of unknown years (titles without a
+// date sort at 1970-01-01, year 0) take the first known year of the following
+// pages, which keeps the predicate monotonic. Empty page (end of list) -> -1.
+async function lastKnownYear(client, type, page, pages) {
+  for (let p = page; p < page + 4; p++) {
+    if (!pages.has(p)) pages.set(p, await yearPage(client, type, p));
+    const items = pages.get(p);
+    if (!items.length) return -1;
+    const known = (p === page ? [...items].reverse() : items).map(itemYear).find((y) => y > 0);
+    if (known) return known;
+  }
+  return -1;
+}
+
 async function locateYearStart(client, type, year) {
-  // Smallest page whose last item has year <= Y (empty pages count as true).
+  // Smallest page whose last known year is <= Y.
   let lo = 1;
   let hi = YEAR_SEARCH_MAX_PAGE;
   const pages = new Map();
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    const items = await yearPage(client, type, mid);
-    pages.set(mid, items);
-    if (items.length === 0 || itemYear(items[items.length - 1]) <= year) hi = mid;
+    if ((await lastKnownYear(client, type, mid, pages)) <= year) hi = mid;
     else lo = mid + 1;
   }
-  const items = pages.get(lo) || (await yearPage(client, type, lo));
-  const index = items.findIndex((it) => itemYear(it) <= year);
-  if (index === -1) return -1;
-  if (itemYear(items[index]) !== year) return -1;
-  return (lo - 1) * YEAR_PAGE_SIZE + index;
+  // First item with a known year <= Y, scanning forward over unknown-year items.
+  for (let p = lo; p < lo + 4; p++) {
+    if (!pages.has(p)) pages.set(p, await yearPage(client, type, p));
+    const items = pages.get(p);
+    if (!items.length) return -1;
+    const index = items.findIndex((it) => itemYear(it) > 0 && itemYear(it) <= year);
+    if (index === -1) continue;
+    return itemYear(items[index]) === year ? (p - 1) * YEAR_PAGE_SIZE + index : -1;
+  }
+  return -1;
 }
 
 async function yearSlice(client, store, type, year, skip) {
@@ -132,7 +149,7 @@ async function homeCatalog(client, def, skip) {
 }
 
 async function discoverCatalog(client, store, def, genre, skip) {
-  const options = DISCOVER_OPTIONS[def.type];
+  const options = discoverOptions(def.type);
   // Nuvio sends the first option when the user has not chosen one.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
   if (!option) return [];
