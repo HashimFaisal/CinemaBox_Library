@@ -159,7 +159,7 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     if (!/^(home|search|shows\/collections)[\w\/?=&.-]*$/.test(path)) return null;
     const d = await client.get(path).catch((e) => ({ error: String(e?.message || e) }));
     const arr = d?.results || d?.data || d?.sections || [];
-    return json({ path, keys: d ? Object.keys(d) : [], n: Array.isArray(arr) ? arr.length : null, pagination: d?.pagination || null, error: d?.error, sample: JSON.stringify(d).slice(0, 1500) }, 200, 0);
+    return json({ path, keys: d ? Object.keys(d) : [], n: Array.isArray(arr) ? arr.length : null, pagination: d?.pagination || null, error: d?.error, ids: Array.isArray(arr) ? arr.map((r) => [r.id, r.type, r.title]) : null, sample: JSON.stringify(d).slice(0, 1500) }, 200, 0);
   }
   if (parts[1] === "srcsection" && parts.length === 3) {
     const id = Number(stripJson(parts[2]));
