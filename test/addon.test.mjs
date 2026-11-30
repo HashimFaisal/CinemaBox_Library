@@ -180,7 +180,7 @@ test("year filter returns exactly the items of that year", async () => {
   const none = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1990")}.json`);
   assert.deepEqual(none.body.metas, []);
   // the year position is remembered
-  assert.equal(await store.get("year:movie:2024"), 240);
+  assert.equal(await store.get("year2:movie:2024"), 240);
   up.calls.length = 0;
   await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}&skip=50.json`);
   assert.ok(up.calls.length <= 2);
