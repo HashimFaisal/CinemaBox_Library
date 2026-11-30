@@ -13,14 +13,14 @@ const headers = {
   "x-hide-sensitive-content": "true",
   "x-local-before": "false"
 };
-
+const q = encodeURIComponent("الدبور");
 const requests = [
   ["dynamic_17950", "/shows/shows/dynamic/17950"],
   ["player_6138", "/shows/seasons/player/6138"],
   ["player_6139", "/shows/seasons/player/6139"],
-  ["search_dabour_RAW", "/search?q=" + encodeURIComponent("الدبور")]
+  ["search_dabour_page1_RAW", "/search?q=" + q],
+  ["search_dabour_page2_RAW", "/search?q=" + q + "&page_number=2&page_size=20"]
 ];
-
 const startedAt = new Date().toISOString();
 const responses = await Promise.all(requests.map(async ([name, path]) => {
   const response = await fetch(base + path, {
@@ -38,16 +38,14 @@ const responses = await Promise.all(requests.map(async ([name, path]) => {
     rawBody: parsed === null ? raw : parsed
   };
 }));
-
 const report = {
   startedAt,
   completedAt: new Date().toISOString(),
   host: base,
-  note: "Four raw upstream responses captured in one run; no type filtering or field projection.",
+  note: "Raw same-run responses. Search page 2 is included because page 1 reports total_pages=2.",
   responses
 };
-
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/cinemabox-dabour-raw-diagnostic.json",
+await writeFile("artifacts/cinemabox-season-list-audit.json",
   JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report, null, 2));
