@@ -60,9 +60,17 @@ function findRows(value, depth = 0) {
   return [];
 }
 const categoryRows = findRows(arabicCategory.json);
-const arabicCandidates = categoryRows
+const extraCategoryPages = await Promise.all([2, 5, 10].map(page =>
+  get("/categories/34/shows/more?page_size=20&page_number=" + page)
+));
+const candidateRows = [
+  ...categoryRows,
+  ...extraCategoryPages.flatMap(result => findRows(result.json))
+];
+const arabicCandidates = candidateRows
   .filter(row => row && row.id != null && String(row.type || row.show_type || "SERIES").toUpperCase() === "SERIES")
-  .slice(0, 12);
+  .filter((row, index, all) => all.findIndex(other => String(other.id) === String(row.id)) === index)
+  .slice(0, 36);
 const arabicDynamicResults = await Promise.all(arabicCandidates.map(async row => {
   const result = await get("/shows/shows/dynamic/" + encodeURIComponent(String(row.id)));
   const payload = result.json;
@@ -100,7 +108,7 @@ const arabicDynamicResults = await Promise.all(arabicCandidates.map(async row =>
 const report = {
   generatedAt: new Date().toISOString(),
   base,
-  arabicSeriesCategory34: { status: arabicCategory.status, payload: arabicCategory.json, raw: arabicCategory.raw },
+  arabicSeriesCategory34: { status: arabicCategory.status, payload: arabicCategory.json, raw: arabicCategory.raw, extraPages: extraCategoryPages.map((x, i) => ({ page: [2,5,10][i], status: x.status, pagination: x.json?.pagination ?? null, rowCount: findRows(x.json).length })) },
   arabicSeriesDynamicAudit: arabicDynamicResults,
   requests: Object.fromEntries(paths.map((path, i) => [
     path, [d17950, d6139, p6138, p6139][i]
@@ -116,7 +124,7 @@ await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/cinemabox-season-list-audit.json",
   JSON.stringify(report, null, 2) + "\n");
 
-console.log("ARABIC_SERIES_AUDIT " + JSON.stringify({ categoryStatus: arabicCategory.status, categoryKeys: arabicCategory.json && typeof arabicCategory.json === "object" ? Object.keys(arabicCategory.json) : null, candidateCount: arabicCandidates.length, results: arabicDynamicResults }));
+console.log("ARABIC_SERIES_AUDIT " + JSON.stringify({ categoryStatus: arabicCategory.status, categoryKeys: arabicCategory.json && typeof arabicCategory.json === "object" ? Object.keys(arabicCategory.json) : null, candidateCount: arabicCandidates.length, extraPages: report.arabicSeriesCategory34.extraPages, results: arabicDynamicResults }));
 
 console.log(JSON.stringify({
   generatedAt: report.generatedAt,
