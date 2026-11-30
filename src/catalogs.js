@@ -1,6 +1,8 @@
-// Catalog resolution. Each catalog request performs a single upstream request,
-// except collections (at most MAX_COLLECTION_PAGES requests) and the year filter
-// (a binary search over the release-date list, cached in the store).
+// Catalog resolution. Each catalog request performs a single upstream list
+// request, except collections (at most MAX_COLLECTION_PAGES requests) and the
+// year filter (a binary search over the release-date list, cached in the store).
+// The cards of the page are then completed from the details of each title
+// (cards.js: year, poster fallbacks, background, logo, description, genres).
 
 import {
   CACHE,
@@ -11,7 +13,8 @@ import {
   SEARCH_CATALOGS,
   YEAR_SEARCH_MAX_PAGE,
 } from "./config.js";
-import { toCatalogItems, upstreamType } from "./mappers.js";
+import { loadCards } from "./cards.js";
+import { addonType, toCatalogItems, upstreamType } from "./mappers.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -34,6 +37,11 @@ export function parseSkip(value) {
 }
 
 const resultsOf = (data) => (Array.isArray(data?.results) ? data.results : []);
+const ofType = (type) => (raw) => addonType(raw?.type) === type;
+
+// Every source below returns raw CinemaBox items (already sliced to the page);
+// resolveCatalog completes them with the details records (cards.js) and maps
+// them to Nuvio metas.
 
 // Fetch one upstream page that contains `skip` and return the items from `skip` on.
 async function pagedSlice(skip, fetchPage) {
@@ -42,21 +50,33 @@ async function pagedSlice(skip, fetchPage) {
   const data = await fetchPage(page, PAGE_SIZE);
   const total = Number(data?.pagination?.total_pages);
   if (Number.isFinite(total) && total === 0) return [];
-  return toCatalogItems(resultsOf(data).slice(offset));
-}
-
-const releaseYear = (meta) => Number(meta.releaseInfo) || 0;
-
-// Collections are returned newest release year first (stable for equal years).
-async function collectionSlice(client, collectionId, type, skip) {
-  const items = toCatalogItems(await client.collectionAll(collectionId)).filter((m) => m.type === type);
-  const sorted = items.map((m, i) => [m, i]).sort((a, b) => releaseYear(b[0]) - releaseYear(a[0]) || a[1] - b[1]).map(([m]) => m);
-  return sorted.slice(skip, skip + PAGE_SIZE);
+  return resultsOf(data).slice(offset);
 }
 
 function releaseDateSlice(client, type, skip, extra = {}) {
   return pagedSlice(skip, (page, pageSize) => client.search({ type: upstreamType(type), sort: "release_date", ...extra, page, pageSize }))
-    .then((items) => items.filter((m) => m.type === type));
+    .then((items) => items.filter(ofType(type)));
+}
+
+// Collections carry no release date: every title of the collection is completed
+// from its details, then the collection is ordered newest release year first
+// (CinemaBox order for equal or unknown years).
+async function collectionSlice(client, collectionId, type, skip, ctx) {
+  const items = dedupe((await client.collectionAll(collectionId)).filter(ofType(type)));
+  const { cards, complete } = await loadCards(client, items, ctx);
+  const yearOf = (raw) => Number(cards.get(Number(raw.id))?.year) || 0;
+  const sorted = items.map((raw, i) => [raw, i]).sort((x, y) => yearOf(y[0]) - yearOf(x[0]) || x[1] - y[1]).map(([raw]) => raw);
+  return { raw: sorted.slice(skip, skip + PAGE_SIZE), cards, complete };
+}
+
+function dedupe(items) {
+  const seen = new Set();
+  return items.filter((raw) => {
+    const id = Number(raw?.id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 // ---- year filter -------------------------------------------------------------
@@ -132,30 +152,35 @@ async function yearSlice(client, store, type, year, skip) {
     out.push(item);
     if (out.length >= PAGE_SIZE) break;
   }
-  return toCatalogItems(out).filter((m) => m.type === type);
+  return out.filter(ofType(type));
 }
 
 // ---- catalogs ----------------------------------------------------------------
 
-async function homeCatalog(client, def, skip) {
-  if (def.kind === "latest") return releaseDateSlice(client, def.type, skip);
-  if (def.kind === "category") return releaseDateSlice(client, def.type, skip, { categoryId: def.value });
-  if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip);
-  // Fixed /home section (no "more" endpoint).
+// Fixed /home sections (featured, must-watch, top anime) have no "more" endpoint:
+// the whole section is the first page and later pages are empty.
+async function homeSection(client, def, skip) {
   if (skip > 0) return [];
   const home = await client.home();
   const sections = Array.isArray(home?.sections) ? home.sections : [];
   const section = sections.find((s) => Number(s?.id) === def.value);
-  return toCatalogItems(section?.data).filter((m) => m.type === def.type);
+  return (Array.isArray(section?.data) ? section.data : []).filter(ofType(def.type));
 }
 
-async function discoverCatalog(client, store, def, genre, skip) {
+function homeCatalog(client, def, skip, ctx) {
+  if (def.kind === "latest") return releaseDateSlice(client, def.type, skip);
+  if (def.kind === "category") return releaseDateSlice(client, def.type, skip, { categoryId: def.value });
+  if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx);
+  return homeSection(client, def, skip);
+}
+
+function discoverCatalog(client, store, def, genre, skip, ctx) {
   const options = discoverOptions(def.type);
   // Nuvio sends the first option when the user has not chosen one.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
   if (!option) return [];
 
-  if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip);
+  if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx);
   if (option.kind === "year") return yearSlice(client, store, def.type, option.value, skip);
 
   const extra = {};
@@ -170,17 +195,30 @@ async function searchCatalog(client, def, query, skip) {
   if (!q) return [];
   const type = upstreamType(def.type);
   const items = await pagedSlice(skip, (page, pageSize) => client.search({ q, type, page, pageSize }));
-  return items.filter((m) => m.type === def.type);
+  return items.filter(ofType(def.type));
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}) {
+// Returns { kind, metas, complete } or null for an unknown catalog.
+// complete = false when some cards could not be completed (short cache).
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { kind, def } = found;
-  let metas;
-  if (kind === "home") metas = await homeCatalog(client, def, skip);
-  else if (kind === "discover") metas = await discoverCatalog(client, store, def, extra.genre, skip);
-  else metas = await searchCatalog(client, def, extra.search, skip);
-  return { kind, metas };
+  const ctx = { fanout };
+  let result;
+  if (kind === "home") result = await homeCatalog(client, def, skip, ctx);
+  else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
+  else result = await searchCatalog(client, def, extra.search, skip);
+
+  let raw;
+  let cards;
+  let complete;
+  if (Array.isArray(result)) {
+    raw = dedupe(result).slice(0, PAGE_SIZE);
+    ({ cards, complete } = await loadCards(client, raw, ctx));
+  } else {
+    ({ raw, cards, complete } = result);
+  }
+  return { kind, metas: toCatalogItems(raw, cards), complete };
 }
