@@ -120,6 +120,26 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     if (!result) return json({ error: "upstream_unavailable" }, 502);
     return json(parts[1] === "index" ? result : { head: result.head }, 200, 0);
   }
+  // Audit: size of a CinemaBox list as CinemaBox reports it (page 1 and the
+  // page after the announced last one), for any type/category/genre/sort.
+  if (parts[1] === "srcinfo" && parts.length === 3) {
+    const type = stripJson(parts[2]);
+    if (type !== "movie" && type !== "series") return null;
+    const pageSize = Math.min(100, Number(searchParams.get("page_size")) || 100);
+    const q = {
+      type: upstreamType(type),
+      sort: searchParams.get("sort") || undefined,
+      categoryId: searchParams.get("category_id") || undefined,
+      genre: searchParams.get("genre") || undefined,
+      pageSize,
+    };
+    const first = await client.search({ ...q, page: 1 });
+    const total = Number(first?.pagination?.total_pages) || 0;
+    const probe = Number(searchParams.get("probe")) || total + 1;
+    const after = await client.search({ ...q, page: probe });
+    const last = total ? await client.search({ ...q, page: total }) : null;
+    return json({ query: q, totalPages: total, firstLen: first?.results?.length || 0, lastLen: last?.results?.length || 0, probePage: probe, probeLen: after?.results?.length || 0, pagination: first?.pagination || null }, 200, 0);
+  }
   if (parts[1] === "ixpages" && parts.length === 5) {
     const type = parts[2];
     const list = lookupList(type, parts[3]);
