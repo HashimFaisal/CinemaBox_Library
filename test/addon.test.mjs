@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -70,15 +71,20 @@ function makeAddon(up, options = {}) {
   const store = options.store || memoryStore();
   const invocations = [];
   let addon;
-  // Internal invocations run one at a time so each one's upstream call count is exact.
+  // Internal invocations run one at a time so each one's upstream call count is
+  // exact. An invocation started from inside another one (index build ->
+  // children) runs directly: waiting for the lock its parent holds would deadlock.
   let lock = Promise.resolve();
+  const nested = new AsyncLocalStorage();
   const selfFetch = (req) => {
-    const run = lock.then(async () => {
+    const invoke = async () => {
       const before = up.calls.length;
-      const res = await addon.handle(req);
+      const res = await nested.run(true, () => addon.handle(req));
       invocations.push({ path: new URL(req.url).pathname, calls: up.calls.length - before });
       return res;
-    });
+    };
+    if (nested.getStore()) return invoke();
+    const run = lock.then(invoke);
     lock = run.catch(() => {});
     return run;
   };
@@ -193,17 +199,18 @@ test("year filter returns exactly the items of that year", async () => {
   assert.ok(third.body.metas.every((m) => m.releaseInfo === "2024"));
   const none = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1990")}.json`);
   assert.deepEqual(none.body.metas, []);
-  // the year position is remembered
-  assert.equal(await store.get("year3:movie:2024"), 240);
+  // served from the catalog index: the year range is stored, no list request
+  assert.ok(store.map.size > 0);
   up.calls.length = 0;
   await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}&skip=50.json`);
-  assert.ok(up.calls.filter((c) => c.startsWith("search?")).length <= 3);
+  assert.equal(up.calls.filter((c) => c.startsWith("search?")).length, 0);
 });
 
-test("year filter relocates the year when new titles shift the list", async () => {
+test("year filter relocates the year when new titles shift the list (no index)", async () => {
   const all = release(1000);
   const up = fakeUpstream({}, { searchPages: pagesOf(all) });
-  const { addon, store } = makeAddon(up);
+  const store = memoryStore();
+  const addon = createAddon({ ...up, store });
   const label = encodeURIComponent("سنة: 2024");
   await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}.json`);
   assert.equal(await store.get("year3:movie:2024"), 240);
@@ -381,32 +388,35 @@ test("series meta with partially failing seasons is short-cached", async () => {
 });
 
 test("subrequests per invocation stay far below Cloudflare limits", async () => {
-  const all = release(400);
+  const all = release(4000);
   const up = fakeUpstream({}, { searchPages: pagesOf(all) });
-  // Internal invocations run one at a time so their upstream calls can be counted.
-  const invocations = [];
-  let queue = Promise.resolve();
+  // Every upstream request and every internal call is charged to the
+  // invocation that makes it (AsyncLocalStorage tracks the invocation).
+  const current = new AsyncLocalStorage();
+  const stats = [];
+  const fetchImpl = (...args) => {
+    const inv = current.getStore();
+    if (inv) inv.sub++;
+    return up.fetchImpl(...args);
+  };
   let addon;
   const selfFetch = (req) => {
-    const run = queue.then(async () => {
-      const before = up.calls.length;
-      const res = await addon.handle(req);
-      invocations.push({ path: new URL(req.url).pathname, calls: up.calls.length - before });
-      return res;
-    });
-    queue = run.catch(() => {});
-    return run;
+    const parent = current.getStore();
+    if (parent) parent.sub++;
+    const inv = { path: new URL(req.url).pathname, sub: 0 };
+    stats.push(inv);
+    return current.run(inv, () => addon.handle(req));
   };
-  addon = createAddon({ fetchImpl: up.fetchImpl, store: memoryStore(), selfFetch });
-  for (const path of ["/catalog/movie/cbx-featured.json", "/catalog/movie/cbx-latest-movies/skip=50.json", "/catalog/series/cbx-col-hbo.json", "/catalog/movie/cbx-col-ghibli.json"]) {
-    invocations.length = 0;
-    const before = up.calls.length;
-    await get(addon, path);
-    const own = up.calls.length - before - invocations.reduce((n, i) => n + i.calls, 0);
-    assert.ok(own <= 8, `${path} made ${own} calls`);
-    for (const inv of invocations) {
-      assert.match(inv.path, /^\/_cbx\/cards\//);
-      assert.ok(inv.calls <= 2 * CARD_BATCH, `${inv.path} made ${inv.calls} calls`);
+  addon = createAddon({ fetchImpl, store: memoryStore(), selfFetch });
+  for (const path of ["/catalog/movie/cbx-featured.json", "/catalog/movie/cbx-latest-movies/skip=50.json", "/catalog/series/cbx-col-hbo.json", "/catalog/movie/cbx-col-ghibli.json", "/catalog/movie/cbx-movies-horror.json"]) {
+    stats.length = 0;
+    const top = { path, sub: 0 };
+    await current.run(top, () => get(addon, path));
+    // store operations (edge cache) are charged generously: 12 per invocation
+    assert.ok(top.sub <= 20, `${path} made ${top.sub} subrequests`);
+    for (const inv of stats) {
+      assert.match(inv.path, /^\/_cbx\/(cards|index|ixpages|ixyears)\//);
+      assert.ok(inv.sub <= 40, `${inv.path} made ${inv.sub} subrequests`);
     }
   }
 });
@@ -648,10 +658,16 @@ test("responses are edge-cached under a versioned key", async () => {
 
 test("horror rows list horror titles newest first and page with skip", async () => {
   const seen = [];
-  const up = fakeUpstream({}, {
+  // series ids 6001.. have series details (bare details of the fake are movies)
+  const seriesDetails = Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`shows/shows/dynamic/${6001 + i}`, () => ({ post_info: { id: 6001 + i, type: "SERIES", title: `S ${i}` }, sections: [] })]));
+  const up = fakeUpstream(seriesDetails, {
     searchPages: (params) => {
       seen.push(Object.fromEntries(params));
-      return { pagination: { current_page: 1, total_pages: 3 }, results: [{ id: 5001, type: params.get("type"), title: "Horror", year: 2026, style: { image: "https://online02.albox.co/shows/a.jpg" } }] };
+      const size = Number(params.get("page_size"));
+      const page = Number(params.get("page_number"));
+      const base = params.get("type") === "SERIES" ? 6001 : 5001;
+      const items = Array.from({ length: 130 }, (_, i) => ({ id: base + i, type: params.get("type"), title: `Horror ${i}`, year: 2026 - Math.floor(i / 20), style: { image: "https://online02.albox.co/shows/a.jpg" } }));
+      return { pagination: { current_page: page, total_pages: Math.ceil(130 / size) }, results: items.slice((page - 1) * size, page * size) };
     },
   });
   const { addon } = makeAddon(up);
@@ -659,10 +675,11 @@ test("horror rows list horror titles newest first and page with skip", async () 
     seen.length = 0;
     const { res, body } = await get(addon, `/catalog/${type}/${id}/skip=50.json`);
     assert.equal(res.status, 200);
-    assert.equal(body.metas.length, 1);
-    assert.equal(seen[0].genre, "Horror");
-    assert.equal(seen[0].sort, "release_date");
-    assert.equal(seen[0].page_number, "2");
+    assert.equal(body.metas.length, 50);
+    assert.equal(body.metas[0].id, type === "series" ? "cbx_6051" : "cbx_5051");
+    assert.ok(seen.length > 0 && seen.every((q) => q.genre === "Horror" && q.sort === "release_date"));
+    const last = await get(addon, `/catalog/${type}/${id}/skip=100.json`);
+    assert.equal(last.body.metas.length, 30);
   }
   const m = buildManifest();
   for (const id of ["cbx-movies-horror", "cbx-series-horror"]) assert.ok(m.catalogs.find((c) => c.id === id).extra.some((e) => e.name === "skip"));

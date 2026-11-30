@@ -50,7 +50,9 @@ function nonNegativeInt(value) {
 }
 
 // CinemaBox release_date is a millisecond timestamp string. "-2208988800000"
-// (1900-01-01) is a placeholder meaning "unknown".
+// (1900-01-01) is a placeholder meaning "unknown"; so is "0" (the Unix epoch,
+// 1970-01-01T00:00:00Z), which CinemaBox stores for titles without a date and
+// which used to be shown as the year 1970 (e.g. Jersey 2019, Wonderstruck 2017).
 export function parseReleaseDate(value) {
   if (value === null || value === undefined || value === "") return null;
   let date;
@@ -60,7 +62,7 @@ export function parseReleaseDate(value) {
     date = new Date(String(value));
   }
   const time = date.getTime();
-  if (!Number.isFinite(time)) return null;
+  if (!Number.isFinite(time) || time === 0) return null;
   if (date.getUTCFullYear() <= 1900 || date.getUTCFullYear() > 2100) return null;
   return date;
 }
@@ -104,6 +106,8 @@ export function cardFromDetails(details) {
   const card = {};
   const type = addonType(info.type);
   if (type) card.type = type;
+  const title = cleanText(info.title);
+  if (title) card.title = title;
   const released = parseReleaseDate(info.release_date);
   if (released) card.year = released.getUTCFullYear();
   for (const [key, field] of [["image", "image"], ["background", "background_image"], ["logo", "logo"]]) {
@@ -165,11 +169,12 @@ export function toCatalogItem(item, card = null) {
   if (!item || typeof item !== "object") return null;
   const type = addonType(item.type);
   const id = positiveInt(item.id);
-  const name = cleanText(item.title);
-  if (!type || !id || !name) return null;
   // Titles CinemaBox reports as gone open to nothing: not listed.
   if (card?.gone) return null;
   const extra = card && typeof card === "object" && (!card.type || card.type === type) ? card : {};
+  // Indexed catalog entries carry only id/type/year: the name comes from the details.
+  const name = cleanText(item.title) || extra.title || "";
+  if (!type || !id || !name) return null;
   const style = item.style && typeof item.style === "object" ? item.style : {};
   const meta = { id: contentId(id), type, name };
 
@@ -194,7 +199,9 @@ export function toCatalogItem(item, card = null) {
   const description = cleanText(item.description) || extra.description || "";
   if (description) meta.description = description;
   const listYear = positiveInt(item.year);
-  const year = listYear && listYear > 1900 ? listYear : extra.year;
+  // 1970 in a list is usually the epoch (no date in CinemaBox): the details
+  // decide (a real 1970 release has a non-zero date there).
+  const year = listYear && listYear > 1900 && listYear !== 1970 ? listYear : extra.year;
   if (year) meta.releaseInfo = String(year);
   const listGenres = stringList(item.genres);
   const genres = listGenres.length ? listGenres : Array.isArray(extra.genres) ? extra.genres : [];

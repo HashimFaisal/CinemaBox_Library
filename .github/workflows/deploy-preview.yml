@@ -9,6 +9,7 @@ on:
       - fix/v2.3-audit
       - fix/v2.3.1-sync-isp
       - feat/v2.4-plugin-sync
+      - fix/v2.6-catalog-index
   workflow_dispatch:
 
 jobs:

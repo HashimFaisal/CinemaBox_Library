@@ -1,0 +1,209 @@
+// Catalog index: complete lists, release-year order, no duplicates / gone
+// titles / short pages, mixed rows and the fixed home order.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createAddon, buildManifest } from "../src/addon.js";
+import { HOME_CATALOGS } from "../src/config.js";
+import { orderEntries } from "../src/catindex.js";
+import { memoryStore } from "../src/store.js";
+
+const ms = (y) => String(Date.UTC(y, 5, 1));
+
+// lists: { "SERIES|c34": [items...] } (key: type|category or genre or sort)
+// details: { id: { type, year (null = date 0), gone } }
+function upstream(lists, details, { flaky = new Set() } = {}) {
+  const calls = [];
+  const failedOnce = new Set();
+  const fetchImpl = async (url) => {
+    const path = String(url).replace(/^https:\/\/[^/]+\/api\/v4\//, "");
+    calls.push(path);
+    if (!String(url).startsWith("https://pucinema.albox.co/")) return new Response("x", { status: 404 });
+    let body;
+    if (path.startsWith("search?")) {
+      const p = new URLSearchParams(path.slice(7));
+      const key = `${p.get("type")}|${p.get("category_id") ? `c${p.get("category_id")}` : p.get("genre") ? `g${p.get("genre")}` : p.get("sort") === "views" ? "views" : "all"}`;
+      const list = lists[key] || [];
+      const size = Number(p.get("page_size"));
+      const page = Number(p.get("page_number"));
+      body = { pagination: { current_page: page, total_pages: Math.ceil(list.length / size) }, results: list.slice((page - 1) * size, page * size) };
+    } else {
+      const m = /^shows\/shows\/dynamic\/(\d+)$/.exec(path);
+      const d = m && details[m[1]];
+      if (m && flaky.has(Number(m[1])) && !failedOnce.has(m[1])) {
+        failedOnce.add(m[1]);
+        return new Response("busy", { status: 503 });
+      }
+      if (!d || d.gone) return new Response(JSON.stringify({ message: "show not exist" }), { status: 400 });
+      body = { post_info: { id: Number(m[1]), type: d.type, title: `T${m[1]}`, release_date: d.year ? ms(d.year) : "0" }, sections: [] };
+    }
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  return { fetchImpl, calls };
+}
+
+function addonFor(up) {
+  let addon;
+  addon = createAddon({ fetchImpl: up.fetchImpl, store: memoryStore(), selfFetch: (req) => addon.handle(req) });
+  return addon;
+}
+
+async function allPages(addon, type, id) {
+  const pages = [];
+  for (let skip = 0; skip < 100000; ) {
+    const res = await addon.handle(new Request(`https://x.dev/catalog/${type}/${id}/skip=${skip}.json`));
+    const { metas } = await res.json();
+    if (!metas.length) break;
+    pages.push(metas);
+    skip += metas.length;
+  }
+  return pages;
+}
+
+// 2600 Arabic series (more than the former 2500 limit). CinemaBox order:
+// dated titles newest first, then titles without a list year (1900), 40 of
+// which have a real date in their details, plus epoch-dated titles, one
+// duplicate across pages and two titles CinemaBox reports as gone.
+function arabicSeries() {
+  const list = [];
+  const details = {};
+  let id = 1;
+  for (let i = 0; i < 2500; i++, id++) {
+    const y = 2026 - Math.floor(i / 100);
+    list.push({ id, type: "SERIES", title: `S${id}`, year: y });
+    details[id] = { type: "SERIES", year: y };
+  }
+  for (let i = 0; i < 100; i++, id++) {
+    list.push({ id, type: "SERIES", title: `S${id}`, year: 1900 });
+    // 40 with a real date in the details, 5 epoch (1970 / date 0), rest unknown
+    details[id] = { type: "SERIES", year: i < 40 ? 2026 - (i % 5) : null };
+  }
+  for (let i = 0; i < 5; i++, id++) {
+    list.push({ id, type: "SERIES", title: `S${id}`, year: 1970 });
+    details[id] = { type: "SERIES", year: null };
+  }
+  list.splice(150, 0, { ...list[120] }); // duplicate on another page
+  details[7].gone = true;
+  details[2550].gone = true;
+  return { list, details };
+}
+
+test("orderEntries: newest year first, misplaced dated titles merged, unknown last", () => {
+  const out = orderEntries([[1, 2026], [2, 2025], [3, 0], [4, 2026], [5, 2024], [6, 0], [7, 2025]]);
+  assert.deepEqual(out.map((e) => e[0]), [1, 4, 2, 7, 5, 3, 6]);
+});
+
+test("a category row lists every title once, newest release year first, in full pages", async () => {
+  const { list, details } = arabicSeries();
+  const addon = addonFor(upstream({ "SERIES|c34": list }, details));
+  const pages = await allPages(addon, "series", "cbx-series-arabic");
+  const metas = pages.flat();
+  const ids = metas.map((m) => m.id);
+  // 2605 unique titles, 2 gone
+  assert.equal(new Set(ids).size, ids.length, "duplicates between pages");
+  assert.equal(ids.length, 2605 - 2);
+  assert.ok(!ids.includes("cbx_7") && !ids.includes("cbx_2550"));
+  // every page full except the last one
+  for (const page of pages.slice(0, -1)) assert.equal(page.length, 50);
+  // years never go up; titles without a year are at the end
+  const years = metas.map((m) => Number(m.releaseInfo) || 0);
+  const firstUnknown = years.indexOf(0);
+  assert.ok(firstUnknown > 0);
+  assert.ok(years.slice(firstUnknown).every((y) => y === 0), "dated title after the unknown-year block");
+  for (let i = 1; i < firstUnknown; i++) assert.ok(years[i] <= years[i - 1], `order broken at ${i}`);
+  // the details year is used for titles without a list year, and shown
+  const fromDetails = metas.find((m) => m.id === "cbx_2501");
+  assert.equal(fromDetails.releaseInfo, "2026");
+  assert.ok(ids.indexOf("cbx_2501") < ids.indexOf("cbx_101"), "2026 title from the details is with the 2026 titles");
+  // no fake 1970
+  assert.ok(!metas.some((m) => m.releaseInfo === "1970"));
+  assert.equal(years.filter((y) => y === 0).length, 60 - 1 + 5);
+});
+
+test("index summary reports the CinemaBox totals for comparison", async () => {
+  const { list, details } = arabicSeries();
+  const addon = addonFor(upstream({ "SERIES|c34": list }, details));
+  const res = await addon.handle(new Request("https://x.dev/_cbx/ixinfo/series/c34.json"));
+  const { head } = await res.json();
+  assert.equal(head.sourceItems, list.length);
+  assert.equal(head.duplicates, 1);
+  // the gone title without a list year is found while confirming its year; the
+  // dated one is found when its page is served (see the row test)
+  assert.equal(head.gone, 1);
+  assert.equal(head.count, 2604);
+  assert.equal(head.complete, true);
+  assert.equal(head.sourceTotalPages, Math.ceil(list.length / 100));
+});
+
+test("home rows follow the fixed order and include the formerly hidden categories", () => {
+  const order = [
+    "cbx-trending", "cbx-new-releases", "cbx-latest-movies", "cbx-latest-series",
+    "cbx-movies-horror", "cbx-series-horror",
+    "cbx-movies-arabic", "cbx-series-arabic", "cbx-ramadan",
+    "cbx-series-turkish", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian", "cbx-series-indian", "cbx-series-asian", "cbx-movies-asian",
+    "cbx-movies-action", "cbx-movies-comedy", "cbx-movies-drama", "cbx-movies-romance", "cbx-series-action", "cbx-series-comedy", "cbx-series-drama",
+    "cbx-movies-cartoon", "cbx-cartoon",
+    "cbx-col-dc", "cbx-col-marvel", "cbx-col-ghibli", "cbx-wwe", "cbx-biography", "cbx-series-plays", "cbx-movies-tv",
+  ];
+  assert.deepEqual(HOME_CATALOGS.slice(0, order.length).map((c) => c.id), order);
+  const manifest = buildManifest();
+  assert.deepEqual(manifest.catalogs.slice(0, order.length).map((c) => c.id), order);
+  const keys = new Set(HOME_CATALOGS.flatMap((c) => (c.kind === "mixed" ? c.sources.map((s) => `${s.type}:${s.params.categoryId}`) : [`${c.type}:${c.value}`])));
+  for (const k of ["movie:45", "series:45", "series:43", "series:46", "movie:9", "movie:39"]) assert.ok(keys.has(k), `${k} not on home`);
+});
+
+test("new releases mixes movies and series by release year without duplicates", async () => {
+  const movies = Array.from({ length: 120 }, (_, i) => ({ id: 10000 + i, type: "MOVIE", title: `M${i}`, year: 2026 - Math.floor(i / 30) }));
+  const series = Array.from({ length: 60 }, (_, i) => ({ id: 20000 + i, type: "SERIES", title: `S${i}`, year: 2026 - Math.floor(i / 15) }));
+  const details = {};
+  for (const m of movies) details[m.id] = { type: "MOVIE", year: m.year };
+  for (const s of series) details[s.id] = { type: "SERIES", year: s.year };
+  const addon = addonFor(upstream({ "MOVIE|all": movies, "SERIES|all": series }, details));
+  const pages = await allPages(addon, "movie", "cbx-new-releases");
+  const metas = pages.flat();
+  assert.equal(metas.length, 180);
+  assert.equal(new Set(metas.map((m) => m.id)).size, 180);
+  const years = metas.map((m) => Number(m.releaseInfo));
+  for (let i = 1; i < years.length; i++) assert.ok(years[i] <= years[i - 1]);
+  // both types inside the first page
+  assert.ok(pages[0].some((m) => m.type === "movie") && pages[0].some((m) => m.type === "series"));
+});
+
+test("a new title appears in every row it belongs to", async () => {
+  const fresh = { id: 99, type: "MOVIE", title: "New horror", year: 2026 };
+  const lists = { "MOVIE|all": [fresh], "MOVIE|gHorror": [fresh], "SERIES|all": [], "MOVIE|views": [fresh], "SERIES|views": [] };
+  const addon = addonFor(upstream(lists, { 99: { type: "MOVIE", year: 2026 } }));
+  for (const [type, id] of [["movie", "cbx-trending"], ["movie", "cbx-new-releases"], ["movie", "cbx-latest-movies"], ["movie", "cbx-movies-horror"]]) {
+    const res = await addon.handle(new Request(`https://x.dev/catalog/${type}/${id}.json`));
+    const { metas } = await res.json();
+    assert.deepEqual(metas.map((m) => m.id), ["cbx_99"], id);
+  }
+});
+
+test("trending keeps the views order and only recent releases", async () => {
+  const year = new Date().getUTCFullYear();
+  const views = [
+    { id: 1, type: "MOVIE", title: "a", year },
+    { id: 2, type: "MOVIE", title: "b", year: 1999 },
+    { id: 3, type: "MOVIE", title: "c", year: year - 1 },
+  ];
+  const sviews = [{ id: 4, type: "SERIES", title: "d", year }];
+  const details = { 1: { type: "MOVIE", year }, 2: { type: "MOVIE", year: 1999 }, 3: { type: "MOVIE", year: year - 1 }, 4: { type: "SERIES", year } };
+  const addon = addonFor(upstream({ "MOVIE|views": views, "SERIES|views": sviews }, details));
+  const res = await addon.handle(new Request("https://x.dev/catalog/movie/cbx-trending.json"));
+  const ids = (await res.json()).metas.map((m) => m.id);
+  assert.deepEqual(ids.filter((x) => x !== "cbx_4"), ["cbx_1", "cbx_3"]);
+  assert.ok(ids.includes("cbx_4"));
+});
+
+test("a card that fails once is read again: the page stays full", async () => {
+  const list = Array.from({ length: 120 }, (_, i) => ({ id: 500 + i, type: "MOVIE", title: `M${i}`, year: 2026 - Math.floor(i / 10) }));
+  const details = Object.fromEntries(list.map((m) => [m.id, { type: "MOVIE", year: m.year }]));
+  // a series listed in a movie category opens to nothing: skipped, page still full
+  details[530] = { type: "SERIES", year: 2024 };
+  const addon = addonFor(upstream({ "MOVIE|c28": list }, details, { flaky: new Set([510, 560]) }));
+  const pages = await allPages(addon, "movie", "cbx-movies-asian");
+  assert.deepEqual(pages.map((p) => p.length), [50, 50, 19]);
+  const ids = pages.flat().map((m) => m.id);
+  assert.equal(new Set(ids).size, 119);
+  assert.ok(ids.includes("cbx_510") && ids.includes("cbx_560") && !ids.includes("cbx_530"));
+});

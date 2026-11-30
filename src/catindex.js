@@ -1,0 +1,619 @@
+// Catalog index: the complete, cleaned and ordered list of one CinemaBox list
+// (a category, a genre or the "latest" list of a type).
+//
+// Why: CinemaBox's /search?sort=release_date orders by the release date it has
+// in the list, but many titles (mostly series) have no date in the list while
+// their details carry one, and some titles are duplicated or reported as gone.
+// Serving every page straight from CinemaBox therefore left dated titles at the
+// end of the row (after the undated ones), produced short pages and duplicates
+// between pages. The index reads the whole list once, completes the missing
+// years from the details of the same title, removes duplicates and gone titles
+// and orders everything newest release year first (unknown years last). Pages
+// are then exact slices of the index.
+//
+// Work is split over internal invocations (each with its own subrequest budget):
+//   /_cbx/index/{type}/{key}.json?seg=a,b   build (or reuse) + return header and segments
+//   /_cbx/ixpages/{type}/{key}/{from}-{to}.json   read upstream pages from..to
+//   /_cbx/ixyears/{type}/{id,id,...}.json         years / gone flags from the details
+//   /_cbx/ixinfo/{type}/{key}.json               header only (audit)
+
+import { CARD_BATCH, DISCOVER_OPTIONS, HOME_CATALOGS, INDEX, PAGE_SIZE } from "./config.js";
+import { cardsBatch } from "./cards.js";
+import { addonType, upstreamType } from "./mappers.js";
+import { storeParts } from "./store.js";
+
+const V = "ix2";
+
+// ---- keys ---------------------------------------------------------------------
+
+// params: { categoryId?, genre?, sort } -> "c34" / "gHorror" / "all"
+export function indexKey(params = {}) {
+  if (params.sort === "views") return "trend";
+  if (params.categoryId !== undefined && params.categoryId !== null) return `c${Number(params.categoryId)}`;
+  if (params.genre) return `g${String(params.genre).replace(/[^A-Za-z0-9-]/g, "")}`;
+  return "all";
+}
+
+// Lists that may be indexed: the paged home rows and the discover options that
+// map to the same release-date lists. Anything else (sort by views, search,
+// collections, fixed /home sections) is not indexed.
+function indexableLists() {
+  const out = new Map();
+  const add = (type, params) => out.set(`${type}/${indexKey(params)}`, { type, params });
+  for (const c of HOME_CATALOGS) {
+    if (c.kind === "mixed") for (const src of c.sources) add(src.type, src.params);
+    else if (c.kind === "latest") add(c.type, {});
+    else if (c.kind === "category") add(c.type, { categoryId: c.value });
+    else if (c.kind === "genre") add(c.type, { genre: c.value });
+  }
+  for (const type of ["movie", "series"]) {
+    add(type, {});
+    for (const o of DISCOVER_OPTIONS[type]) {
+      if (o.kind === "category") add(type, { categoryId: o.value });
+      else if (o.kind === "genre") add(type, { genre: o.value });
+    }
+  }
+  return out;
+}
+const LISTS = indexableLists();
+
+export function lookupList(type, key) {
+  return LISTS.get(`${type}/${key}`) || null;
+}
+
+export function allLists() {
+  return [...LISTS.values()];
+}
+
+const searchParams = (type, params, page) => ({
+  type: upstreamType(type),
+  sort: params.sort || "release_date",
+  ...(params.categoryId !== undefined ? { categoryId: params.categoryId } : {}),
+  ...(params.genre ? { genre: params.genre } : {}),
+  page,
+  pageSize: INDEX.pageSize,
+});
+
+// Year as listed by CinemaBox; 0 = unknown (1900 placeholder, missing, invalid).
+export function listYear(value) {
+  const y = Number(value);
+  return Number.isInteger(y) && y > 1900 && y <= 2100 ? y : 0;
+}
+
+// List years that must be confirmed from the details: unknown, the epoch year
+// (CinemaBox stores date 0 for undated titles) and impossible future years.
+const needsDetails = (year, now) => year === 0 || year === 1970 || year > now + 1;
+
+async function mapLimit(list, limit, fn) {
+  const out = new Array(list.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, list.length) }, async () => {
+    while (next < list.length) {
+      const i = next++;
+      out[i] = await fn(list[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+// ---- children -----------------------------------------------------------------
+
+// Reads upstream pages from..to. Stops at the first empty page (end of list).
+// Returns { ids, years, raw, end, totalPages, complete }.
+export async function indexPages(client, type, params, from, to) {
+  const pages = [];
+  for (let p = from; p <= to; p++) pages.push(p);
+  const results = await mapLimit(pages, INDEX.pageConcurrency, async (page) => {
+    try {
+      return { data: await client.search(searchParams(type, params, page)) };
+    } catch (err) {
+      return { error: String(err?.message || err) };
+    }
+  });
+  const out = { ids: [], years: [], raw: 0, end: false, totalPages: null, complete: true };
+  for (const r of results) {
+    if (r.error) {
+      out.complete = false;
+      break;
+    }
+    const total = Number(r.data?.pagination?.total_pages);
+    if (Number.isFinite(total)) out.totalPages = total;
+    const list = Array.isArray(r.data?.results) ? r.data.results : [];
+    if (!list.length) {
+      out.end = true;
+      break;
+    }
+    out.raw += list.length;
+    for (const item of list) {
+      if (addonType(item?.type) !== type) continue;
+      const id = Number(item?.id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      out.ids.push(id);
+      out.years.push(listYear(item?.year));
+    }
+  }
+  return out;
+}
+
+// Years (0 = unknown) and gone flags of titles, from their details records.
+// Uses the cached card batches (/_cbx/cards) when fanout is available.
+export async function indexYears(client, fanout, ids) {
+  const years = {};
+  const gone = [];
+  let complete = true;
+  const take = (cards) => {
+    for (const [id, card] of Object.entries(cards || {})) {
+      if (!card || typeof card !== "object") continue;
+      if (card.gone) gone.push(Number(id));
+      else years[id] = listYear(card.year);
+    }
+  };
+  const batches = [];
+  const sorted = [...new Set(ids)].sort((a, b) => a - b);
+  for (let i = 0; i < sorted.length; i += CARD_BATCH) batches.push(sorted.slice(i, i + CARD_BATCH));
+  if (fanout) {
+    await mapLimit(batches, 10, async (batch) => {
+      try {
+        const res = await fanout(`/_cbx/cards/${batch.join(",")}.json`);
+        const body = res && res.ok ? await res.json() : null;
+        if (!body?.cards) {
+          complete = false;
+          return;
+        }
+        if (!body.complete) complete = false;
+        take(body.cards);
+      } catch {
+        complete = false;
+      }
+    });
+  } else {
+    for (const batch of batches) {
+      const r = await cardsBatch(client, batch);
+      if (!r.complete) complete = false;
+      take(r.cards);
+    }
+  }
+  for (const id of sorted) if (!(String(id) in years) && !gone.includes(id)) complete = false;
+  return { years, gone, complete };
+}
+
+// ---- ordering -----------------------------------------------------------------
+
+// entries: [[id, year], ...] in CinemaBox order, already deduplicated.
+// Returns the same entries ordered newest year first, unknown years last.
+// CinemaBox order is kept inside a year (it is the release-date order).
+// Linear for the (already ordered) bulk of the list.
+export function orderEntries(entries) {
+  const body = [];
+  const moved = [];
+  const unknown = [];
+  let floor = Infinity;
+  for (const e of entries) {
+    const y = e[1];
+    if (!y) unknown.push(e);
+    else if (y <= floor) {
+      body.push(e);
+      floor = y;
+    } else moved.push(e);
+  }
+  moved.sort((a, b) => b[1] - a[1]); // stable: CinemaBox order inside a year
+  const out = new Array(body.length + moved.length);
+  let i = 0;
+  let j = 0;
+  let k = 0;
+  while (i < body.length || j < moved.length) {
+    if (j >= moved.length || (i < body.length && body[i][1] >= moved[j][1])) out[k++] = body[i++];
+    else out[k++] = moved[j++];
+  }
+  return out.concat(unknown);
+}
+
+function yearRanges(entries) {
+  const ranges = {};
+  for (let i = 0; i < entries.length; i++) {
+    const y = entries[i][1];
+    if (!y) continue;
+    if (!ranges[y]) ranges[y] = [i, 0];
+    ranges[y][1]++;
+  }
+  return ranges;
+}
+
+// ---- store ----------------------------------------------------------------------
+
+const headKey = (type, key) => `${V}:${type}:${key}:head`;
+const kvHeadKey = (type, key) => `${V}:${type}:${key}:kvhead`;
+const segKey = (type, key, built, n) => `${V}:${type}:${key}:${built}:${n}`;
+const lockKey = (type, key) => `${V}:${type}:${key}:lock`;
+const dirtyKey = (type, key) => `${V}:${type}:${key}:dirty`;
+// Positions (in one built index) of titles found gone while serving pages.
+const holesKey = (type, key) => `${V}:${type}:${key}:holes`;
+export const GONE_KEY = `${V}:gone`;
+
+async function writeIndex(store, head, entries) {
+  const { edge, kv } = storeParts(store);
+  const segs = [];
+  for (let n = 0; n < head.segments; n++) segs.push(entries.slice(n * head.segSize, (n + 1) * head.segSize));
+  const ttl = head.complete ? INDEX.staleTtl : INDEX.partialTtl;
+  await Promise.all(segs.map((seg, n) => edge.put(segKey(head.type, head.key, head.built, n), seg, ttl)));
+  await edge.put(headKey(head.type, head.key), head, ttl);
+  if (INDEX.useKv && kv && kv !== edge && head.complete) {
+    const old = await kv.get(kvHeadKey(head.type, head.key));
+    if (!old || Date.now() - Number(old.built || 0) > INDEX.kvRefresh * 1000) {
+      await Promise.all(segs.map((seg, n) => kv.put(segKey(head.type, head.key, head.built, n), seg, INDEX.kvTtl)));
+      await kv.put(kvHeadKey(head.type, head.key), head, INDEX.kvTtl);
+    }
+  }
+  return segs;
+}
+
+async function readSegment(store, head, n) {
+  const { edge, kv } = storeParts(store);
+  const k = segKey(head.type, head.key, head.built, n);
+  let seg = await edge.get(k);
+  if (!Array.isArray(seg) && kv && kv !== edge) seg = await kv.get(k);
+  return Array.isArray(seg) ? seg : null;
+}
+
+// ---- build ----------------------------------------------------------------------
+
+// Runs in the /_cbx/index invocation. fanout runs the children as their own
+// invocations; without fanout (tests) everything runs inline.
+export async function buildIndex({ client, fanout, store, type, key, now = new Date() }) {
+  const list = lookupList(type, key);
+  if (!list) return null;
+  const { params } = list;
+  const year = now.getUTCFullYear();
+  // Trending: the most viewed titles of CinemaBox (first INDEX.trend.pages
+  // pages of the views order) released this year or last year, in views order.
+  const trend = params.sort === "views";
+  const maxPages = trend ? INDEX.trend.pages : INDEX.maxPages;
+  const t0 = Date.now();
+
+  const child = async (from, to) => {
+    if (!fanout) return indexPages(client, type, params, from, to);
+    try {
+      const res = await fanout(`/_cbx/ixpages/${type}/${key}/${from}-${to}.json`);
+      const body = res && res.ok ? await res.json() : null;
+      return body && Array.isArray(body.ids) ? body : { ids: [], years: [], raw: 0, end: false, complete: false };
+    } catch {
+      return { ids: [], years: [], raw: 0, end: false, complete: false };
+    }
+  };
+
+  // Page 1 tells the number of pages; the children read the rest in parallel.
+  const first = await indexPages(client, type, params, 1, 1);
+  if (!first.complete) return { head: null, entries: [], error: "upstream_unavailable" };
+  const parts = [first];
+  let complete = true;
+  let end = first.end;
+  const totalPages = first.totalPages;
+  let nextPage = 2;
+  // Read up to totalPages + 1 (one page past the announced end, to verify it),
+  // then keep going in rounds while CinemaBox still returns items.
+  let target = Number.isFinite(totalPages) && totalPages > 0 ? totalPages + 1 : INDEX.pagesPerChild;
+  while (!end && complete && nextPage <= maxPages) {
+    const ranges = [];
+    for (let p = nextPage; p <= Math.min(target, maxPages); p += INDEX.pagesPerChild) {
+      ranges.push([p, Math.min(p + INDEX.pagesPerChild - 1, target, maxPages)]);
+    }
+    if (!ranges.length) break;
+    const got = await mapLimit(ranges, INDEX.childConcurrency, ([a, b]) => child(a, b));
+    for (const g of got) {
+      if (!g.complete) complete = false;
+      parts.push(g);
+      if (g.end) {
+        end = true;
+        break;
+      }
+    }
+    nextPage = ranges[ranges.length - 1][1] + 1;
+    target = nextPage + INDEX.pagesPerChild * INDEX.childConcurrency - 1;
+  }
+  if (!end && !(trend && nextPage > maxPages)) complete = false;
+
+  // Concatenate in CinemaBox order and drop duplicates (first occurrence wins).
+  let sourceItems = 0;
+  let typed = 0;
+  const seen = new Set();
+  let entries = [];
+  for (const part of parts) {
+    sourceItems += Number(part.raw) || 0;
+    for (let i = 0; i < part.ids.length; i++) {
+      typed++;
+      const id = part.ids[i];
+      if (seen.has(id)) continue;
+      seen.add(id);
+      entries.push([id, part.years[i] || 0]);
+    }
+  }
+  const duplicates = typed - entries.length;
+
+  // Titles known to be gone (found while serving pages) are not listed.
+  const goneList = (await store.get(GONE_KEY)) || [];
+  const goneSet = new Set(Array.isArray(goneList) ? goneList : []);
+
+  // Confirm unknown / epoch / future years from the details.
+  const verify = entries.filter((e) => needsDetails(e[1], year)).map((e) => e[0]);
+  let verified = 0;
+  if (verify.length) {
+    const chunks = [];
+    for (let i = 0; i < verify.length; i += INDEX.idsPerYearChild) chunks.push(verify.slice(i, i + INDEX.idsPerYearChild));
+    const results = await mapLimit(chunks, INDEX.childConcurrency, async (ids) => {
+      if (!fanout) return indexYears(client, null, ids);
+      try {
+        const res = await fanout(`/_cbx/ixyears/${type}/${ids.join(",")}.json`);
+        const body = res && res.ok ? await res.json() : null;
+        return body && body.years ? body : { years: {}, gone: [], complete: false };
+      } catch {
+        return { years: {}, gone: [], complete: false };
+      }
+    });
+    const years = {};
+    for (const r of results) {
+      if (!r.complete) complete = false;
+      Object.assign(years, r.years);
+      for (const id of r.gone || []) goneSet.add(Number(id));
+    }
+    entries = entries.map((e) => {
+      if (!needsDetails(e[1], year) || !(String(e[0]) in years)) return e;
+      verified++;
+      return [e[0], years[e[0]] || 0];
+    });
+  }
+  const before = entries.length;
+  entries = entries.filter((e) => !goneSet.has(e[0]));
+  const gone = before - entries.length;
+
+  entries = trend ? entries.filter((e) => e[1] >= year - INDEX.trend.years + 1 && e[1] <= year + 1) : orderEntries(entries);
+  const head = {
+    v: V,
+    type,
+    key,
+    built: Date.now(),
+    buildMs: Date.now() - t0,
+    complete,
+    count: entries.length,
+    sourceTotalPages: Number.isFinite(totalPages) ? totalPages : null,
+    sourcePageSize: INDEX.pageSize,
+    sourceItems,
+    typed,
+    duplicates,
+    gone,
+    verified,
+    unknownYear: entries.filter((e) => !e[1]).length,
+    segSize: INDEX.segmentSize,
+    segments: Math.ceil(entries.length / INDEX.segmentSize),
+    years: yearRanges(entries),
+  };
+  const segs = await writeIndex(store, head, entries);
+  return { head, segs, entries };
+}
+
+// /_cbx/index handler: an index younger than INDEX.ttl is reused; otherwise it
+// is built (one build per list at a time). Returns { head, segments: {n: seg} }.
+export async function indexResponse({ client, fanout, store, type, key, want = [], force = false }) {
+  const { edge } = storeParts(store);
+  let head = force ? null : await edge.get(headKey(type, key));
+  const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
+  let segs = null;
+  if (!fresh) {
+    const built = await buildIndex({ client, fanout, store, type, key });
+    if (built?.head && (built.head.complete || !head)) {
+      head = built.head;
+      segs = built.segs;
+    }
+    await edge.put(lockKey(type, key), null, 60).catch(() => {});
+  }
+  if (!head) return null;
+  const segments = {};
+  for (const n of want) {
+    if (!Number.isInteger(n) || n < 0 || n >= head.segments) continue;
+    segments[n] = segs ? segs[n] : await readSegment(store, head, n);
+  }
+  return { head, segments };
+}
+
+// ---- serving --------------------------------------------------------------------
+
+async function fetchIndex(fanout, type, key, want, timeoutMs) {
+  let timer;
+  try {
+    const res = await Promise.race([
+      fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`),
+      new Promise((resolve) => (timer = setTimeout(() => resolve(null), timeoutMs))),
+    ]);
+    if (!res || !res.ok) return null;
+    const body = await res.json();
+    return body?.head ? body : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const segmentsFor = (from, to, size) => {
+  const out = [];
+  if (to <= from) return out;
+  for (let n = Math.floor(from / size); n <= Math.floor((to - 1) / size); n++) out.push(n);
+  return out;
+};
+
+// Positions [start, count] of one release year in an index; year 0 = the
+// unknown-year titles at the end.
+function yearRange(head, year) {
+  if (year === 0) return [head.count - (head.unknownYear || 0), head.unknownYear || 0];
+  return head.years?.[year] || null;
+}
+
+// Header of an index (and the segments in `want`, when it had to be fetched).
+// A stale index is still used while a rebuild runs in the background.
+async function loadIndex({ store, fanout, background, type, key, want = [] }) {
+  const { edge, kv } = storeParts(store);
+  let head = await edge.get(headKey(type, key));
+  if (!head) {
+    const got = await fetchIndex(fanout, type, key, want, INDEX.waitMs);
+    if (got) return { head: got.head, segments: got.segments || {} };
+    head = INDEX.useKv && kv && kv !== edge ? await kv.get(kvHeadKey(type, key)) : null;
+    return head ? { head, segments: {} } : null;
+  }
+  const age = Date.now() - Number(head.built);
+  const stale = age > (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
+  const dirty = age > INDEX.dirtyRebuildAfter * 1000 && (await edge.get(dirtyKey(type, key)));
+  if ((stale || dirty) && background && !(await edge.get(lockKey(type, key)))) {
+    await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+    background(
+      (async () => {
+        if (dirty) await edge.put(dirtyKey(type, key), null, 60);
+        await fanout(`/_cbx/index/${type}/${key}.json?force=${dirty ? 1 : 0}`);
+      })(),
+    );
+  }
+  return { head, segments: {} };
+}
+
+// Entries [from, to) of an index, or null when a segment is unavailable.
+async function readRange({ store, fanout, type, key, head, segments }, from, to) {
+  const out = [];
+  for (const n of segmentsFor(from, to, head.segSize)) {
+    let seg = segments[n] || (await readSegment(store, head, n));
+    if (!seg) {
+      const got = await fetchIndex(fanout, type, key, [n], INDEX.waitMs);
+      if (!got || got.head.built !== head.built) return null;
+      seg = got.segments?.[n];
+    }
+    if (!seg) return null;
+    const base = n * head.segSize;
+    for (let i = Math.max(from, base); i < Math.min(to, base + seg.length); i++) out.push(seg[i - base]);
+  }
+  return out;
+}
+
+// Entries [[id, year], ...] for one catalog page, or null when no index is
+// available (the caller then serves the page straight from CinemaBox).
+export async function indexedEntries({ store, fanout, background, type, params, skip, year = null, limit = PAGE_SIZE }) {
+  if (!fanout) return null;
+  const key = indexKey(params);
+  if (!lookupList(type, key)) return null;
+  const want = year === null ? segmentsFor(skip, skip + limit, INDEX.segmentSize) : [];
+  const ix = await loadIndex({ store, fanout, background, type, key, want });
+  if (!ix) return null;
+  const { head } = ix;
+  let start = 0;
+  let end = head.count;
+  if (year !== null) {
+    const r = yearRange(head, year);
+    if (!r) return { entries: [], head };
+    [start, end] = [r[0], r[0] + r[1]];
+  }
+  // Titles found gone after the build are skipped by position, so that the
+  // page stays full and the next page (skip + items returned) continues
+  // exactly after it.
+  const rec = await storeParts(store).edge.get(holesKey(type, key));
+  const holes = rec && rec.built === head.built && Array.isArray(rec.pos) ? [...rec.pos].sort((a, b) => a - b) : [];
+  let from = start + skip;
+  for (const p of holes) if (p >= start && p <= from) from++;
+  const extra = holes.filter((p) => p >= from).length;
+  const to = Math.min(end, from + limit + extra);
+  if (from >= to) return { entries: [], head };
+  const raw = await readRange({ store, fanout, type, key, ...ix }, from, to);
+  if (!raw) return null;
+  const skipSet = new Set(holes);
+  const entries = [];
+  const positions = [];
+  for (let i = 0; i < raw.length && entries.length < limit; i++) {
+    if (skipSet.has(from + i)) continue;
+    entries.push(raw[i]);
+    positions.push(from + i);
+  }
+  return { entries, positions, head };
+}
+
+// Remembers index positions of titles found gone (see indexedEntries).
+export async function addHoles(store, type, params, head, positions) {
+  const { edge } = storeParts(store);
+  const key = indexKey(params);
+  const rec = await edge.get(holesKey(type, key));
+  const pos = new Set(rec && rec.built === head.built ? rec.pos : []);
+  for (const p of positions) pos.add(p);
+  await edge.put(holesKey(type, key), { built: head.built, pos: [...pos] }, INDEX.staleTtl);
+}
+
+// Rows that mix two lists (movies + series). mode "year": newest release year
+// first, both lists spread evenly inside each year, unknown years last.
+// mode "rank": the two lists spread evenly in their own order (trending).
+// Returns { entries: [[id, year, type], ...], complete } or null.
+export async function mixedEntries({ store, fanout, background, sources, mode, skip, limit = PAGE_SIZE }) {
+  if (!fanout) return null;
+  const ixs = await Promise.all(
+    sources.map(async ({ type, params }) => {
+      const key = indexKey(params);
+      if (!lookupList(type, key)) return null;
+      const ix = await loadIndex({ store, fanout, background, type, key });
+      return ix ? { ...ix, type, key } : null;
+    }),
+  );
+  if (ixs.some((ix) => !ix)) return null;
+  // Blocks: per year (desc, then unknown) or one block per list order.
+  let blocks;
+  if (mode === "year") {
+    const years = new Set();
+    for (const ix of ixs) for (const y of Object.keys(ix.head.years || {})) years.add(Number(y));
+    blocks = [...years].sort((a, b) => b - a).concat([0]).map((y) => ixs.map((ix) => yearRange(ix.head, y) || [0, 0]));
+  } else {
+    blocks = [ixs.map((ix) => [0, ix.head.count])];
+  }
+  // Positions skip .. skip+limit -> [source, index] picks.
+  const picks = [];
+  let pos = 0;
+  const end = skip + limit;
+  for (const ranges of blocks) {
+    const [a, b] = [ranges[0][1], ranges[1][1]];
+    const size = a + b;
+    if (pos + size <= skip) {
+      pos += size;
+      continue;
+    }
+    const countA = (k) => Math.floor((k * a) / size);
+    for (let k = Math.max(0, skip - pos); k < size && pos + k < end; k++) {
+      const ca = countA(k);
+      if (countA(k + 1) > ca) picks.push([0, ranges[0][0] + ca]);
+      else picks.push([1, ranges[1][0] + (k - ca)]);
+    }
+    pos += size;
+    if (pos >= end) break;
+  }
+  const got = [];
+  for (let s = 0; s < ixs.length; s++) {
+    const idx = picks.filter((p) => p[0] === s).map((p) => p[1]);
+    if (!idx.length) {
+      got.push(new Map());
+      continue;
+    }
+    const lo = Math.min(...idx);
+    const hi = Math.max(...idx) + 1;
+    const entries = await readRange({ store, fanout, ...ixs[s] }, lo, hi);
+    if (!entries) return null;
+    got.push(new Map(entries.map((e, i) => [lo + i, e])));
+  }
+  const entries = picks.map(([s, i]) => {
+    const e = got[s].get(i);
+    return e ? [e[0], e[1], ixs[s].type] : null;
+  }).filter(Boolean);
+  return { entries, complete: ixs.every((ix) => ix.head.complete !== false) };
+}
+
+// Titles found gone while serving a page: remembered globally and the lists
+// that contain them are rebuilt (at most every INDEX.dirtyRebuildAfter).
+export async function reportGone(store, type, params, ids) {
+  if (!ids.length) return;
+  const list = (await store.get(GONE_KEY)) || [];
+  const set = new Set(Array.isArray(list) ? list : []);
+  let added = false;
+  for (const id of ids) if (!set.has(id)) (set.add(id), (added = true));
+  if (added) await store.put(GONE_KEY, [...set].slice(-5000), 90 * 24 * 3600);
+  const { edge } = storeParts(store);
+  await edge.put(dirtyKey(type, indexKey(params)), true, INDEX.staleTtl);
+}
