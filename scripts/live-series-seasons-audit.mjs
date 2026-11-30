@@ -171,7 +171,7 @@ const report = {
   base,
   foreignSample: {
     categoryId: 33, pages,
-    pageSummaries: foreignRowsByPage.map(({page,status,pagination,rowCount}) => ({page,status,pagination,rowCount})),
+    pageSummaries: foreignRowsByPage.map(({page,status,pagination,rows}) => ({page,status,pagination,rowCount:rows.length})),
     requestedSeriesCount: foreignCandidates.length,
     results: foreignDynamic
   },
