@@ -45,3 +45,9 @@ footer { margin-top:40px; font-size:.8rem; color:var(--muted); border-top:1px so
 @media (max-width:560px) { .head { flex-direction:column; align-items:flex-start; margin-top:-110px; } .head img.poster, .head img.round { width:120px; } .head img.round { height:120px; } }
 .head .ph.poster { width:150px; aspect-ratio:2/3; border-radius:12px; background:var(--card); border:1px solid var(--line); flex:none; }
 .head .ph.round { width:150px; height:150px; border-radius:50%; background:var(--card); border:1px solid var(--line); flex:none; }
+/* Mixed Arabic/English data: short labels keep the page's right alignment while their
+   letters follow their own direction; paragraphs align with their own language. */
+main [dir="auto"], footer [dir="auto"] { text-align: right; unicode-bidi: isolate; }
+.person [dir="auto"], .state[dir="auto"] { text-align: center; }
+.bio p, .bio[dir], .bio p[dir] { text-align: start; unicode-bidi: plaintext; margin: 0 0 10px; }
+.bio p:last-child { margin-bottom: 0; }
