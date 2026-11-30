@@ -56,7 +56,7 @@
       type === "series" ? fact("المواسم / الحلقات", r.numberOfSeasons ? `${r.numberOfSeasons} مواسم • ${r.numberOfEpisodes ?? "?"} حلقة` : null) : null,
       fact("بلد الإنتاج", r.countries.join("، ")),
       fact("اللغة الأصلية", r.originalLanguage),
-      fact("تقييم IMDb", rating(r.ratings.imdb)),
+      r.ratings.imdb || !t.rating ? fact("تقييم IMDb", rating(r.ratings.imdb)) : fact("تقييم IMDb", `${t.rating}/10`, "حسب CinemaBox؛ عدد المصوّتين غير متاح"),
       fact("تقييم TMDB", rating(r.ratings.tmdb)),
       ...(type === "movie" ? [
         fact("الميزانية", money(m.budget)),

@@ -83,7 +83,7 @@ const TV = {
     translations: { translations: [{ iso_639_1: "en", data: { name: "Breaking Bad" } }] },
     seasons: [{ season_number: 0, name: "Specials", episode_count: 9 }, ...[7, 13, 13, 13, 16].map((n, i) => ({ season_number: i + 1, name: `الموسم ${i + 1}`, episode_count: n, air_date: `${2008 + i}-01-20` }))],
     aggregate_credits: {
-      cast: [person(17419, "Bryan Cranston", { order: 0, total_episode_count: 62, roles: [{ character: "Walter White", episode_count: 62 }] }), person(84497, "Aaron Paul", { order: 1, total_episode_count: 62, roles: [{ character: "Jesse Pinkman", episode_count: 62 }] })],
+      cast: [person(17419, "برايان كرانستون", { original_name: "Bryan Cranston", order: 0, total_episode_count: 62, roles: [{ character: "Walter White", episode_count: 62 }] }), person(84497, "آرون بول", { original_name: "Aaron Paul", order: 1, total_episode_count: 62, roles: [{ character: "Jesse Pinkman", episode_count: 62 }] })],
       crew: [person(66633, "Vince Gilligan", { jobs: [{ job: "Executive Producer", episode_count: 62 }, { job: "Writer", episode_count: 26 }] }), person(29924, "Michelle MacLaren", { jobs: [{ job: "Director", episode_count: 11 }] })],
     },
   },

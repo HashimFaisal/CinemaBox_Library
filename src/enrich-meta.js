@@ -17,7 +17,7 @@ function dateAr(iso) {
   return Number.isNaN(d.getTime()) ? UNAVAILABLE : d.toISOString().slice(0, 10);
 }
 
-export function enrichmentBlock(record, { titleUrl = "" } = {}) {
+export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) {
   if (!record) return "";
   if (record.none) {
     return [
@@ -48,7 +48,11 @@ export function enrichmentBlock(record, { titleUrl = "" } = {}) {
   } else {
     lines.push(`الميزانية والإيرادات: ${UNAVAILABLE}`);
   }
-  lines.push(`تقييم IMDb: ${rating(record.ratings?.imdb)}`);
+  lines.push(
+    record.ratings?.imdb || !cbxRating
+      ? `تقييم IMDb: ${rating(record.ratings?.imdb)}`
+      : `تقييم IMDb: ${cbxRating}/10 (حسب CinemaBox؛ عدد المصوّتين غير متاح)`,
+  );
   lines.push(`تقييم TMDB: ${rating(record.ratings?.tmdb)}`);
   if (record.type === "series" && record.writers?.some((w) => w.job === "Creator")) {
     lines.push(`صنّاع العمل: ${names(record.writers.filter((w) => w.job === "Creator"))}`);
@@ -97,7 +101,7 @@ function applyEpisodes(videos, episodes) {
 
 export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   if (!meta || !record) return meta;
-  const block = enrichmentBlock(record, { titleUrl });
+  const block = enrichmentBlock(record, { titleUrl, cbxRating: meta.imdbRating || "" });
   if (block) meta.description = meta.description ? `${meta.description}\n\n${block}` : block;
   if (record.none) return meta;
 

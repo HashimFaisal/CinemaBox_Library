@@ -100,7 +100,10 @@ export function buildPerson(p, now = Date.now()) {
   const bioAr = str(p.biography);
   const bioEn = bioAr ? null : englishBio(p);
   const works = filmography(p.combined_credits);
-  const years = works.map((w) => w.year).filter(Boolean);
+  // Archive footage can carry dates before the person was born: ignore them.
+  const born = Number(String(p.birthday || "").slice(0, 4)) || 0;
+  const thisYear = new Date(now).getUTCFullYear();
+  const years = works.map((w) => w.year).filter((y) => y && y >= born && y <= thisYear);
   const department = str(p.known_for_department);
   const professions = new Set();
   if (department) professions.add(department);
