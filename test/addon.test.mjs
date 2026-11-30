@@ -615,7 +615,7 @@ test("a reported season list (from Iraq) is verified, kept long and stops probin
   assert.equal(r.body.added, 3); // 25465 (current), 5000, 900
   assert.equal(r.body.rejected, 1); // 777 belongs to another show
   assert.equal(r.body.pending, 0);
-  const entry = store.map.get("seasons:43292");
+  const entry = store.map.get("seasons2:43292");
   assert.ok(entry.expires - Date.now() > 20 * 24 * 3600 * 1000, "reported seasons are kept ~30 days");
   up.calls.length = 0;
   const { body } = await get(addon, "/meta/series/cbx_43292.json");

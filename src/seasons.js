@@ -167,13 +167,19 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
     return { seasons: mergeSeasons([listed, storedSeasons]), cast: [], complete: true };
   }
 
+  const legacy = stored ? null : await store.get(legacySeasonsKey(showId));
+  const legacySeasons = Array.isArray(legacy?.seasons) ? legacy.seasons : [];
   const probe = await probeAll(client, showId, currentId, fanout);
-  const seasons = mergeSeasons([listed, probe.found, storedSeasons]);
+  const seasons = mergeSeasons([listed, probe.found, storedSeasons, legacySeasons]);
   if (probe.complete) await store.put(key, { seasons, probed: true, at: Date.now() }, CACHE.seasons);
   return { seasons, cast: probe.cast, complete: probe.complete };
 }
 
-export const seasonsKey = (showId) => `seasons:${showId}`;
+// v2 entries: probes with the wider miss window and complete reported lists.
+// v1 entries (seasons:) came from a narrower probe and are only reused as
+// already-verified seeds.
+export const seasonsKey = (showId) => `seasons2:${showId}`;
+const legacySeasonsKey = (showId) => `seasons:${showId}`;
 
 // Season ids reported by the CinemaBox plugin, which runs on the user's device in
 // Iraq where CinemaBox lists every season (including seasons added years later
