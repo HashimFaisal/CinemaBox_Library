@@ -110,11 +110,12 @@ async function locateYearStart(client, type, year) {
 }
 
 async function yearSlice(client, store, type, year, skip) {
-  const key = `year:${type}:${year}`;
+  const key = `year2:${type}:${year}`;
   let start = await store.get(key);
   if (!Number.isInteger(start)) {
     start = await locateYearStart(client, type, year);
-    await store.put(key, start, CACHE.yearIndex);
+    // A miss may come from a transient upstream hiccup: keep it only briefly.
+    await store.put(key, start, start < 0 ? 600 : CACHE.yearIndex);
   }
   if (start < 0) return [];
 
