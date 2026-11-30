@@ -41,9 +41,67 @@ const paths = [
 ];
 const [d17950, d6139, p6138, p6139] = await Promise.all(paths.map(get));
 
+
+const arabicCategory = await get("/categories/34/shows/more?page_size=20&page_number=1");
+function findRows(value, depth = 0) {
+  if (depth > 5 || value == null) return [];
+  if (Array.isArray(value)) {
+    if (value.some(x => x && typeof x === "object" && x.id != null)) return value;
+    return value.flatMap(x => findRows(x, depth + 1));
+  }
+  if (typeof value === "object") {
+    for (const key of ["results", "items", "shows", "posts", "data", "content"]) {
+      if (key in value) {
+        const rows = findRows(value[key], depth + 1);
+        if (rows.length) return rows;
+      }
+    }
+  }
+  return [];
+}
+const categoryRows = findRows(arabicCategory.json);
+const arabicCandidates = categoryRows
+  .filter(row => row && row.id != null && String(row.type || row.show_type || "SERIES").toUpperCase() === "SERIES")
+  .slice(0, 12);
+const arabicDynamicResults = await Promise.all(arabicCandidates.map(async row => {
+  const result = await get("/shows/shows/dynamic/" + encodeURIComponent(String(row.id)));
+  const payload = result.json;
+  const info = payload?.post_info ?? payload?.data?.post_info ?? null;
+  const sections = payload?.sections ?? payload?.data?.sections ?? [];
+  return {
+    categoryItem: {
+      id: row.id,
+      title: row.title || row.name || null,
+      type: row.type || row.show_type || null
+    },
+    status: result.status,
+    postInfo: info ? {
+      id: info.id ?? null,
+      title: info.title ?? null,
+      type: info.type ?? null,
+      currentSeasonId: info.current_season_id ?? null,
+      seasonNumber: info.season_number ?? null
+    } : null,
+    sections: Array.isArray(sections) ? sections.map(section => ({
+      id: section.id ?? null,
+      title: section.title ?? section.name ?? null,
+      sectionType: section.section_type ?? section.sectionType ?? null,
+      keys: Object.keys(section || {}),
+      more: section.more ?? null,
+      linker: section.linker ?? null,
+      postInfo: section.postInfo ?? section.post_info ?? null,
+      dataCount: Array.isArray(section.data) ? section.data.length : null,
+      dataTypes: Array.isArray(section.data) ? [...new Set(section.data.map(x => x?.card_type || x?.type).filter(Boolean))] : []
+    })) : [],
+    payloadKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+    raw: payload ? null : result.raw
+  };
+}));
 const report = {
   generatedAt: new Date().toISOString(),
   base,
+  arabicSeriesCategory34: { status: arabicCategory.status, payload: arabicCategory.json, raw: arabicCategory.raw },
+  arabicSeriesDynamicAudit: arabicDynamicResults,
   requests: Object.fromEntries(paths.map((path, i) => [
     path, [d17950, d6139, p6138, p6139][i]
   ])),
@@ -57,6 +115,8 @@ const report = {
 await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/cinemabox-season-list-audit.json",
   JSON.stringify(report, null, 2) + "\n");
+
+console.log("ARABIC_SERIES_AUDIT " + JSON.stringify({ categoryStatus: arabicCategory.status, categoryKeys: arabicCategory.json && typeof arabicCategory.json === "object" ? Object.keys(arabicCategory.json) : null, candidateCount: arabicCandidates.length, results: arabicDynamicResults }));
 
 console.log(JSON.stringify({
   generatedAt: report.generatedAt,
