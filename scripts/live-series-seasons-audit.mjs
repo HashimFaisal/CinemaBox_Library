@@ -179,7 +179,7 @@ const report = {
     categoryId: 34, pages,
     pageSummaries: arabicAllPages.map(p=>({page:p.page,status:p.status,pagination:p.json?.pagination??null,rowCount:findRows(p.json).length})),
     categorySeriesCount: arabicRows.length,
-    duplicateTitleGroups: duplicateGroups,
+    duplicateTitleGroups,
     explicitSecondSeasonTitles: explicitSecondSeason.map(row => ({id:row.id,title:titleOf(row)})),
     searchResults,
     candidateCount: arabicCandidateRows.length,
