@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "2.5.2";
+export const ADDON_VERSION = "2.6.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -35,6 +35,50 @@ export const MAX_COLLECTION_PAGES = 6;
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
+
+// Catalog index (catindex.js). Every paged category / genre / "latest" list is
+// read completely from CinemaBox (all pages, until an empty page), cleaned
+// (type filter, duplicates, titles CinemaBox reports as gone), ordered by
+// release year newest first (unknown years last) and stored in segments. Pages
+// are then served from the index: exact offsets, no duplicates between pages,
+// no short pages, and the year on the card is the year used for the order.
+export const INDEX = {
+  // Upstream page size used while reading a list.
+  pageSize: 100,
+  // Upstream pages read by one internal /_cbx/ixpages invocation.
+  pagesPerChild: 30,
+  // Parallel upstream requests inside one /_cbx/ixpages invocation.
+  pageConcurrency: 6,
+  // Parallel child invocations started by one index build.
+  childConcurrency: 10,
+  // Titles whose year is read from the details by one /_cbx/ixyears invocation
+  // (CARD_BATCH ids per /_cbx/cards batch).
+  idsPerYearChild: 800,
+  // Hard stop (pages of pageSize) for a list that never ends.
+  maxPages: 1500,
+  // Entries per stored segment.
+  segmentSize: 2500,
+  // Index older than this is rebuilt in the background (still served meanwhile).
+  ttl: 6 * 3600,
+  // How long an index is kept at the edge at all.
+  staleTtl: 48 * 3600,
+  // Incomplete index (a child failed): retried soon.
+  partialTtl: 300,
+  // KV copy (global fallback). Off: segments would use most of the daily KV
+  // write allowance of the free plan; the edge copy is refreshed in background.
+  useKv: false,
+  // KV copy is refreshed at most this often (KV write limits).
+  kvRefresh: 20 * 3600,
+  kvTtl: 7 * 24 * 3600,
+  // How long a catalog request waits for an index that is being built.
+  waitMs: 25000,
+  lockTtl: 90,
+  // Minimum time between two rebuilds triggered by titles found gone.
+  dirtyRebuildAfter: 600,
+  // Trending row: most viewed titles (first `pages` pages of the views order)
+  // released in the last `years` years.
+  trend: { pages: 10, years: 2 },
+};
 
 // Season discovery. CinemaBox hides the season list from non-Iraqi IPs, but
 // /shows/shows/dynamic/{show}?season_id={id} only answers with that season when the
@@ -75,32 +119,67 @@ export const YEAR_SEARCH_MAX_PAGE = 512;
 const movieRow = (id, name, kind, value) => ({ id, type: "movie", name: `CinemaBox • ${name}`, kind, value });
 const seriesRow = (id, name, kind, value) => ({ id, type: "series", name: `CinemaBox • ${name}`, kind, value });
 
+// Rows that mix movies and series (each item keeps its own type; Nuvio opens
+// every item with the type of the item). sources: the two indexed lists.
+//  mode "year": newest release year first (unknown years last)
+//  mode "rank": order of the lists themselves (trending: most viewed first)
+const mixedRow = (id, name, mode, sources) => ({ id, type: "movie", name: `CinemaBox • ${name}`, kind: "mixed", mode, sources });
+const both = (params) => [{ type: "movie", params }, { type: "series", params }];
+
+// Fixed order (does not follow the order of CinemaBox's /home). Inside every
+// row: newest release year first, titles without a real year last (except the
+// trending row, which is ordered by views).
 export const HOME_CATALOGS = [
-  movieRow("cbx-featured", "مميز", "home", 144),
-  seriesRow("cbx-featured-series", "مسلسلات مميزة", "home", 98),
+  // New & trending
+  mixedRow("cbx-trending", "الأكثر رواجاً الآن", "rank", both({ sort: "views" })),
+  mixedRow("cbx-new-releases", "جديد: أفلام ومسلسلات", "year", both({})),
   movieRow("cbx-latest-movies", "أحدث الأفلام", "latest"),
   seriesRow("cbx-latest-series", "أحدث المسلسلات", "latest"),
+  // Horror
+  movieRow("cbx-movies-horror", "أفلام رعب", "genre", "Horror"),
+  seriesRow("cbx-series-horror", "مسلسلات رعب", "genre", "Horror"),
+  // Arabic
+  movieRow("cbx-movies-arabic", "أفلام عربية", "category", 24),
+  seriesRow("cbx-series-arabic", "مسلسلات عربية", "category", 34),
   seriesRow("cbx-ramadan", "مسلسلات رمضان", "category", 50),
+  // International
+  seriesRow("cbx-series-turkish", "مسلسلات تركية", "category", 35),
+  movieRow("cbx-movies-foreign", "أفلام أجنبية", "category", 25),
+  seriesRow("cbx-series-foreign", "مسلسلات أجنبية", "category", 33),
+  movieRow("cbx-movies-indian", "أفلام هندية", "category", 27),
+  seriesRow("cbx-series-indian", "مسلسلات هندية", "category", 36),
+  seriesRow("cbx-series-asian", "مسلسلات آسيوية وكورية", "category", 37),
+  movieRow("cbx-movies-asian", "أفلام آسيوية وكورية", "category", 28),
+  // By genre: movies then series
+  movieRow("cbx-movies-action", "أفلام أكشن", "genre", "Action"),
+  movieRow("cbx-movies-comedy", "أفلام كوميدي", "genre", "Comedy"),
+  movieRow("cbx-movies-drama", "أفلام دراما", "genre", "Drama"),
+  movieRow("cbx-movies-romance", "أفلام رومانسية", "genre", "Romance"),
+  seriesRow("cbx-series-action", "مسلسلات أكشن", "genre", "Action"),
+  seriesRow("cbx-series-comedy", "مسلسلات كوميدي", "genre", "Comedy"),
+  seriesRow("cbx-series-drama", "مسلسلات دراما", "genre", "Drama"),
+  // Kids & family
+  movieRow("cbx-movies-cartoon", "أفلام كارتون", "category", 39),
+  seriesRow("cbx-cartoon", "مسلسلات أطفال وكارتون", "category", 39),
+  // Collections and special categories (end)
+  movieRow("cbx-col-dc", "DC", "collection", 11),
+  movieRow("cbx-col-marvel", "Marvel", "collection", 6),
+  movieRow("cbx-col-ghibli", "Ghibli", "collection", 38),
+  mixedRow("cbx-wwe", "عروض المصارعة WWE", "year", both({ categoryId: 45 })),
+  mixedRow("cbx-biography", "سيرة ذاتية", "year", both({ categoryId: 43 })),
+  seriesRow("cbx-series-plays", "مسرحيات (مسلسلات)", "category", 46),
+  movieRow("cbx-movies-tv", "برامج تلفزيونية (أفلام)", "category", 9),
+  // Further CinemaBox rows (kept visible, after the main order)
+  movieRow("cbx-featured", "مميز", "home", 144),
+  seriesRow("cbx-featured-series", "مسلسلات مميزة", "home", 98),
   movieRow("cbx-must-watch-movies", "أفلام يجب مشاهدتها", "home", 112),
   seriesRow("cbx-must-watch-series", "مسلسلات يجب مشاهدتها", "home", 101),
-  movieRow("cbx-movies-foreign", "أفلام أجنبية", "category", 25),
-  movieRow("cbx-movies-arabic", "أفلام عربية", "category", 24),
   movieRow("cbx-movies-turkish", "أفلام تركية", "category", 26),
-  movieRow("cbx-movies-indian", "أفلام هندية", "category", 27),
-  movieRow("cbx-movies-asian", "أفلام آسيوية", "category", 28),
   movieRow("cbx-movies-animation", "أفلام أنميشن", "category", 32),
-  movieRow("cbx-movies-anime", "أفلام أنمي", "category", 31),
   movieRow("cbx-movies-dubbed", "أفلام مدبلجة", "category", 47),
-  movieRow("cbx-movies-horror", "أفلام رعب", "genre", "Horror"),
-  seriesRow("cbx-series-foreign", "مسلسلات أجنبية", "category", 33),
-  seriesRow("cbx-series-arabic", "مسلسلات عربية", "category", 34),
-  seriesRow("cbx-series-turkish", "مسلسلات تركية", "category", 35),
-  seriesRow("cbx-series-indian", "مسلسلات هندية", "category", 36),
-  seriesRow("cbx-series-asian", "مسلسلات آسيوية", "category", 37),
-  seriesRow("cbx-series-horror", "مسلسلات رعب", "genre", "Horror"),
   seriesRow("cbx-anime", "أنمي", "category", 8),
+  movieRow("cbx-movies-anime", "أفلام أنمي", "category", 31),
   seriesRow("cbx-top-anime", "أفضل الأنميات", "home", 118),
-  seriesRow("cbx-cartoon", "كارتون", "category", 39),
   seriesRow("cbx-tv-shows", "البرامج التلفزيونية", "category", 9),
   seriesRow("cbx-tv-entertainment", "برامج ترفيه", "category", 40),
   seriesRow("cbx-tv-talk", "برامج حوارية", "category", 41),
@@ -108,12 +187,9 @@ export const HOME_CATALOGS = [
   seriesRow("cbx-tv-documentary", "وثائقي", "category", 44),
   movieRow("cbx-movies-documentary", "أفلام وثائقية", "category", 44),
   movieRow("cbx-plays", "مسرحيات", "category", 46),
-  movieRow("cbx-col-marvel", "Marvel", "collection", 6),
-  movieRow("cbx-col-dc", "DC", "collection", 11),
   movieRow("cbx-col-top250", "أفضل 250 فيلم", "collection", 19),
   movieRow("cbx-col-pixar", "Pixar", "collection", 23),
   movieRow("cbx-col-disney", "Disney", "collection", 25),
-  movieRow("cbx-col-ghibli", "Ghibli", "collection", 38),
   seriesRow("cbx-col-hbo", "HBO", "collection", 32),
   seriesRow("cbx-col-netflix", "Netflix", "collection", 27),
 ].map((c) => ({ ...c, paged: true }));
@@ -126,6 +202,7 @@ export const HOME_CATALOGS = [
 //  year       -> release-date list restricted to one release year
 const COMMON_GENRES = [
   ["أكشن", "Action"],
+  ["كوميدي", "Comedy"],
   ["مغامرة", "Adventure"],
   ["خيالي", "Fantasy"],
   ["خيال علمي", "Sci-Fi"],

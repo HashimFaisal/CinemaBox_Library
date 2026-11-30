@@ -77,6 +77,8 @@ export function memoryStore() {
 function layeredStore(kv, cache) {
   return {
     kind: "kv+cache",
+    kv,
+    edge: cache,
     async get(key) {
       return (await kv.get(key)) ?? (await cache.get(key));
     },
@@ -86,10 +88,20 @@ function layeredStore(kv, cache) {
   };
 }
 
+// The two layers of a store, for data that should not use KV writes on every
+// update (catalog index): { edge, kv }. edge is the fast local layer (edge cache,
+// or the store itself), kv the global layer (null without KV).
+export function storeParts(store) {
+  if (store?.edge || store?.kv) return { edge: store.edge || store.kv, kv: store.kv || null };
+  if (store?.kind === "kv") return { edge: store, kv: store };
+  return { edge: store, kv: null };
+}
+
 export function createStore(env) {
   const hasCache = typeof caches !== "undefined" && caches?.default;
   if (env?.CBX_DATA && typeof env.CBX_DATA.get === "function") {
-    return hasCache ? layeredStore(kvStore(env.CBX_DATA), edgeCacheStore(caches.default)) : kvStore(env.CBX_DATA);
+    const kv = kvStore(env.CBX_DATA);
+    return hasCache ? layeredStore(kv, edgeCacheStore(caches.default)) : kv;
   }
   if (typeof caches !== "undefined" && caches?.default) return edgeCacheStore(caches.default);
   return memoryStore();

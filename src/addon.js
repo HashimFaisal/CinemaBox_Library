@@ -4,6 +4,7 @@ import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, disc
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
+import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, imdbXrefKey, isCurrent, loadEnrichment } from "./enrich.js";
 import { titleVariants } from "./linker.js";
@@ -104,7 +105,37 @@ function stripJson(segment) {
 //   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
 //   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
 //   /_cbx/sync/next.json?total=N  (which series the plugin should read next)
-async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams(), sources = {}) {
+//   /_cbx/index/{type}/{key}.json?seg=0,1&force=1  catalog index (catindex.js)
+//   /_cbx/ixpages/{type}/{key}/{from}-{to}.json    pages of a list (index build)
+//   /_cbx/ixyears/{type}/{id,id,...}.json           years from the details (index build)
+//   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
+async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null) {
+  if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
+    const type = parts[2];
+    const key = stripJson(parts[3]);
+    if (!lookupList(type, key)) return null;
+    const want = parts[1] === "index" ? String(searchParams.get("seg") || "").split(",").filter(Boolean).map(Number) : [];
+    const force = parts[1] === "index" && searchParams.get("force") === "1";
+    const result = await indexResponse({ client, fanout, store, type, key, want, force });
+    if (!result) return json({ error: "upstream_unavailable" }, 502);
+    return json(parts[1] === "index" ? result : { head: result.head }, 200, 0);
+  }
+  if (parts[1] === "ixpages" && parts.length === 5) {
+    const type = parts[2];
+    const list = lookupList(type, parts[3]);
+    const m = /^(\d+)-(\d+)$/.exec(stripJson(parts[4]));
+    if (!list || !m) return null;
+    const from = Number(m[1]);
+    const to = Number(m[2]);
+    if (from < 1 || to < from || to - from > 40) return null;
+    return json(await indexPages(client, type, list.params, from, to), 200, 0);
+  }
+  if (parts[1] === "ixyears" && parts.length === 4) {
+    const type = parts[2];
+    const ids = stripJson(parts[3]).split(",").map(Number);
+    if ((type !== "movie" && type !== "series") || !ids.length || ids.length > 1000 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+    return json(await indexYears(client, fanout, ids), 200, 0);
+  }
   if (parts[1] === "enrich" && parts.length === 4) {
     const type = parts[2];
     const showId = Number(stripJson(parts[3]));
@@ -247,18 +278,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
       return json({ ok: true, version: ADDON_VERSION, enrichment: { tmdb: Boolean(sources.tmdb), omdb: Boolean(sources.omdb) } }, 200, 0);
     }
 
-    if (parts[0] === "_cbx") {
-      try {
-        const res = await handleInternal(client, store, parts, url.origin, url.searchParams, sources);
-        if (res) return res;
-      } catch (err) {
-        if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
-        if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
-        return json({ error: "internal_error" }, 500);
-      }
-      return json({ error: "not_found" }, 404);
-    }
-
     // Calls this addon's internal endpoints as separate invocations (own
     // subrequest budget). A custom upstream (tests) without selfFetch runs
     // everything inline.
@@ -268,6 +287,18 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         ? (path) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json" } }), env)
         : null;
     };
+
+    if (parts[0] === "_cbx") {
+      try {
+        const res = await handleInternal(client, store, parts, url.origin, url.searchParams, sources, fanoutFor());
+        if (res) return res;
+      } catch (err) {
+        if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
+        if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        return json({ error: "internal_error" }, 500);
+      }
+      return json({ error: "not_found" }, 404);
+    }
 
     // Enrichment for meta responses: stored record, or the internal invocation
     // (inline without selfFetch in tests), bounded by ENRICH.waitMs.
@@ -346,7 +377,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor() });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const maxAge = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         return json({ metas: result.metas }, 200, maxAge);
