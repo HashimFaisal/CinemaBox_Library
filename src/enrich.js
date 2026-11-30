@@ -119,7 +119,7 @@ function tvCredits(details) {
 }
 
 // Builds the stored record from the linked TMDB details (+ OMDb facts).
-export function buildRecord({ cbxId, type, link, omdb = null, seasonEpisodes = null, now = Date.now() }) {
+export function buildRecord({ cbxId, type, link, omdb = null, omdbChecked = false, seasonEpisodes = null, now = Date.now() }) {
   const d = link.details;
   const kind = link.kind;
   const credits = kind === "movie" ? movieCredits(d) : tvCredits(d);
@@ -179,6 +179,9 @@ export function buildRecord({ cbxId, type, link, omdb = null, seasonEpisodes = n
       imdb: imdbId ? `https://www.imdb.com/title/${imdbId}/` : null,
       omdb: Boolean(omdb),
     },
+    // OMDb was configured when this record was built (records built without it
+    // are refreshed once OMDB_API_KEY is added).
+    omdbChecked: Boolean(omdbChecked || omdb),
   };
 
   if (kind === "tv") {
@@ -230,7 +233,7 @@ export async function enrichTitle({ client, tmdb, omdb, store, type, cbxId, deta
     omdb && imdbId ? omdb.byImdb(imdbId) : null,
     link.kind === "tv" ? loadSeasonEpisodes(tmdb, link.tmdbId, link.details) : null,
   ]);
-  const record = buildRecord({ cbxId, type, link, omdb: omdbRecord, seasonEpisodes });
+  const record = buildRecord({ cbxId, type, link, omdb: omdbRecord, omdbChecked: Boolean(omdb), seasonEpisodes });
   const xref = { cbx: cbxId, type };
   await Promise.all([
     store.put(key, record, ENRICH.ttl.linked),
@@ -259,11 +262,20 @@ function withDeadline(promise, ms) {
 // Meta handler side. Returns { record, pending } and never throws:
 //   record  stored/fresh record (may be { none: true }) or null
 //   pending true when the record is not ready yet (meta gets a short cache)
-export async function loadEnrichment({ store, type, cbxId, enabled, fanout = null, inline = null, waitMs = ENRICH.waitMs, background = null }) {
+// A stored record is current unless OMDb was added after it was built.
+export function isCurrent(record, omdbEnabled = false) {
+  if (!record || record.v !== RECORD_VERSION) return false;
+  if (omdbEnabled && !record.none && record.ids?.imdb && !record.omdbChecked) return false;
+  return true;
+}
+
+export async function loadEnrichment({ store, type, cbxId, enabled, omdbEnabled = false, fanout = null, inline = null, waitMs = ENRICH.waitMs, background = null }) {
   if (!enabled) return { record: null, pending: false };
+  let stale = null;
   try {
     const stored = await store.get(enrichKey(type, cbxId));
-    if (stored && stored.v === RECORD_VERSION) return { record: stored, pending: false };
+    if (isCurrent(stored, omdbEnabled)) return { record: stored, pending: false };
+    if (stored && stored.v === RECORD_VERSION && !stored.none) stale = stored;
   } catch {
     // store unavailable: compute below
   }
@@ -280,6 +292,8 @@ export async function loadEnrichment({ store, type, cbxId, enabled, fanout = nul
   }
   if (background) background(work);
   const record = await withDeadline(work, waitMs);
-  if (record === undefined) return { record: null, pending: true };
+  // Refresh in progress: keep showing the previous TMDB record meanwhile.
+  if (record === undefined) return { record: stale, pending: true };
+  if (!record && stale) return { record: stale, pending: true };
   return { record, pending: !record };
 }

@@ -317,3 +317,18 @@ test("production path: enrichment runs as its own invocation (/_cbx/enrich)", as
   assert.match(direct.headers.get("Cache-Control"), /s-maxage=21600/);
   assert.equal((await addon.handle(new Request("https://x.dev/_cbx/enrich/movie/abc.json"), ENV)).status, 404);
 });
+
+test("records built before OMDb was configured are refreshed once with OMDb", async () => {
+  const store = memoryStore();
+  const before = setup({ env: { TMDB_API_KEY: "k" }, store });
+  const m1 = (await before.get("/meta/movie/cbx_3413.json")).body.meta;
+  assert.match(m1.description, /تقييم IMDb: (غير متاح|.*حسب CinemaBox)/);
+  assert.match(m1.description, /المحلية \(الولايات المتحدة وكندا\): غير متاح/);
+  const after = setup({ store });
+  const m2 = (await after.get("/meta/movie/cbx_3413.json")).body.meta;
+  assert.match(m2.description, /تقييم IMDb: 8\.4\/10 \(1,312,000 صوت\)/);
+  assert.match(m2.description, /الإيرادات المحلية \(الولايات المتحدة وكندا\): \$858,373,000/);
+  const n = after.src.calls.length;
+  await after.get("/meta/movie/cbx_3413.json");
+  assert.equal(after.src.calls.length, n, "refreshed once, then cached");
+});
