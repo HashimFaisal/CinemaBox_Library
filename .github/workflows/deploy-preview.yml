@@ -8,6 +8,7 @@ on:
       - fix/v2.2-home-rows
       - fix/v2.3-audit
       - fix/v2.3.1-sync-isp
+      - feat/v2.4-plugin-sync
   workflow_dispatch:
 
 jobs:

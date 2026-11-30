@@ -5,7 +5,7 @@ import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { resolveMeta } from "./meta.js";
-import { episodesBatch, probeDirection, reportSeasons } from "./seasons.js";
+import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { createStore, memoryStore } from "./store.js";
 
 const CORS = {
@@ -95,6 +95,7 @@ function stripJson(segment) {
 //   /_cbx/episodes/{seasonId,seasonId,...}.json
 //   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
 //   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
+//   /_cbx/sync/next.json?total=N  (which series the plugin should read next)
 async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams()) {
   if (parts[1] === "report" && parts.length === 4) {
     const showId = Number(parts[2]);
@@ -110,6 +111,10 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
       }
     }
     return json(result, 200, 0);
+  }
+  if (parts[1] === "sync" && parts.length === 3 && stripJson(parts[2]) === "next") {
+    const total = Number(searchParams.get("total"));
+    return json(await nextSyncBatch(store, Number.isInteger(total) && total > 0 ? total : null), 200, 0);
   }
   if (parts[1] === "probe" && parts.length === 5) {
     const showId = Number(parts[2]);
