@@ -170,6 +170,7 @@ async function homeSection(client, def, skip) {
 function homeCatalog(client, def, skip, ctx) {
   if (def.kind === "latest") return releaseDateSlice(client, def.type, skip);
   if (def.kind === "category") return releaseDateSlice(client, def.type, skip, { categoryId: def.value });
+  if (def.kind === "genre") return releaseDateSlice(client, def.type, skip, { genre: def.value });
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx);
   return homeSection(client, def, skip);
 }

@@ -72,8 +72,25 @@ export function memoryStore() {
   };
 }
 
+// KV (global) and the edge cache together: KV keeps data across data centers,
+// the edge cache keeps it when KV write limits (free plan: 1000/day) are reached.
+function layeredStore(kv, cache) {
+  return {
+    kind: "kv+cache",
+    async get(key) {
+      return (await kv.get(key)) ?? (await cache.get(key));
+    },
+    async put(key, value, ttl) {
+      await Promise.all([kv.put(key, value, ttl), cache.put(key, value, ttl)]);
+    },
+  };
+}
+
 export function createStore(env) {
-  if (env?.CBX_DATA && typeof env.CBX_DATA.get === "function") return kvStore(env.CBX_DATA);
+  const hasCache = typeof caches !== "undefined" && caches?.default;
+  if (env?.CBX_DATA && typeof env.CBX_DATA.get === "function") {
+    return hasCache ? layeredStore(kvStore(env.CBX_DATA), edgeCacheStore(caches.default)) : kvStore(env.CBX_DATA);
+  }
   if (typeof caches !== "undefined" && caches?.default) return edgeCacheStore(caches.default);
   return memoryStore();
 }

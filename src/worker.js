@@ -1,12 +1,14 @@
 import { createAddon } from "./addon.js";
+import { edgeCacheKey } from "./config.js";
 
 const addon = createAddon();
 
 async function cachedHandle(request, env, ctx) {
   const cache = request.method === "GET" && typeof caches !== "undefined" ? caches.default : null;
+  const key = cache ? edgeCacheKey(request.url) : null;
   if (cache) {
     try {
-      const hit = await cache.match(request);
+      const hit = await cache.match(key);
       if (hit) return hit;
     } catch {
       // Cache API unavailable on this host; continue without it.
@@ -14,7 +16,7 @@ async function cachedHandle(request, env, ctx) {
   }
   const response = await addon.handle(request, env);
   if (cache && response.status === 200 && !/no-store/.test(response.headers.get("Cache-Control") || "")) {
-    const put = cache.put(request, response.clone()).catch(() => {});
+    const put = cache.put(key, response.clone()).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(put);
   }
   return response;

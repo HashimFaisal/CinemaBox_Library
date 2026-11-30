@@ -35,22 +35,24 @@ export function seasonFromProbe(showId, seasonId, payload) {
 // Probe ids start, start+dir, ... in parallel waves. Stops after `misses`
 // consecutive misses, when MAX_SEASONS are found or when the budget is used.
 // Returns { found, cast, next } — next is the id to continue from (null = done).
-export async function probeDirection(client, showId, start, dir, { misses = SEASON_PROBE_MISSES, reserve = 0 } = {}) {
+export async function probeDirection(client, showId, start, dir, { misses = SEASON_PROBE_MISSES, reserve = 0, maxWaves = Infinity, streak: startStreak = 0 } = {}) {
   const found = [];
   let cast = [];
-  let streak = 0;
+  let streak = startStreak;
   let id = start;
+  let waves = 0;
   while (streak < misses && found.length < MAX_SEASONS && id > 0) {
+    if (waves++ >= maxWaves) return { found, cast, next: id, streak };
     const keep = typeof reserve === "function" ? reserve(found.length) : reserve;
     const wave = Math.min(SEASON_PROBE_WAVE, client.remaining() - keep);
-    if (wave <= 0) return { found, cast, next: id };
+    if (wave <= 0) return { found, cast, next: id, streak };
     const ids = Array.from({ length: wave }, (_, i) => id + i * dir).filter((x) => x > 0);
     const results = await Promise.allSettled(ids.map((sid) => client.detailsSeason(showId, sid)));
     for (let i = 0; i < ids.length; i++) {
       const result = results[i];
       if (result.status === "rejected") {
         // Unknown outcome: resume from this id later instead of guessing.
-        return { found, cast, next: ids[i] };
+        return { found, cast, next: ids[i], streak };
       }
       if (!cast.length) cast = extractCast(result.value);
       const season = seasonFromProbe(showId, ids[i], result.value);
@@ -112,28 +114,35 @@ async function probeAll(client, showId, currentId, fanout) {
   if (fanout) {
     for (let round = 0; round < MAX_PROBE_ROUNDS && directions.some((d) => d.next !== null); round++) {
       const active = directions.filter((d) => d.next !== null);
-      const results = await Promise.all(active.map((d) => fanoutJson(fanout, `/_cbx/probe/${showId}/${d.next}/${d.dir}.json`)));
+      const results = await Promise.all(active.map((d) => fanoutJson(fanout, `/_cbx/probe/${showId}/${d.next}/${d.dir}.json${d.streak ? `?streak=${d.streak}` : ""}`)));
       if (results.some((r) => !r)) break; // fall back to inline for what is left
       results.forEach((result, i) => {
         collect(result);
         active[i].next = Number.isInteger(result.next) ? result.next : null;
+        active[i].streak = Number.isInteger(result.streak) ? result.streak : 0;
       });
     }
   }
 
-  // 2) Inline, one direction at a time, always keeping one request per season
-  //    found so far for loading its episodes.
-  for (const d of directions) {
-    if (d.next === null) continue;
-    let result;
-    try {
-      result = await probeDirection(client, showId, d.next, d.dir, { reserve: (n) => found.length + n + 1 });
-    } catch (err) {
-      if (!(err instanceof BudgetError)) throw err;
-      result = { found: [], cast: [], next: d.next };
+  // 2) Inline, both directions one wave at a time, always keeping one request
+  //    per season found so far for loading its episodes.
+  for (let progress = true; progress && directions.some((d) => d.next !== null); ) {
+    progress = false;
+    for (const d of directions) {
+      if (d.next === null) continue;
+      let result;
+      try {
+        result = await probeDirection(client, showId, d.next, d.dir, { reserve: (n) => found.length + n + 1, maxWaves: 1, streak: d.streak || 0 });
+      } catch (err) {
+        if (!(err instanceof BudgetError)) throw err;
+        result = { found: [], cast: [], next: d.next, streak: d.streak };
+      }
+      collect(result);
+      const next = Number.isInteger(result.next) ? result.next : null;
+      if (next !== d.next) progress = true;
+      d.next = next;
+      d.streak = result.streak || 0;
     }
-    collect(result);
-    d.next = Number.isInteger(result.next) ? result.next : null;
   }
   if (directions.some((d) => d.next !== null)) complete = false;
   return { found, cast, complete };
@@ -152,12 +161,13 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
   const key = seasonsKey(showId);
   const stored = await store.get(key);
   const storedSeasons = Array.isArray(stored?.seasons) ? stored.seasons : [];
-  if (stored?.probed && storedSeasons.some((s) => Number(s.id) === currentId)) {
+  // A reported list is the complete season list CinemaBox shows in Iraq (every
+  // id verified): no probing needed. A probed list is reused until it expires.
+  if ((stored?.reported || stored?.probed) && storedSeasons.length) {
     return { seasons: mergeSeasons([listed, storedSeasons]), cast: [], complete: true };
   }
 
   const probe = await probeAll(client, showId, currentId, fanout);
-  // Seasons reported by the CinemaBox plugin (verified) are kept.
   const seasons = mergeSeasons([listed, probe.found, storedSeasons]);
   if (probe.complete) await store.put(key, { seasons, probed: true, at: Date.now() }, CACHE.seasons);
   return { seasons, cast: probe.cast, complete: probe.complete };
@@ -174,20 +184,31 @@ export async function reportSeasons(client, store, showId, ids) {
   const stored = await store.get(key);
   const storedSeasons = Array.isArray(stored?.seasons) ? stored.seasons : [];
   const known = new Set(storedSeasons.map((s) => Number(s.id)));
-  const fresh = [...new Set(ids)].filter((id) => !known.has(id)).slice(0, Math.max(0, client.remaining() - 1));
+  const unknown = [...new Set(ids)].filter((id) => !known.has(id));
+  // Two store operations (get + put) also count as subrequests.
+  const fresh = unknown.slice(0, Math.max(0, client.remaining() - 2));
   const results = await Promise.allSettled(fresh.map((id) => client.detailsSeason(showId, id)));
   const verified = [];
   let rejected = 0;
+  let failed = 0;
   results.forEach((result, i) => {
-    const season = result.status === "fulfilled" ? seasonFromProbe(showId, fresh[i], result.value) : null;
+    if (result.status === "rejected") {
+      failed++;
+      return;
+    }
+    const season = seasonFromProbe(showId, fresh[i], result.value);
     if (season && season.number !== null) verified.push(season);
     else rejected++;
   });
-  if (verified.length) {
+  // Ids not checked in this call (budget or upstream error): the caller repeats.
+  const pending = unknown.length - fresh.length + failed;
+  const reportedIds = new Set(ids);
+  const everyKnown = [...reportedIds].every((id) => known.has(id) || verified.some((s) => s.id === id));
+  if (verified.length || (pending === 0 && everyKnown && !stored?.reported)) {
     const seasons = mergeSeasons([storedSeasons, verified]);
-    await store.put(key, { seasons, probed: Boolean(stored?.probed), at: Date.now() }, CACHE.reportedSeasons);
+    await store.put(key, { seasons, probed: Boolean(stored?.probed), reported: pending === 0, at: Date.now() }, CACHE.reportedSeasons);
   }
-  return { added: verified.length, rejected, known: known.size };
+  return { added: verified.length, rejected, pending, known: known.size };
 }
 
 // Loads season player payloads. Returns { seasonEpisodes, complete }.

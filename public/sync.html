@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CinemaBox Library • مزامنة المواسم</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #111418; color: #e8eaed; line-height: 1.6; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.35rem; margin: 0 0 8px; }
+  p { margin: 8px 0; color: #c4c7cc; }
+  label { display: block; margin: 16px 0 6px; font-weight: 600; }
+  select, button { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2d333b; background: #1b1f24; color: inherit; }
+  button { background: #e50914; border-color: #e50914; color: #fff; font-weight: 700; margin-top: 16px; cursor: pointer; }
+  button[disabled] { opacity: .5; cursor: default; }
+  button.secondary { background: #1b1f24; border-color: #2d333b; color: #e8eaed; font-weight: 600; }
+  .bar { height: 10px; background: #22272e; border-radius: 6px; overflow: hidden; margin-top: 20px; }
+  .bar > div { height: 100%; width: 0; background: #e50914; transition: width .3s; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 16px; }
+  .stat { background: #1b1f24; border: 1px solid #2d333b; border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+  .stat span { color: #9aa0a6; font-size: .85rem; }
+  #status { margin-top: 16px; padding: 12px; border-radius: 10px; background: #1b1f24; border: 1px solid #2d333b; min-height: 1.6em; }
+  #status.error { border-color: #b3261e; color: #f2b8b5; }
+  #status.done { border-color: #2e7d32; color: #b7e1b9; }
+</style>
+</head>
+<body>
+<main>
+  <h1>مزامنة مواسم المسلسلات</h1>
+  <p>سينما بوكس لا يعرض قائمة المواسم الكاملة إلا لشبكات العراق، والإضافة تعمل على خوادم خارج العراق. هذه الصفحة تقرأ قوائم المواسم من سينما بوكس عبر شبكتك، ثم ترسل إلى الإضافة أرقام المواسم فقط (رقم المسلسل وأرقام مواسمه، ولا شيء عنك). الإضافة تتحقق من كل موسم مع سينما بوكس قبل حفظه.</p>
+  <p>افتح الصفحة من شبكة عراقية (بدون VPN) واتركها مفتوحة حتى تنتهي. إذا انقطعت، اضغط "ابدأ" مرة ثانية فتكمل من حيث توقفت.</p>
+
+  <label for="cat">القسم</label>
+  <select id="cat">
+    <option value="">كل المسلسلات</option>
+    <option value="34">مسلسلات عربية</option>
+    <option value="50">مسلسلات رمضان</option>
+    <option value="33">مسلسلات أجنبية</option>
+    <option value="35">مسلسلات تركية</option>
+    <option value="36">مسلسلات هندية</option>
+    <option value="37">مسلسلات آسيوية</option>
+    <option value="8">أنمي</option>
+    <option value="39">كارتون</option>
+    <option value="9">البرامج التلفزيونية</option>
+  </select>
+
+  <button id="start">ابدأ</button>
+  <button id="reset" class="secondary">ابدأ من جديد (تجاهل التقدم المحفوظ)</button>
+
+  <div class="bar"><div id="bar"></div></div>
+  <div class="stats">
+    <div class="stat"><b id="sChecked">0</b><span>مسلسلات تم فحصها</span></div>
+    <div class="stat"><b id="sTotal">0</b><span>إجمالي المسلسلات</span></div>
+    <div class="stat"><b id="sMulti">0</b><span>مسلسلات بأكثر من موسم</span></div>
+    <div class="stat"><b id="sAdded">0</b><span>مواسم جديدة حُفظت</span></div>
+  </div>
+  <div id="status">جاهز.</div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const BASES = ["https://cinema.albox.co/api/v4", "https://pucinema.albox.co/api/v4"];
+  const HEADERS = { Accept: "application/json", "Accept-Language": "ar" };
+  // Bab al-Hara: 13 seasons on CinemaBox. Used to check that this network sees season lists.
+  const CHECK_SHOW = 20595;
+  const DETAILS_CONCURRENCY = 6;
+  const PAGE_SIZE = 100;
+  const $ = (id) => document.getElementById(id);
+  const stats = { checked: 0, total: 0, multi: 0, added: 0, errors: 0 };
+  let preferred = 0;
+  let running = false;
+
+  function show() {
+    $("sChecked").textContent = stats.checked;
+    $("sTotal").textContent = stats.total;
+    $("sMulti").textContent = stats.multi;
+    $("sAdded").textContent = stats.added;
+    $("bar").style.width = stats.total ? `${Math.min(100, (stats.checked / stats.total) * 100).toFixed(1)}%` : "0";
+  }
+  function status(text, kind = "") {
+    $("status").textContent = text;
+    $("status").className = kind;
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function api(path) {
+    let last = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      for (let i = 0; i < BASES.length; i++) {
+        const index = (preferred + i) % BASES.length;
+        try {
+          const res = await fetch(`${BASES[index]}/${path}`, { headers: HEADERS });
+          if (res.status === 400 || res.status === 404) { last = new Error(`HTTP ${res.status}`); continue; }
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          preferred = index;
+          return data;
+        } catch (err) {
+          last = err;
+        }
+      }
+      await sleep(800 * (attempt + 1));
+    }
+    throw last || new Error("network");
+  }
+
+  // Season ids listed on the show page (seasonPoster cards), as the CinemaBox app shows them.
+  function seasonIds(details) {
+    const ids = [];
+    for (const section of Array.isArray(details?.sections) ? details.sections : []) {
+      for (const card of Array.isArray(section?.data) ? section.data : []) {
+        if (String(card?.card_type || "").toLowerCase() !== "seasonposter") continue;
+        const id = Number(card.id);
+        if (Number.isInteger(id) && id > 0 && !ids.includes(id)) ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  async function report(showId, ids) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      for (let round = 0; round < 6; round++) {
+        const res = await fetch(`/_cbx/report/${showId}/${chunk.join(",")}.json`, { headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`report HTTP ${res.status}`);
+        const body = await res.json();
+        stats.added += Number(body.added) || 0;
+        show();
+        if (!Number(body.pending)) break;
+      }
+    }
+  }
+
+  async function pool(items, size, worker) {
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+      while (next < items.length) await worker(items[next++]);
+    }));
+  }
+
+  const progressKey = (cat) => `cbx-sync:${cat || "all"}`;
+  function loadDone(cat) {
+    try { return new Set(JSON.parse(localStorage.getItem(progressKey(cat)) || "[]")); } catch { return new Set(); }
+  }
+  function saveDone(cat, done) {
+    try { localStorage.setItem(progressKey(cat), JSON.stringify([...done])); } catch { /* storage full */ }
+  }
+
+  async function listSeries(cat) {
+    const ids = [];
+    for (let page = 1; page <= 500; page++) {
+      const q = `search?type=SERIES&page_size=${PAGE_SIZE}&page_number=${page}${cat ? `&category_id=${cat}` : ""}`;
+      const data = await api(q);
+      const results = Array.isArray(data?.results) ? data.results : [];
+      for (const r of results) if (String(r?.type).toUpperCase() === "SERIES" && !ids.includes(Number(r.id))) ids.push(Number(r.id));
+      status(`جلب قائمة المسلسلات... ${ids.length}`);
+      const total = Number(data?.pagination?.total_pages);
+      if (!results.length || (Number.isFinite(total) && page >= total)) break;
+    }
+    return ids;
+  }
+
+  async function run(reset) {
+    if (running) return;
+    running = true;
+    $("start").disabled = $("reset").disabled = true;
+    Object.assign(stats, { checked: 0, total: 0, multi: 0, added: 0, errors: 0 });
+    show();
+    const cat = $("cat").value;
+    try {
+      status("التحقق من أن الشبكة عراقية...");
+      const probe = await api(`shows/shows/dynamic/${CHECK_SHOW}`);
+      if (seasonIds(probe).length < 2) {
+        status("سينما بوكس لا يعرض قائمة المواسم لهذه الشبكة. افتح الصفحة من شبكة عراقية بدون VPN ثم حاول مرة ثانية.", "error");
+        return;
+      }
+      if (reset) localStorage.removeItem(progressKey(cat));
+      const done = loadDone(cat);
+      const all = await listSeries(cat);
+      stats.total = all.length;
+      stats.checked = all.filter((id) => done.has(id)).length;
+      show();
+      const todo = all.filter((id) => !done.has(id));
+      let saved = 0;
+      status("فحص المسلسلات وإرسال المواسم...");
+      await pool(todo, DETAILS_CONCURRENCY, async (id) => {
+        try {
+          const ids = seasonIds(await api(`shows/shows/dynamic/${id}`));
+          if (ids.length > 1) {
+            stats.multi++;
+            await report(id, ids);
+          }
+          done.add(id);
+        } catch {
+          stats.errors++;
+        }
+        stats.checked++;
+        show();
+        if (++saved % 25 === 0) saveDone(cat, done);
+      });
+      saveDone(cat, done);
+      if (stats.errors) status(`انتهى مع ${stats.errors} مسلسل لم يُقرأ بسبب الشبكة. اضغط "ابدأ" مرة ثانية لإكمالها.`, "error");
+      else status("تمت المزامنة. افتح المسلسل في Nuvio لتظهر كل المواسم.", "done");
+    } catch (err) {
+      status(`توقفت المزامنة: ${err?.message || err}. اضغط "ابدأ" مرة ثانية للإكمال.`, "error");
+    } finally {
+      running = false;
+      $("start").disabled = $("reset").disabled = false;
+    }
+  }
+
+  $("start").addEventListener("click", () => run(false));
+  $("reset").addEventListener("click", () => run(true));
+})();
+</script>
+</body>
+</html>
