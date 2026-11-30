@@ -55,7 +55,7 @@ const report = {
 };
 
 await mkdir("artifacts", { recursive: true });
-await writeFile("artifacts/cinemabox-final-season-link-audit.json",
+await writeFile("artifacts/cinemabox-season-list-audit.json",
   JSON.stringify(report, null, 2) + "\n");
 
 console.log(JSON.stringify({
