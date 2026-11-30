@@ -49,6 +49,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cinemabox-season-list-audit
-          path: |\n            artifacts/cinemabox-season-list-audit.json\n            artifacts/posts-v1-audit/
+          path: |
+            artifacts/cinemabox-season-list-audit.json
+            artifacts/posts-v1-audit/
           if-no-files-found: warn
           retention-days: 7
