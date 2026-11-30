@@ -1,0 +1,97 @@
+// Minimal CinemaBox API client. Every method performs exactly one upstream request
+// (except collections, which are bounded by MAX_COLLECTION_PAGES).
+
+import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES } from "./config.js";
+
+export class UpstreamError extends Error {
+  constructor(message, status = 502) {
+    super(message);
+    this.name = "UpstreamError";
+    this.status = status;
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message = "not_found") {
+    super(message);
+    this.name = "NotFoundError";
+  }
+}
+
+export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, timeoutMs = UPSTREAM_TIMEOUT_MS } = {}) {
+  let preferred = 0;
+
+  async function requestOnce(base, path) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchImpl(`${base}/${path}`, { headers: UPSTREAM_HEADERS, signal: controller.signal });
+      // CinemaBox answers 400 {"message":"error"} for unknown show ids.
+      if (res.status === 404 || res.status === 400) return { notFound: true };
+      if (!res.ok) throw new UpstreamError(`upstream_http_${res.status}`);
+      const text = await res.text();
+      try {
+        return { data: JSON.parse(text) };
+      } catch {
+        throw new UpstreamError("upstream_invalid_json");
+      }
+    } catch (err) {
+      if (err instanceof UpstreamError) throw err;
+      throw new UpstreamError(err?.name === "AbortError" ? "upstream_timeout" : "upstream_unreachable");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Try the preferred base first; fall back to the other base only on failure/404.
+  async function get(path) {
+    let lastError = null;
+    let sawNotFound = false;
+    for (let i = 0; i < bases.length; i++) {
+      const index = (preferred + i) % bases.length;
+      try {
+        const result = await requestOnce(bases[index], path);
+        if (result.notFound) {
+          sawNotFound = true;
+          continue;
+        }
+        preferred = index;
+        return result.data;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (sawNotFound && !lastError) throw new NotFoundError();
+    throw lastError || new NotFoundError();
+  }
+
+  const qs = (params) =>
+    Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join("&");
+
+  return {
+    get,
+    home: () => get("home"),
+    sectionPage: (sectionId, page, pageSize) =>
+      get(`home/section/${sectionId}/more?${qs({ page_size: pageSize, page_number: page })}`),
+    search: ({ q = "", type, categoryId, genre, sort, page, pageSize }) =>
+      get(`search?${qs({ page_size: pageSize, page_number: page, q, type, category_id: categoryId, genre, sort })}`),
+    collectionPage: (id, page, pageSize) =>
+      get(`shows/collections/${id}/more?${qs({ page_size: pageSize, page_number: page })}`),
+    async collectionAll(id) {
+      const all = [];
+      for (let page = 1; page <= MAX_COLLECTION_PAGES; page++) {
+        const data = await get(`shows/collections/${id}/more?${qs({ page_size: 100, page_number: page })}`);
+        const results = Array.isArray(data?.results) ? data.results : [];
+        all.push(...results);
+        const total = Number(data?.pagination?.total_pages);
+        if (!results.length || (Number.isFinite(total) && page >= total)) break;
+      }
+      return all;
+    },
+    details: (showId) => get(`shows/shows/dynamic/${showId}`),
+    seasonPlayer: (seasonId) => get(`shows/seasons/player/${seasonId}`),
+  };
+}
