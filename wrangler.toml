@@ -1,3 +1,6 @@
 name = "cinemabox-library"
 compatibility_date = "2026-11-28"
 pages_build_output_dir = "./public"
+# Lets the meta handler call this addon's own internal endpoints (/_cbx/...) so
+# long series are loaded over several invocations (subrequest limit per invocation).
+compatibility_flags = ["global_fetch_strictly_public"]

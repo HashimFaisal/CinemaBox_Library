@@ -1,7 +1,9 @@
 // Minimal CinemaBox API client. Every method performs exactly one upstream request
 // (except collections, which are bounded by MAX_COLLECTION_PAGES).
+// A client is created per incoming request and counts its upstream requests so a
+// single invocation never exceeds the Cloudflare subrequest limit.
 
-import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES } from "./config.js";
+import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES, SUBREQUEST_BUDGET } from "./config.js";
 
 export class UpstreamError extends Error {
   constructor(message, status = 502) {
@@ -18,14 +20,30 @@ export class NotFoundError extends Error {
   }
 }
 
-export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, timeoutMs = UPSTREAM_TIMEOUT_MS } = {}) {
-  let preferred = 0;
+export class BudgetError extends UpstreamError {
+  constructor() {
+    super("subrequest_budget_exhausted", 503);
+    this.name = "BudgetError";
+  }
+}
 
-  async function requestOnce(base, path) {
+export function createClient({
+  fetchImpl = globalThis.fetch,
+  bases = API_BASES,
+  timeoutMs = UPSTREAM_TIMEOUT_MS,
+  budget = SUBREQUEST_BUDGET,
+  state = { preferred: 0 },
+} = {}) {
+  let used = 0;
+
+  async function requestOnce(base, path, extraHeaders = null) {
+    if (used >= budget) throw new BudgetError();
+    used++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetchImpl(`${base}/${path}`, { headers: UPSTREAM_HEADERS, signal: controller.signal });
+      const headers = extraHeaders ? { ...UPSTREAM_HEADERS, ...extraHeaders } : UPSTREAM_HEADERS;
+      const res = await fetchImpl(`${base}/${path}`, { headers, signal: controller.signal });
       // CinemaBox answers 400 {"message":"error"} for unknown show ids.
       if (res.status === 404 || res.status === 400) return { notFound: true };
       if (!res.ok) throw new UpstreamError(`upstream_http_${res.status}`);
@@ -44,20 +62,21 @@ export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, 
   }
 
   // Try the preferred base first; fall back to the other base only on failure/404.
-  async function get(path) {
+  async function get(path, extraHeaders = null) {
     let lastError = null;
     let sawNotFound = false;
     for (let i = 0; i < bases.length; i++) {
-      const index = (preferred + i) % bases.length;
+      const index = (state.preferred + i) % bases.length;
       try {
-        const result = await requestOnce(bases[index], path);
+        const result = await requestOnce(bases[index], path, extraHeaders);
         if (result.notFound) {
           sawNotFound = true;
           continue;
         }
-        preferred = index;
+        state.preferred = index;
         return result.data;
       } catch (err) {
+        if (err instanceof BudgetError) throw err;
         lastError = err;
       }
     }
@@ -73,6 +92,8 @@ export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, 
 
   return {
     get,
+    remaining: () => Math.max(0, budget - used),
+    used: () => used,
     home: () => get("home"),
     sectionPage: (sectionId, page, pageSize) =>
       get(`home/section/${sectionId}/more?${qs({ page_size: pageSize, page_number: page })}`),
@@ -92,6 +113,18 @@ export function createClient({ fetchImpl = globalThis.fetch, bases = API_BASES, 
       return all;
     },
     details: (showId) => get(`shows/shows/dynamic/${showId}`),
+    // CinemaBox caches show responses per primary language code and the cached copy
+    // has no cast section; only an uncached response includes it (the content is
+    // Arabic for every language). An ISO 639 private-use code (qaa-qtz) gives an
+    // uncached response.
+    detailsUncached: (showId, random = Math.random) => {
+      const letters = "abcdefghijklmnopqrst";
+      const code = `q${letters[Math.floor(random() * 20)]}${"abcdefghijklmnopqrstuvwxyz"[Math.floor(random() * 26)]}`;
+      return get(`shows/shows/dynamic/${showId}`, { "Accept-Language": `${code}, ar;q=0.9` });
+    },
+    // Answers with the requested season only when it belongs to the show; any other
+    // id falls back to the show's current season.
+    detailsSeason: (showId, seasonId) => get(`shows/shows/dynamic/${showId}?${qs({ season_id: seasonId })}`),
     seasonPlayer: (seasonId) => get(`shows/seasons/player/${seasonId}`),
   };
 }

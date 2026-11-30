@@ -2,7 +2,7 @@
 // Rules follow the Nuvio Enhanced parsers: scalar fields are always strings
 // (or omitted), genres is an array of strings, episodes have integer season/episode.
 
-import { ID_PREFIX } from "./config.js";
+import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH } from "./config.js";
 
 const TYPE_MAP = { MOVIE: "movie", SERIES: "series" };
 
@@ -26,6 +26,17 @@ export function cleanUrl(value) {
   if (url.startsWith("//")) return `https:${url}`;
   if (url.startsWith("http://")) return `https://${url.slice(7)}`;
   return url.startsWith("https://") ? url : "";
+}
+
+// Resized WebP copy of a CinemaBox image (see IMAGE_PROXY in config.js).
+// Images that are already small (YouTube thumbnails) or already proxied are kept.
+export function imageUrl(value, kind = "poster") {
+  const url = cleanUrl(value);
+  if (!url) return "";
+  if (url.startsWith(IMAGE_PROXY) || /(^https:\/\/[^/]*ytimg\.com\/)|(^https:\/\/img\.youtube\.com\/)/.test(url)) return url;
+  const width = IMAGE_WIDTH[kind] || IMAGE_WIDTH.poster;
+  const encoded = encodeURIComponent(url);
+  return `${IMAGE_PROXY}?url=${encoded}&w=${width}&we&output=webp&q=80&default=${encoded}`;
 }
 
 function positiveInt(value) {
@@ -93,14 +104,14 @@ export function toCatalogItem(item) {
   if (!type || !id || !name) return null;
   const style = item.style && typeof item.style === "object" ? item.style : {};
   const meta = { id: contentId(id), type, name };
-  const poster = cleanUrl(style.image) || cleanUrl(item.image);
+  const poster = imageUrl(style.image || item.image, "poster");
   if (poster) {
     meta.poster = poster;
     meta.posterShape = "poster";
   }
-  const background = cleanUrl(style.background_image) || cleanUrl(item.background_image);
+  const background = imageUrl(style.background_image || item.background_image, "background");
   if (background) meta.background = background;
-  const logo = cleanUrl(style.logo) || cleanUrl(item.logo);
+  const logo = imageUrl(style.logo || item.logo, "logo");
   if (logo) meta.logo = logo;
   const description = cleanText(item.description);
   if (description) meta.description = description;
@@ -147,14 +158,17 @@ function extractTrailers(details) {
       const source = youtubeId(card?.url);
       if (source && !seen.has(source)) {
         seen.add(source);
-        out.push({ source, type: "Trailer" });
+        const trailer = { source, type: "Trailer" };
+        const name = cleanText(card?.title).replace(/\s*\|\s*$/, "");
+        if (name) trailer.name = name;
+        out.push(trailer);
       }
     }
   }
   return out;
 }
 
-function extractCast(details) {
+export function extractCast(details) {
   const out = [];
   const seen = new Set();
   for (const section of sectionsOf(details)) {
@@ -165,7 +179,7 @@ function extractCast(details) {
       if (!name || seen.has(name)) continue;
       seen.add(name);
       const member = { name };
-      const photo = cleanUrl(card?.style?.image);
+      const photo = imageUrl(card?.style?.image, "photo");
       if (photo) member.photo = photo;
       out.push(member);
     }
@@ -182,7 +196,7 @@ export function extractSeasons(details) {
   const add = (id, number, poster) => {
     const seasonId = positiveInt(id);
     if (!seasonId || byId.has(seasonId)) return;
-    const entry = { id: seasonId, number, poster: cleanUrl(poster) || "" };
+    const entry = { id: seasonId, number, poster: imageUrl(poster, "poster") };
     byId.set(seasonId, entry);
     seasons.push(entry);
   };
@@ -232,7 +246,7 @@ export function buildVideos(metaId, seasonEpisodes) {
     const rawTitle = cleanText(ep?.title).replace(/\.(?:mp4|mkv|avi|m4v|mov|ts)$/i, "").trim();
     const title = !rawTitle || GENERIC_EPISODE_TITLE.test(rawTitle) ? `الحلقة ${episodeNumber}` : rawTitle;
     const video = { id: `${metaId}:${season}:${episodeNumber}`, title, season, episode: episodeNumber };
-    const thumbnail = cleanUrl(ep?.image);
+    const thumbnail = imageUrl(ep?.image, "thumbnail");
     if (thumbnail) video.thumbnail = thumbnail;
     const seconds = Number(ep?.length);
     if (Number.isFinite(seconds) && seconds >= 60) video.runtime = Math.round(seconds / 60);
@@ -269,8 +283,24 @@ export function buildVideos(metaId, seasonEpisodes) {
   return videos.sort((a, b) => a.season - b.season || a.episode - b.episode);
 }
 
+function normalizeStoredCast(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const member of list) {
+    const name = cleanText(member?.name);
+    if (!name) continue;
+    const entry = { name };
+    const photo = imageUrl(member?.photo, "photo");
+    if (photo) entry.photo = photo;
+    out.push(entry);
+  }
+  return out;
+}
+
 // Full meta object from /shows/shows/dynamic/{id}.
-export function toMeta(details, requestedType, videos = null, seasons = []) {
+// storedCast: cast remembered from an earlier CinemaBox response (CinemaBox only
+// includes the cast section in some responses).
+export function toMeta(details, requestedType, videos = null, seasons = [], storedCast = null) {
   const info = details?.post_info;
   if (!info || typeof info !== "object") return null;
   const type = addonType(info.type);
@@ -279,14 +309,14 @@ export function toMeta(details, requestedType, videos = null, seasons = []) {
   if (!type || !id || !name || type !== requestedType) return null;
 
   const meta = { id: contentId(id), type, name };
-  const poster = cleanUrl(info.image);
+  const poster = imageUrl(info.image, "poster");
   if (poster) {
     meta.poster = poster;
     meta.posterShape = "poster";
   }
-  const background = cleanUrl(info.background_image);
+  const background = imageUrl(info.background_image, "background");
   if (background) meta.background = background;
-  const logo = cleanUrl(info.logo);
+  const logo = imageUrl(info.logo, "logo");
   if (logo) meta.logo = logo;
   const description = cleanText(info.description);
   if (description) meta.description = description;
@@ -307,7 +337,8 @@ export function toMeta(details, requestedType, videos = null, seasons = []) {
   const rating = ratingString(info.rating);
   if (rating) meta.imdbRating = rating;
 
-  const cast = extractCast(details);
+  const liveCast = extractCast(details);
+  const cast = liveCast.length ? liveCast : normalizeStoredCast(storedCast);
   if (cast.length) meta.cast = cast.map((c) => c.name);
 
   const trailers = extractTrailers(details);
