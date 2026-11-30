@@ -1,7 +1,7 @@
 import { CACHE } from "./config.js";
 import { NotFoundError } from "./cinemabox.js";
 import { buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
-import { discoverSeasons, loadEpisodes } from "./seasons.js";
+import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
 
 // CinemaBox includes the cast section only in uncached responses. Cast seen once is
 // remembered per show; when it is missing one uncached request is made. Shows
@@ -45,6 +45,9 @@ export async function resolveMeta(client, store, type, id, { fanout = null } = {
   if (!toMeta(details, "series", [])) throw new NotFoundError("type_mismatch");
 
   const discovery = await discoverSeasons(client, store, showId, details, { fanout });
+  // Seasons found only by probing may miss seasons added years later: ask the
+  // plugin (next time it runs on the user's device) to read this series first.
+  if (discovery.source === "probed" && client.remaining() > 4) await markWanted(store, showId);
   const { seasonEpisodes, complete: episodesComplete, firstError } = await loadEpisodes(client, discovery.seasons, { fanout });
   // If every season request failed the episode list is unknown: report an error
   // instead of returning a series with no episodes.

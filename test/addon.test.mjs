@@ -667,3 +667,25 @@ test("horror rows list horror titles newest first and page with skip", async () 
   const m = buildManifest();
   for (const id of ["cbx-movies-horror", "cbx-series-horror"]) assert.ok(m.catalogs.find((c) => c.id === id).extra.some((e) => e.name === "skip"));
 });
+
+test("plugin sync: probed series are wanted first, cursor advances and wraps", async () => {
+  const up = fakeUpstream({
+    "shows/seasons/player/25466": () => fixture("season_25465.json"),
+    "shows/seasons/player/25467": () => fixture("season_25465.json"),
+  }, { extraSeasons: { 43292: { 25466: 2, 25467: 3 } } });
+  const { addon } = makeAddon(up);
+  let r = await get(addon, "/_cbx/sync/next.json");
+  assert.deepEqual(r.body, { page: 1, wanted: [] });
+  assert.equal(r.res.headers.get("cache-control"), "no-store");
+  // Opening a series whose seasons were only probed queues it for the plugin.
+  await get(addon, "/meta/series/cbx_43292.json");
+  r = await get(addon, "/_cbx/sync/next.json");
+  assert.deepEqual(r.body, { page: 2, wanted: [43292] });
+  r = await get(addon, "/_cbx/sync/next.json?total=2");
+  assert.deepEqual(r.body, { page: 1, wanted: [] }); // page 3 > total 2: wraps
+  // A reported list is complete: the series is no longer queued.
+  await get(addon, "/_cbx/report/43292/25465,25466,25467.json");
+  await get(addon, "/meta/series/cbx_43292.json");
+  r = await get(addon, "/_cbx/sync/next.json");
+  assert.deepEqual(r.body.wanted, []);
+});

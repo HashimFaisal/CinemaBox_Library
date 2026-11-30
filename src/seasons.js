@@ -155,7 +155,7 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
   const currentId = Number(info.current_season_id);
   // The response already lists several seasons (Iraqi IP): use it as is.
   if (listed.length > 1 || !Number.isInteger(currentId) || currentId <= 0) {
-    return { seasons: listed, cast: [], complete: true };
+    return { seasons: listed, cast: [], complete: true, source: "listed" };
   }
 
   const key = seasonsKey(showId);
@@ -164,7 +164,7 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
   // A reported list is the complete season list CinemaBox shows in Iraq (every
   // id verified): no probing needed. A probed list is reused until it expires.
   if ((stored?.reported || stored?.probed) && storedSeasons.length) {
-    return { seasons: mergeSeasons([listed, storedSeasons]), cast: [], complete: true };
+    return { seasons: mergeSeasons([listed, storedSeasons]), cast: [], complete: true, source: stored.reported ? "reported" : "probed" };
   }
 
   const legacy = stored ? null : await store.get(legacySeasonsKey(showId));
@@ -172,7 +172,7 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
   const probe = await probeAll(client, showId, currentId, fanout);
   const seasons = mergeSeasons([listed, probe.found, storedSeasons, legacySeasons]);
   if (probe.complete) await store.put(key, { seasons, probed: true, at: Date.now() }, CACHE.seasons);
-  return { seasons, cast: probe.cast, complete: probe.complete };
+  return { seasons, cast: probe.cast, complete: probe.complete, source: "probed" };
 }
 
 // v2 entries: probes with the wider miss window and complete reported lists.
@@ -253,4 +253,31 @@ export async function episodesBatch(client, ids) {
     seasons[list[i]] = result.status === "fulfilled" && Array.isArray(result.value?.episodes) ? result.value.episodes : null;
   });
   return { seasons, complete: list.length === ids.length && results.every((r) => r.status === "fulfilled") };
+}
+
+// Plugin sync (the CinemaBox plugin runs on the user's device in Iraq, where
+// CinemaBox lists every season). The plugin asks which series to read next:
+//   wanted: series opened in an app whose seasons were only probed (not reported)
+//   page:   next page of CinemaBox's series list (cursor, wraps at `total`)
+// Stored per data center, like the reports themselves.
+export const SYNC_CURSOR_KEY = "sync:cursor";
+export const SYNC_WANTED_KEY = "sync:wanted";
+export const SYNC_WANTED_MAX = 60;
+
+export async function markWanted(store, showId) {
+  const stored = await store.get(SYNC_WANTED_KEY);
+  const list = Array.isArray(stored?.ids) ? stored.ids.filter((n) => n !== showId) : [];
+  list.unshift(showId);
+  await store.put(SYNC_WANTED_KEY, { ids: list.slice(0, SYNC_WANTED_MAX) }, CACHE.reportedSeasons);
+}
+
+export async function nextSyncBatch(store, total) {
+  const [cursor, wanted] = await Promise.all([store.get(SYNC_CURSOR_KEY), store.get(SYNC_WANTED_KEY)]);
+  let page = Number.isInteger(cursor?.page) && cursor.page > 0 ? cursor.page : 1;
+  if (Number.isInteger(total) && total > 0 && page > total) page = 1;
+  const ids = Array.isArray(wanted?.ids) ? wanted.ids.filter((n) => Number.isInteger(n) && n > 0) : [];
+  const writes = [store.put(SYNC_CURSOR_KEY, { page: page + 1, at: Date.now() }, CACHE.reportedSeasons)];
+  if (ids.length) writes.push(store.put(SYNC_WANTED_KEY, { ids: [] }, CACHE.reportedSeasons));
+  await Promise.all(writes);
+  return { page, wanted: ids };
 }
