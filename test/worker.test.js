@@ -1403,12 +1403,13 @@ test("TMDB metadata resource resolves cached movie and series catalog records", 
       const response = await worker.fetch(new Request("https://example.test/meta/" + type + "/tmdb:" + record.tmdb_id + ".json"));
       assert.equal(response.status, 200);
       const body = await response.json();
-      assert.equal(body.meta.id, "tmdb:" + record.tmdb_id);
+      assert.equal(body.meta.id, record.imdb_id, "verified IMDb identity should replace TMDB identity for playback addon compatibility");
       assert.equal(body.meta.type, type);
       assert.equal(body.meta.name, record.title);
       assert.equal(body.meta.description, record.description);
       assert.equal(body.meta.name, record.title, "CinemaBox title remains authoritative");
       assert.equal(body.meta.background, "https://img.test/cinemeta-fallback-background.jpg");
+      if (type === "series") assert.equal(body.meta.videos[0].id, record.imdb_id + ":1:1");
       if (type === "movie") {
         assert.equal(body.meta.poster, "https://img.test/movie.jpg", "CinemaBox artwork remains authoritative");
         assert.equal(body.meta.runtime, "2h 10min");
