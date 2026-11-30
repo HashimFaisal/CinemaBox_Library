@@ -147,6 +147,17 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     }
     return json({ query: q, ids, totalPages: total, firstLen: first?.results?.length || 0, lastLen: last?.results?.length || 0, probePage: probe, probeLen: after?.results?.length || 0, pagination: first?.pagination || null }, 200, 0);
   }
+  // Audit: pages of a /home section ("more" endpoint) as CinemaBox returns them.
+  if (parts[1] === "srcsection" && parts.length === 3) {
+    const id = Number(stripJson(parts[2]));
+    if (!Number.isInteger(id) || id <= 0) return null;
+    const pages = [];
+    for (let p = 1; p <= 4; p++) {
+      const d = await client.sectionPage(id, p, 50).catch((e) => ({ error: String(e?.message || e) }));
+      pages.push({ page: p, pagination: d?.pagination || null, error: d?.error, n: Array.isArray(d?.results) ? d.results.length : Array.isArray(d?.data) ? d.data.length : null, keys: d ? Object.keys(d) : [], ids: (d?.results || d?.data || []).map((r) => [r.id, r.type]) });
+    }
+    return json({ id, pages }, 200, 0);
+  }
   if (parts[1] === "ixpages" && parts.length === 5) {
     const type = parts[2];
     const list = lookupList(type, parts[3]);
