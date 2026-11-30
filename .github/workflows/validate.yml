@@ -10,59 +10,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-      - name: Setup Node
-        uses: actions/setup-node@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Check syntax
         run: npm run check
-      - name: Run smoke tests
+      - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
-      - name: Probe live CinemaBox season endpoints (read-only)
-        if: github.event_name == 'push'
-        continue-on-error: true
-        run: node scripts/live-season-feed-probe.mjs
-      - name: Upload live season probe
-        if: always() && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemabox-live-season-feed-probe
-          path: artifacts/cinemabox-live-season-feed-probe.json
-          if-no-files-found: ignore
-      - name: Audit live catalog card metadata (first page of each catalog)
+      - name: Live audit against the CinemaBox API (informational)
         if: github.event_name == 'push'
         continue-on-error: true
         env:
-          AUDIT_MAX_PAGES: "1"
-        run: node scripts/live-catalog-audit.mjs
-      - name: Upload live catalog metadata audit
-        if: always() && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemabox-live-catalog-metadata-audit
-          path: artifacts/live-catalog-audit.json
-          if-no-files-found: ignore
-      - name: Probe exact-title external series metadata (read-only)
-        if: github.event_name == 'push'
-        continue-on-error: true
-        run: node scripts/live-external-series-probe.mjs
-      - name: Upload external series probe
-        if: always() && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemabox-external-series-probe
-          path: artifacts/cinemabox-external-series-probe.json
-          if-no-files-found: ignore
-      - name: Probe real movie and series post_info fields (read-only)
-        if: github.event_name == 'push'
-        continue-on-error: true
-        run: node scripts/live-post-info-sample.mjs
-      - name: Upload post_info sample
-        if: always() && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemabox-post-info-sample
-          path: artifacts/cinemabox-post-info-sample.json
-          if-no-files-found: ignore
+          AUDIT_MAX_META: "40"
+        run: npm run audit:live

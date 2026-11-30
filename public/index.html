@@ -1,16 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CinemaBox Library API</title>
+  <title>CinemaBox Library</title>
+  <style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.7}code{background:#eee;padding:2px 6px;border-radius:4px;direction:ltr;display:inline-block}</style>
 </head>
 <body>
-  <main>
-    <h1>CinemaBox Library</h1>
-    <p>Nuvio catalog API. Install the addon using the manifest endpoint.</p>
-    <p><a href="/manifest.json">Open manifest.json</a></p>
-    <p><a href="/health">Service health</a></p>
-  </main>
+  <h1>CinemaBox Library</h1>
+  <p>إضافة كتالوج وبيانات (أفلام ومسلسلات) من CinemaBox لتطبيق Nuvio.</p>
+  <p>للتثبيت في Nuvio: الإضافات ← إضافة رابط، ثم ألصق:</p>
+  <p><code id="m">/manifest.json</code></p>
+  <p><a href="/manifest.json">manifest.json</a> · <a href="/health">health</a></p>
+  <script>document.getElementById('m').textContent = location.origin + '/manifest.json';</script>
 </body>
 </html>

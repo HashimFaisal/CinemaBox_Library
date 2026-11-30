@@ -1,12 +1,13 @@
 {
   "name": "cinemabox-library",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check src/worker.js && node --check \"functions/[[path]].js\" && node --check scripts/live-catalog-audit.mjs && node --check scripts/live-series-seasons-audit.mjs && node --check scripts/live-external-series-probe.mjs && node --check scripts/live-post-info-sample.mjs",
+    "check": "for f in src/*.js scripts/*.mjs \"functions/[[path]].js\"; do node --check \"$f\" || exit 1; done",
     "test": "node --test",
-    "deploy": "wrangler pages project create cinemabox-library --production-branch main || true; wrangler pages deploy public --project-name cinemabox-library --branch main"
+    "audit:live": "node scripts/live-audit.mjs",
+    "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

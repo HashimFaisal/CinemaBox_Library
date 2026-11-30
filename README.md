@@ -1,39 +1,56 @@
-# CinemaBox Library
+# CinemaBox Library — إضافة Nuvio
 
-A Nuvio catalog backed by the CinemaBox API.
+إضافة (Addon) بروتوكول Stremio/Nuvio تعرض كتالوجات وبيانات أفلام ومسلسلات **CinemaBox** داخل تطبيق **Nuvio / Nuvio Enhanced**.
 
-## Main screen: original CinemaBox shelves only
+**رابط التثبيت:**
 
-The public manifest exposes only the ten shelves resolved from CinemaBox's own `/api/v4/home` response:
+```
+https://cinemabox-library.pages.dev/manifest.json
+```
 
-- Latest Movies — أحدث الأفلام
-- Latest Series — أحدث المسلسلات
-- Featured Movies — أفلام مميزة
-- Trending Series — مسلسلات رائجة
-- Movies Must See — أفلام ننصح بها
-- Shows You Must Watch — مسلسلات مختارة
-- Anime — الأنمي
-- Top Anime — أفضل الأنمي
-- TV Shows — برامج التلفزيون
-- Cartoon — الكرتون
+في Nuvio: الإعدادات ← الإضافات ← إضافة رابط ← ألصق الرابط.
 
-No extra feeds created by this library are advertised as main-screen sections. Platform and genre collections such as Marvel, Netflix, and HBO are not top-level shelves. Their content/source logic remains separate from the native home-screen list.
+## ما الذي توفره
 
-The shelves are resolved against the current CinemaBox `/api/v4/home` response by section title, then use CinemaBox's own pagination endpoint and Nuvio's returned-item `skip` value.
+| المورد | التفاصيل |
+|---|---|
+| الرئيسية | 10 رفوف مطابقة لأقسام CinemaBox (مميز، أفلام، مسلسلات، أنمي، كارتون، برامج...). الرفوف القابلة للتصفح تدعم `skip`. |
+| الاستكشاف | كتالوج للأفلام وآخر للمسلسلات مع فلتر `genre` إجباري: الأحدث، الأكثر مشاهدة، الأقسام الفرعية، التصنيفات، والمجموعات (Marvel، DC، HBO، Netflix...). |
+| البحث | بحث منفصل للأفلام وللمسلسلات. |
+| التفاصيل (meta) | العنوان، البوستر، الخلفية، الشعار، الوصف، التصنيفات، تاريخ الإصدار، المدة، تقييم IMDb، التصنيف العمري، الممثلون مع صورهم، الإعلانات (YouTube)، وكل الحلقات للمسلسلات. |
 
-Curated genre, year, and platform catalog routes remain implemented and callable by their direct catalog IDs, but are intentionally omitted from the manifest so they do not appear as extra home-screen shelves.
+المعرّفات: `cbx_{id}` للعمل و`cbx_{id}:{season}:{episode}` للحلقة (متوافقة مع إضافة CinemaBox للتشغيل).
 
-## Metadata and paging
+هذه إضافة **بيانات فقط** (بدون `stream`). روابط الفيديو في CinemaBox لا تعمل إلا من داخل شبكات العراق، لذلك يتم التشغيل عبر إضافة/Plugin CinemaBox.
 
-- CinemaBox detail records are checked for title and media type.
-- Catalog responses use direct IMDb/TMDB IDs when CinemaBox supplies them; otherwise they use a `cbx_` source ID. Full CinemaBox metadata is resolved on Nuvio's per-title meta request, avoiding bulk Cinemeta searches during shelf loading.
-- Release years prefer CinemaBox detail dates.
-- Shelf paging preserves the upstream cursor and tracks the number of valid results returned to Nuvio.
-- Upstream catalog failures return a non-cacheable HTTP error instead of a misleading successful empty catalog response.
-- No playback URLs are published; playback remains the responsibility of the separate CinemaBox2 add-on.
+## البنية
 
-## Deployment and validation
+```
+functions/[[path]].js   نقطة دخول Cloudflare Pages Functions
+src/config.js           الأقسام والفلاتر (كل المعرّفات تم التحقق منها من API الحقيقي)
+src/cinemabox.js        عميل API (طلب واحد لكل عملية، مهلة 12 ثانية، بديل احتياطي)
+src/mappers.js          تحويل بيانات CinemaBox إلى صيغة Nuvio
+src/catalogs.js         الكتالوجات والتصفح بالإزاحة الدقيقة
+src/meta.js             التفاصيل والحلقات
+src/addon.js            طبقة HTTP: manifest، catalog، meta، CORS، Cache-Control
+scripts/nuvio-schema.mjs  مدقق صارم يحاكي محللات Nuvio Enhanced
+scripts/live-audit.mjs    فحص حي لكل كتالوج وكل فلتر وعينات التفاصيل
+test/                     اختبارات على ردود حقيقية ملتقطة من CinemaBox
+```
 
-Manifest: `https://cinemabox-library.pages.dev/manifest.json`
+## التطوير
 
-The repository CI runs JavaScript syntax checks and Node tests. The tests use controlled CinemaBox/Cinemeta fixtures; they validate routing and mapping behavior but do not substitute for a live API check or a final in-app Nuvio check.
+```bash
+npm run check        # فحص الصياغة
+npm test             # الاختبارات
+npm run audit:live   # فحص حي ضد CinemaBox
+ADDON_URL=https://cinemabox-library.pages.dev npm run audit:live   # فحص النسخة المنشورة
+```
+
+النشر تلقائي عند الدفع إلى `main` عبر GitHub Actions (Cloudflare Pages).
+
+## ملاحظات
+
+- الـ API العام لـ CinemaBox يعرض الموسم الحالي فقط لكل مسلسل؛ إذا ظهرت بطاقات مواسم إضافية تُقرأ تلقائياً.
+- الحلقات المكررة في CinemaBox (نفس الرقم) تُعرض مرة واحدة، والحلقة رقم 0 تُنقل إلى موسم الحلقات الخاصة (0).
+- لا يوجد أي ربط تخميني مع IMDb/TMDB.

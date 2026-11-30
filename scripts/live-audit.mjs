@@ -1,0 +1,98 @@
+// Live end-to-end audit.
+//   node scripts/live-audit.mjs                      -> runs the addon code locally against the real CinemaBox API
+//   ADDON_URL=https://x.pages.dev node scripts/live-audit.mjs -> audits a deployed addon over HTTP
+// Exits non-zero if any catalog / filter / meta is empty or violates the Nuvio schema.
+
+import { createAddon } from "../src/addon.js";
+import { validateCatalogResponse, validateManifest, validateMetaResponse } from "./nuvio-schema.mjs";
+
+const BASE = (process.env.ADDON_URL || "").replace(/\/+$/, "");
+const addon = BASE ? null : createAddon();
+const failures = [];
+const report = [];
+
+async function call(path) {
+  const started = Date.now();
+  const res = BASE ? await fetch(`${BASE}${path}`) : await addon.handle(new Request(`https://local.test${path}`));
+  const ms = Date.now() - started;
+  const text = await res.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch { /* keep null */ }
+  return { status: res.status, body, ms, cors: res.headers.get("access-control-allow-origin") };
+}
+
+function check(label, ok, detail = "") {
+  report.push(`${ok ? "OK  " : "FAIL"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!ok) failures.push(label);
+}
+
+const enc = encodeURIComponent;
+const metaSamples = new Map();
+
+const manifestRes = await call("/manifest.json");
+check("manifest", manifestRes.status === 200 && manifestRes.cors === "*" && validateManifest(manifestRes.body).length === 0,
+  validateManifest(manifestRes.body || {}).join(", "));
+const manifest = manifestRes.body;
+
+async function auditCatalog(catalog, extraSegment, label, { mustHaveItems = true } = {}) {
+  const path = `/catalog/${catalog.type}/${catalog.id}${extraSegment ? `/${extraSegment}` : ""}.json`;
+  const r = await call(path);
+  const problems = r.status === 200 ? validateCatalogResponse(r.body, catalog.type) : [`HTTP ${r.status} ${JSON.stringify(r.body)}`];
+  const count = r.body?.metas?.length || 0;
+  if (mustHaveItems && count === 0) problems.push("no items");
+  if (r.cors !== "*") problems.push("missing CORS");
+  check(label, problems.length === 0, `${count} items, ${r.ms}ms${problems.length ? `; ${problems.slice(0, 5).join("; ")}` : ""}`);
+  for (const m of (r.body?.metas || []).slice(0, 2)) metaSamples.set(m.id, m.type);
+  return r.body?.metas || [];
+}
+
+for (const catalog of manifest.catalogs) {
+  const extras = catalog.extra || [];
+  const genre = extras.find((e) => e.name === "genre");
+  const search = extras.find((e) => e.name === "search");
+  const hasSkip = extras.some((e) => e.name === "skip");
+  if (search) {
+    for (const q of catalog.type === "movie" ? ["batman", "الكلاب"] : ["one piece", "حب"]) {
+      await auditCatalog(catalog, `search=${enc(q)}`, `${catalog.id} search "${q}"`);
+    }
+    await auditCatalog(catalog, `search=${enc("zzqxqzzxq")}`, `${catalog.id} search no-result`, { mustHaveItems: false });
+    continue;
+  }
+  if (genre) {
+    for (const option of genre.options) {
+      const first = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`);
+      if (hasSkip && first.length >= 50) {
+        const next = await auditCatalog(catalog, `genre=${enc(option)}&skip=${first.length}`, `${catalog.id} [${option}] page 2`, { mustHaveItems: false });
+        const overlap = next.filter((m) => first.some((f) => f.id === m.id)).length;
+        check(`${catalog.id} [${option}] page 2 distinct`, overlap === 0, `${overlap} repeated`);
+      }
+    }
+    continue;
+  }
+  const first = await auditCatalog(catalog, "", `${catalog.id}`);
+  if (hasSkip && first.length > 0) {
+    const next = await auditCatalog(catalog, `skip=${first.length}`, `${catalog.id} skip=${first.length}`, { mustHaveItems: false });
+    const overlap = next.filter((m) => first.some((f) => f.id === m.id)).length;
+    check(`${catalog.id} page 2 distinct`, overlap === 0, `${overlap} repeated`);
+  }
+}
+
+// Meta: sample up to 2 items from each catalog (deduped), plus known titles.
+// One Piece first: >1000 episodes including episode 0.
+const metaIds = [["cbx_21105", "series"], ...[...metaSamples.entries()].filter(([id]) => id !== "cbx_21105")].slice(0, Number(process.env.AUDIT_MAX_META || 120));
+let metaOk = 0;
+for (const [id, type] of metaIds) {
+  const r = await call(`/meta/${type}/${enc(id)}.json`);
+  const problems = r.status === 200 ? validateMetaResponse(r.body, type, id) : [`HTTP ${r.status} ${JSON.stringify(r.body)}`];
+  if (type === "series" && r.status === 200 && !(r.body.meta.videos || []).length) problems.push("series without episodes");
+  if (problems.length) check(`meta ${type}/${id}`, false, problems.slice(0, 5).join("; "));
+  else metaOk++;
+}
+check(`meta samples`, metaOk === metaIds.length, `${metaOk}/${metaIds.length} valid`);
+
+const notFound = await call("/meta/movie/cbx_999999999.json");
+check("unknown id -> 404", notFound.status === 404 && notFound.cors === "*");
+
+console.log(report.join("\n"));
+console.log(`\n${failures.length ? `FAILED: ${failures.length}` : "ALL CHECKS PASSED"} (${report.length} checks)`);
+process.exit(failures.length ? 1 : 0);

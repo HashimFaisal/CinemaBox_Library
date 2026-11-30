@@ -3,8 +3,7 @@ name: Deploy CinemaBox Library Preview
 on:
   push:
     branches:
-      - fix/real-cinemabox-api-data-2026-11
-      - rebuild/nuvio-native-catalog-engine
+      - rebuild/nuvio-enhanced-v2
   workflow_dispatch:
 
 jobs:
