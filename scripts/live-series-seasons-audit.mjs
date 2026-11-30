@@ -89,89 +89,83 @@ function extractDynamic(result, source) {
 }
 
 const pages = [1, 2, 5, 10];
-const [foreignPages, arabicPages] = await Promise.all([33, 34].map(categoryId =>
-  Promise.all(pages.map(async page => ({
-    page,
-    ...(await get(`/categories/${categoryId}/shows/more?page_size=20&page_number=${page}`))
-  })))
-));
-
+const foreignPages = await Promise.all(pages.map(async page => ({
+  page,
+  ...(await get(`/categories/33/shows/more?page_size=20&page_number=${page}`))
+})));
 const foreignRowsByPage = foreignPages.map(p => ({
-  page: p.page, status: p.status,
-  pagination: p.json?.pagination ?? p.json?.meta ?? null,
-  rowCount: findRows(p.json).length,
-  rows: findRows(p.json)
+  page:p.page,status:p.status,pagination:p.json?.pagination??null,rows:findRows(p.json)
 }));
 const foreignCandidates = foreignRowsByPage.flatMap(p =>
-  p.rows.filter(row => row && idOf(row) && typeOf(row) === "SERIES").slice(0, 9)
-).filter((row, index, all) => all.findIndex(other => idOf(other) === idOf(row)) === index).slice(0, 36);
-
+  p.rows.filter(row=>row&&idOf(row)&&typeOf(row)==="SERIES").slice(0,9)
+).filter((row,index,all)=>all.findIndex(other=>idOf(other)===idOf(row))===index).slice(0,36);
 const foreignDynamic = await Promise.all(foreignCandidates.map(async row => {
-  const result = await get("/shows/shows/dynamic/" + encodeURIComponent(idOf(row)));
-  return {
-    categoryItem: { id: row.id, title: titleOf(row), type: row.type ?? row.show_type ?? null },
-    ...extractDynamic(result, "foreign-category-33")
-  };
+  const result=await get("/shows/shows/dynamic/"+encodeURIComponent(idOf(row)));
+  return {categoryItem:{id:row.id,title:titleOf(row),type:row.type??row.show_type??null},
+    ...extractDynamic(result,"foreign-category-33")};
 }));
 
-// Find Arabic multi-season candidates only from actual category titles, not memory or guessed show IDs.
-const arabicRowsByPage = arabicPages.map(p => ({
-  page: p.page, status: p.status,
-  pagination: p.json?.pagination ?? p.json?.meta ?? null,
-  rowCount: findRows(p.json).length,
-  rows: findRows(p.json)
-}));
-const arabicRows = arabicRowsByPage.flatMap(p => p.rows)
-  .filter(row => row && idOf(row) && typeOf(row) === "SERIES");
-const grouped = new Map();
-for (const row of arabicRows) {
-  const title = titleOf(row);
-  const key = seasonBase(title);
-  if (!key) continue;
-  if (!grouped.has(key)) grouped.set(key, []);
+// Scan every page of the Arabic-series category to find actual title variants.
+const arabicFirstPages = await Promise.all(pages.map(async page => ({
+  page,
+  ...(await get(`/categories/34/shows/more?page_size=20&page_number=${page}`))
+})));
+const firstPageOne = arabicFirstPages.find(x=>x.page===1);
+const totalPages = Number(firstPageOne?.json?.pagination?.total_pages || 1);
+const knownPages = new Map(arabicFirstPages.map(p=>[p.page,p]));
+const missingPages = Array.from({length:totalPages},(_,i)=>i+1).filter(page=>!knownPages.has(page));
+for(let i=0;i<missingPages.length;i+=12){
+  const batch=await Promise.all(missingPages.slice(i,i+12).map(async page=>({
+    page,
+    ...(await get(`/categories/34/shows/more?page_size=20&page_number=${page}`))
+  })));
+  for(const item of batch) knownPages.set(item.page,item);
+}
+const arabicAllPages=[...knownPages.values()].sort((x,y)=>x.page-y.page);
+const arabicRows=arabicAllPages.flatMap(p=>findRows(p.json))
+  .filter(row=>row&&idOf(row)&&typeOf(row)==="SERIES");
+const grouped=new Map();
+for(const row of arabicRows){
+  const title=titleOf(row),key=seasonBase(title);
+  if(!key) continue;
+  if(!grouped.has(key)) grouped.set(key,[]);
   grouped.get(key).push(row);
 }
-const duplicateGroups = [...grouped.entries()]
-  .filter(([, rows]) => rows.length > 1)
-  .map(([baseTitle, rows]) => ({ baseTitle, rows: rows.map(row => ({
-    id: row.id, title: titleOf(row), type: row.type ?? row.show_type ?? null
-  })) }));
-const explicitSecondSeason = arabicRows.filter(row =>
-  /(?:الموسم\s*(?:الثاني|2|٢)|الجزء\s*(?:الثاني|2|٢)|\bseason\s*2\b|\bs0?2\b|\bs2\b)/i.test(titleOf(row))
+const duplicateTitleGroups=[...grouped.entries()]
+  .filter(([,rows])=>new Set(rows.map(titleOf)).size>1)
+  .map(([baseTitle,rows])=>({baseTitle,rows:rows.map(row=>({id:row.id,title:titleOf(row),type:row.type??row.show_type??null}))}));
+const explicitSecondSeason=arabicRows.filter(row=>
+  /(?:الموسم\\s*(?:الثاني|2|٢)|الجزء\\s*(?:الثاني|2|٢)|\\bseason\\s*2\\b|\\bs0?2\\b|\\bs2\\b)/i.test(titleOf(row))
 );
-const arabicTitleCandidates = [...new Map(
-  [...duplicateGroups.flatMap(g => arabicRows.filter(row => g.rows.some(x => x.id === row.id))), ...explicitSecondSeason]
-  .map(row => [idOf(row), row])
-).values()];
-
-// Search only titles discovered in the Arabic category. Probe the exact base and its explicit sequel phrasing.
-const searchBases = [...new Set([
-  ...duplicateGroups.map(g => g.baseTitle),
-  ...explicitSecondSeason.map(row => seasonBase(titleOf(row)))
-])].filter(Boolean).slice(0, 10);
-const searchResults = await Promise.all(searchBases.map(async title => {
-  const queries = [title, title + " 2", title + " الموسم الثاني"];
-  const results = await Promise.all(queries.map(async q => {
-    const result = await get("/search?q=" + encodeURIComponent(q));
-    return { query: q, status: result.status, results: findRows(result.json).map(row => ({
-      id: row.id ?? null, title: titleOf(row), type: row.type ?? row.show_type ?? null
-    })) };
+const candidateCategoryRows=[...new Map([
+  ...duplicateTitleGroups.flatMap(g=>arabicRows.filter(row=>g.rows.some(x=>String(x.id)===idOf(row)))),
+  ...explicitSecondSeason
+].map(row=>[idOf(row),row])).values()];
+const searchBases=[...new Set([
+  ...duplicateTitleGroups.map(g=>g.baseTitle),
+  ...explicitSecondSeason.map(row=>seasonBase(titleOf(row)))
+])].filter(Boolean).slice(0,12);
+const searchResults=await Promise.all(searchBases.map(async title=>{
+  const queries=[title,title+" 2",title+" الموسم الثاني"];
+  const results=await Promise.all(queries.map(async q=>{
+    const result=await get("/search?q="+encodeURIComponent(q));
+    return {query:q,status:result.status,results:findRows(result.json).map(row=>({
+      id:row.id??null,title:titleOf(row),type:row.type??row.show_type??null
+    }))};
   }));
-  return { discoveredCategoryTitle: title, queries: results };
+  return {discoveredCategoryTitle:title,queries:results};
 }));
-const searchCandidateRows = searchResults.flatMap(group => group.queries.flatMap(q => q.results))
-  .filter(row => row.id != null && String(row.type || "SERIES").toUpperCase() === "SERIES")
-  .filter((row, index, all) => all.findIndex(other => String(other.id) === String(row.id)) === index);
-const arabicCandidateRows = [...new Map([...arabicTitleCandidates, ...searchCandidateRows]
-  .map(row => [String(row.id), row])).values()];
-const arabicDynamic = await Promise.all(arabicCandidateRows.map(async row => {
-  const result = await get("/shows/shows/dynamic/" + encodeURIComponent(String(row.id)));
-  return {
-    categoryItem: { id: row.id, title: titleOf(row), type: row.type ?? row.show_type ?? null },
-    ...extractDynamic(result, "arabic-category-or-title-search")
-  };
+const candidateIds=new Set(candidateCategoryRows.map(idOf));
+const searchCandidateRows=searchResults.flatMap(group=>group.queries.flatMap(q=>q.results))
+  .filter(row=>row.id!=null&&String(row.type||"SERIES").toUpperCase()==="SERIES")
+  .filter(row=>searchBases.some(title=>seasonBase(row.title)===seasonBase(title)));
+const arabicCandidateRows=[...new Map([...candidateCategoryRows,...searchCandidateRows]
+  .map(row=>[String(row.id),row])).values()];
+const arabicDynamic=await Promise.all(arabicCandidateRows.map(async row=>{
+  const result=await get("/shows/shows/dynamic/"+encodeURIComponent(String(row.id)));
+  return {categoryItem:{id:row.id,title:titleOf(row),type:row.type??row.show_type??null},
+    ...extractDynamic(result,"arabic-category-or-title-search")};
 }));
-
 const report = {
   generatedAt: new Date().toISOString(),
   base,
@@ -183,7 +177,7 @@ const report = {
   },
   arabicMultiSeasonSample: {
     categoryId: 34, pages,
-    pageSummaries: arabicRowsByPage.map(({page,status,pagination,rowCount}) => ({page,status,pagination,rowCount})),
+    pageSummaries: arabicAllPages.map(p=>({page:p.page,status:p.status,pagination:p.json?.pagination??null,rowCount:findRows(p.json).length})),
     categorySeriesCount: arabicRows.length,
     duplicateTitleGroups: duplicateGroups,
     explicitSecondSeasonTitles: explicitSecondSeason.map(row => ({id:row.id,title:titleOf(row)})),
@@ -207,7 +201,7 @@ console.log("FOREIGN_SEASON_AUDIT " + JSON.stringify({
 }));
 console.log("ARABIC_MULTI_SEASON_AUDIT " + JSON.stringify({
   categorySeriesCount:arabicRows.length,
-  duplicateTitleGroups,explicitSecondSeasonTitles:report.arabicMultiSeasonSample.explicitSecondSeasonTitles,
+  duplicateTitleGroups:report.arabicMultiSeasonSample.duplicateTitleGroups,explicitSecondSeasonTitles:report.arabicMultiSeasonSample.explicitSecondSeasonTitles,
   searchResults,candidateCount:arabicCandidateRows.length,
   results:arabicDynamic.map(x=>({
     id:x.categoryItem.id,title:x.postInfo?.title||x.categoryItem.title,
