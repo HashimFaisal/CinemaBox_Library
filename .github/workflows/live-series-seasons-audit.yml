@@ -23,11 +23,32 @@ jobs:
           node-version: 22
       - name: Inspect published season metadata
         run: node scripts/live-series-seasons-audit.mjs
+      - name: Capture raw posts endpoint responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/posts-v1-audit
+          BASE="https://pucinema.albox.co"
+          capture() {
+            local label="$1"
+            local url="$2"
+            local body="artifacts/posts-v1-audit/${label}.json"
+            local status
+            status="$(curl --connect-timeout 20 --max-time 60 -sS -o "$body" -w "%{http_code}" "$url" || true)"
+            printf '%s\n' "$status" > "artifacts/posts-v1-audit/${label}.http"
+            printf '%s HTTP %s\n' "$label" "$status"
+            cat "$body"
+            printf '\n'
+          }
+          capture "control_dynamic_17950" "$BASE/api/v4/shows/shows/dynamic/17950"
+          capture "posts_v1_17950" "$BASE/api/v1/posts/17950"
+          capture "posts_v1_19880" "$BASE/api/v1/posts/19880"
+          capture "posts_v1_14132" "$BASE/api/v1/posts/14132"
       - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cinemabox-season-list-audit
-          path: artifacts/cinemabox-season-list-audit.json
+          path: |\n            artifacts/cinemabox-season-list-audit.json\n            artifacts/posts-v1-audit/
           if-no-files-found: warn
           retention-days: 7
