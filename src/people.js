@@ -100,7 +100,10 @@ export function buildPerson(p, now = Date.now()) {
   const bioAr = str(p.biography);
   const bioEn = bioAr ? null : englishBio(p);
   const works = filmography(p.combined_credits);
-  const years = works.map((w) => w.year).filter(Boolean);
+  // Archive footage can carry dates before the person was born: ignore them.
+  const born = Number(String(p.birthday || "").slice(0, 4)) || 0;
+  const thisYear = new Date(now).getUTCFullYear();
+  const years = works.map((w) => w.year).filter((y) => y && y >= born && y <= thisYear);
   const department = str(p.known_for_department);
   const professions = new Set();
   if (department) professions.add(department);
@@ -113,7 +116,7 @@ export function buildPerson(p, now = Date.now()) {
     }
   }
   return {
-    v: 1,
+    v: 2,
     id: p.id,
     name: str(p.name),
     alsoKnownAs: (Array.isArray(p.also_known_as) ? p.also_known_as : []).filter((n) => typeof n === "string" && n.trim()).slice(0, 12),
@@ -160,7 +163,7 @@ export async function resolvePerson({ tmdb, store, id, now = new Date() }) {
   } catch {
     record = null;
   }
-  if (!record || record.v !== 1) {
+  if (!record || record.v !== 2) {
     const p = await tmdb.person(id);
     if (!p || !Number.isInteger(p.id)) return null;
     record = buildPerson(p, now.getTime());

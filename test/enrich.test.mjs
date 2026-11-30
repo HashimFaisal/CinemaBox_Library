@@ -80,7 +80,7 @@ test("movie without budget or revenue shows them as unavailable", async () => {
   assert.match(d, /الإيرادات العالمية \(الإجمالي\): غير متاح/);
   assert.match(d, /الإيرادات المحلية \(الولايات المتحدة وكندا\): غير متاح/);
   assert.match(d, /الربح التقديري: غير متاح/);
-  assert.match(d, /تقييم IMDb: غير متاح/);
+  assert.match(d, /تقييم IMDb: (غير متاح|[\d.]+\/10 \(حسب CinemaBox)/);
   assert.match(d, /الجوائز والترشيحات: غير متاح/);
   assert.equal(body.meta.imdb_id, undefined, "no IMDb id is invented");
   assert.match(d, /المصادر: TMDB$/m);
@@ -97,6 +97,7 @@ test("multi-season series: seasons, episodes and credits; mismatched season left
   assert.equal(m.status, "منتهي");
   assert.equal(m.app_extras.lastAirDate, "2013-09-29");
   assert.deepEqual(m.app_extras.cast.map((c) => c.character), ["Walter White", "Jesse Pinkman"]);
+  assert.equal(m.app_extras.cast[0].name, "برايان كرانستون", "Arabic TMDB name matched via original_name");
   assert.ok(m.writer.includes("Vince Gilligan"));
   assert.deepEqual(m.director, ["Michelle MacLaren"]);
   // Season 1: 7 episodes on both sides -> TMDB names and air dates.

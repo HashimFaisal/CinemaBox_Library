@@ -67,7 +67,9 @@ function castOverlap(cbxNames, tmdbNames) {
 
 function creditNames(details, kind) {
   const list = kind === "tv" ? details?.aggregate_credits?.cast : details?.credits?.cast;
-  return (Array.isArray(list) ? list : []).map((c) => c?.name).filter(Boolean);
+  // Credits are requested in Arabic: `name` may be transliterated, while
+  // `original_name` keeps the name as credited (usually Latin script).
+  return (Array.isArray(list) ? list : []).flatMap((c) => [c?.name, c?.original_name]).filter(Boolean);
 }
 
 // What CinemaBox says about the title (input of the matcher).
