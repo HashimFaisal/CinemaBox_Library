@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CinemaBox Library • صفحة الشخص</title>
+<link rel="stylesheet" href="/meta.css">
+</head>
+<body>
+<div class="hero" id="hero"></div>
+<main id="root"><div class="state">جاري التحميل...</div></main>
+<script src="/meta-common.js"></script>
+<script>
+(async () => {
+  const { el, fact, img, params, state, load, attribution, date, NA, job } = window.CBX;
+  const root = document.getElementById("root");
+  const id = params.get("id") || "";
+  if (!/^\d+$/.test(id)) return state(root, "معرّف الشخص غير صحيح.");
+  let res;
+  try { res = await load(`/api/person/${id}.json`); } catch (_) { return state(root, "تعذر الاتصال بالمكتبة."); }
+  if (res.status === 404) return state(root, "الشخص غير موجود.");
+  if (res.status === 503) return state(root, "نظام المعلومات الإضافية غير مفعّل على هذا الخادم.");
+  if (res.status !== 200 || !res.body) return state(root, "تعذر تحميل البيانات من المصدر الآن، حاول لاحقاً.");
+  const p = res.body.person;
+  document.title = `${p.name} • CinemaBox Library`;
+
+  const ageText = p.age === null || p.age === undefined ? null : p.deathday ? `${p.age} سنة (عند الوفاة)` : `${p.age} سنة`;
+  const head = el("div", { class: "head" },
+    img(p.photo, p.name, "round"),
+    el("div", {},
+      el("h1", { text: p.name }),
+      p.alsoKnownAs.length ? el("div", { class: "sub", text: `يُعرف أيضاً باسم: ${p.alsoKnownAs.slice(0, 5).join("، ")}` }) : null,
+      el("div", { class: "chips" }, p.professions.map((x) => el("span", { class: "chip", text: x }))),
+    ),
+  );
+  const place = p.placeOfBirth;
+  const facts = el("div", { class: "facts" },
+    fact("الاسم المعروف", p.name),
+    fact("الاسم الكامل", null, "غير منشور في المصدر بشكل منفصل"),
+    fact("تاريخ الميلاد", p.birthday),
+    p.deathday ? fact("تاريخ الوفاة", p.deathday) : null,
+    fact("العمر", ageText, p.age !== null && !p.deathday ? "محسوب تلقائياً حسب تاريخ اليوم" : null),
+    fact("مكان الولادة", place ? place.full : null),
+    fact("مدينة الولادة", place ? place.city : null),
+    fact("دولة الولادة", place ? place.country : null),
+    fact("الجنسية", p.nationality, "غير موثقة في المصدر"),
+    fact("مكان الإقامة الحالي", p.residence, "لا يُعرض إلا إذا نُشر علناً من مصدر موثوق"),
+    fact("مجال الشهرة", p.knownFor),
+    fact("سنوات النشاط", p.activeYears ? `${p.activeYears.from} – ${p.activeYears.to}` : null, "حسب تواريخ الأعمال المسجلة"),
+    fact("عدد الأعمال", `${p.counts.movies} فيلم • ${p.counts.series} مسلسل`),
+    fact("في مكتبة CinemaBox", `${p.inLibrary} عمل`),
+  );
+  const bio = p.biography
+    ? el("div", {}, el("div", { class: "bio", text: p.biography }), p.biographyLanguage === "en" ? el("p", { class: "note", text: "السيرة غير متوفرة بالعربية؛ النص المعروض بالإنجليزية من المصدر." }) : null)
+    : el("div", { class: "na", text: "السيرة الذاتية غير متاحة في المصدر." });
+
+  const grid = el("div", { class: "works" });
+  const tabs = el("div", { class: "tabs" });
+  const filters = [["all", "الكل"], ["lib", "في المكتبة"], ["movie", "أفلام"], ["series", "مسلسلات"], ["crew", "خلف الكاميرا"]];
+  let current = "all";
+  const render = () => {
+    const list = p.filmography.filter((w) =>
+      current === "all" ? true : current === "lib" ? w.cbxId : current === "crew" ? w.jobs.length : w.type === current);
+    grid.replaceChildren(...(list.length ? list.map((w) => {
+      const href = w.cbxId ? `/title.html?type=${w.type}&id=${w.cbxId}` : `https://www.themoviedb.org/${w.kind}/${w.tmdbId}`;
+      const role = [w.characters.length ? `بدور ${w.characters.join(" / ")}` : null, w.jobs.length ? w.jobs.map(job).join("، ") : null].filter(Boolean).join(" • ");
+      return el("a", { class: "work", href, ...(w.cbxId ? {} : { target: "_blank", rel: "noopener" }) },
+        img(w.poster, w.title),
+        el("div", { class: "t", text: w.title || NA }),
+        el("div", { class: "m" },
+          el("span", { class: w.cbxId ? "badge" : "badge out", text: w.cbxId ? "في المكتبة" : "خارج المكتبة" }), " ",
+          [w.type === "movie" ? "فيلم" : "مسلسل", w.year || "سنة غير متاحة", w.rating ? `★ ${w.rating}` : null].filter(Boolean).join(" • ")),
+        role ? el("div", { class: "m", text: role }) : null,
+        w.episodes ? el("div", { class: "m", text: `${w.episodes} حلقة` }) : null,
+      );
+    }) : [el("div", { class: "na", text: "لا توجد أعمال في هذا التصنيف." })]));
+    for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.f === current));
+  };
+  for (const [f, label] of filters) {
+    const b = el("button", { type: "button", "data-f": f, text: label });
+    b.addEventListener("click", () => { current = f; render(); });
+    tabs.append(b);
+  }
+  render();
+
+  root.replaceChildren(head,
+    el("h2", { text: "المعلومات الشخصية" }), facts,
+    el("h2", { text: "السيرة الذاتية" }), bio,
+    el("h2", { text: "الأعمال (Filmography)" }), tabs, grid,
+    el("p", { class: "note" }, `آخر تحديث: ${date(p.updatedAt)} • المصدر: `, el("a", { href: p.sources.tmdb, target: "_blank", rel: "noopener" }, "TMDB"),
+      p.imdbId ? " • " : null, p.imdbId ? el("a", { href: `https://www.imdb.com/name/${p.imdbId}/`, target: "_blank", rel: "noopener" }, "IMDb") : null),
+    attribution());
+})();
+</script>
+</body>
+</html>

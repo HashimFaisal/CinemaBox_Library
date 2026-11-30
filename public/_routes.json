@@ -1,5 +1,21 @@
 {
   "version": 1,
-  "include": ["/*"],
-  "exclude": ["/", "/index.html", "/logo.png", "/sync", "/sync.html", "/check", "/check.html"]
+  "include": [
+    "/*"
+  ],
+  "exclude": [
+    "/",
+    "/index.html",
+    "/logo.png",
+    "/sync",
+    "/sync.html",
+    "/check",
+    "/check.html",
+    "/title.html",
+    "/title",
+    "/person.html",
+    "/person",
+    "/meta.css",
+    "/meta-common.js"
+  ]
 }

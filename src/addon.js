@@ -1,10 +1,16 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
-import { resolveMeta } from "./meta.js";
+import { resolveCast, resolveMeta } from "./meta.js";
+import { enrichKey, enrichTitle, imdbXrefKey, loadEnrichment } from "./enrich.js";
+import { titleVariants } from "./linker.js";
+import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
+import { createOmdb } from "./omdb.js";
+import { resolvePerson } from "./people.js";
+import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { createStore, memoryStore } from "./store.js";
 
@@ -14,7 +20,9 @@ const CORS = {
   "Access-Control-Allow-Headers": "*",
 };
 
-export function buildManifest(origin = "") {
+// options.imdb: also answer meta requests for IMDb ids (tt...) of titles that
+// are verified to exist in CinemaBox (enabled only with a TMDB key).
+export function buildManifest(origin = "", { imdb = false } = {}) {
   const catalogs = [
     ...HOME_CATALOGS.map((c) => ({
       type: c.type,
@@ -49,7 +57,7 @@ export function buildManifest(origin = "") {
     description: "كتالوجات وبيانات أفلام ومسلسلات CinemaBox (العربية) لتطبيق Nuvio: الرئيسية، الاستكشاف حسب القسم والتصنيف، والبحث. إضافة بيانات فقط؛ التشغيل عبر إضافة CinemaBox.",
     types: ["movie", "series"],
     idPrefixes: [ID_PREFIX],
-    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: [ID_PREFIX] }],
+    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? [ID_PREFIX, "tt"] : [ID_PREFIX] }],
     catalogs,
     behaviorHints: { configurable: false, configurationRequired: false },
   };
@@ -96,7 +104,15 @@ function stripJson(segment) {
 //   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
 //   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
 //   /_cbx/sync/next.json?total=N  (which series the plugin should read next)
-async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams()) {
+async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams(), sources = {}) {
+  if (parts[1] === "enrich" && parts.length === 4) {
+    const type = parts[2];
+    const showId = Number(stripJson(parts[3]));
+    if ((type !== "movie" && type !== "series") || !Number.isInteger(showId) || showId <= 0) return null;
+    if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 404);
+    const { record } = await runEnrichment(client, store, sources, type, showId);
+    return json({ record }, 200, record.none ? Math.round(ENRICH.ttl.edge / 2) : ENRICH.ttl.edge);
+  }
   if (parts[1] === "report" && parts.length === 4) {
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
@@ -140,15 +156,82 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
   return null;
 }
 
+// Stored record, or link + build now (internal invocation / inline in tests).
+async function runEnrichment(client, store, sources, type, showId, details = null) {
+  const stored = await store.get(enrichKey(type, showId));
+  if (stored && stored.v === 1) return { record: stored };
+  const d = details || (await client.details(showId));
+  if (!d?.post_info) throw new NotFoundError();
+  if (addonType(d.post_info.type) !== type) throw new NotFoundError("type_mismatch");
+  const cast = await resolveCast(client, store, showId, d);
+  return enrichTitle({ client, tmdb: sources.tmdb, omdb: sources.omdb, store, type, cbxId: showId, details: d, castNames: cast.map((c) => c.name) });
+}
+
+const sameTitle = (a, b) => {
+  const wanted = new Set(titleVariants(a));
+  return titleVariants(b).some((v) => wanted.has(v));
+};
+
+// IMDb id -> CinemaBox id. Verified cross-reference first; otherwise TMDB
+// find + CinemaBox search + the same forward verification as enrichment.
+// Returns the show id or null. Negative results are remembered.
+async function resolveImdb(client, store, sources, type, imdbId) {
+  const key = imdbXrefKey(imdbId);
+  const ref = await store.get(key);
+  if (ref?.cbx && ref.type === type) return ref.cbx;
+  if (ref?.none || ref?.cbx) return null;
+  if (!sources.tmdb) return null;
+  const found = await sources.tmdb.findImdb(imdbId, "en-US");
+  const hit = (type === "movie" ? found?.movie_results : found?.tv_results)?.[0];
+  if (!hit) {
+    await store.put(key, { none: true }, ENRICH.ttl.none);
+    return null;
+  }
+  const titles = [hit.title, hit.name, hit.original_title, hit.original_name].filter(Boolean);
+  const year = Number(String(hit.release_date || hit.first_air_date || "").slice(0, 4)) || null;
+  const candidates = new Map();
+  for (const q of new Set(titles)) {
+    const data = await client.search({ q, type: upstreamType(type), page: 1, pageSize: 20 });
+    for (const item of Array.isArray(data?.results) ? data.results : []) {
+      if (addonType(item?.type) !== type || !titles.some((t) => sameTitle(t, item?.title))) continue;
+      const id = Number(item.id);
+      if (Number.isInteger(id) && id > 0) candidates.set(id, item);
+    }
+  }
+  for (const id of [...candidates.keys()].slice(0, 3)) {
+    const card = cardFromDetails(await client.details(id).catch(() => null));
+    if (year && card?.year && Math.abs(card.year - year) > 1) continue;
+    const { record } = await runEnrichment(client, store, sources, type, id).catch(() => ({ record: null }));
+    if (record?.ids?.imdb === imdbId) return id;
+  }
+  await store.put(key, { none: true }, ENRICH.ttl.none);
+  return null;
+}
+
+function withDeadline(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
+}
+
 // options.fetchImpl: upstream fetch (tests). options.selfFetch: how internal
 // endpoints of this addon are called (defaults to global fetch of the same origin).
-export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
+// options.sourceFetch: fetch used for TMDB / OMDb (tests).
+export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedStore } = {}) {
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
   let memory = null;
 
-  async function handle(request, env = {}) {
+  async function handle(request, env = {}, ctx = null) {
     const client = createClient({ ...(fetchImpl ? { fetchImpl } : {}), state: clientState });
+    const credentials = tmdbCredentials(env);
+    const extFetch = sourceFetch || ((...args) => fetch(...args));
+    const sources = {
+      tmdb: createTmdb({ credentials, fetchImpl: extFetch }),
+      omdb: credentials ? createOmdb({ apiKey: env?.OMDB_API_KEY, fetchImpl: extFetch }) : null,
+    };
+    const background = (promise) => {
+      if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
+    };
     const store = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
@@ -158,18 +241,19 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
     const parts = url.pathname.split("/").filter(Boolean);
 
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "manifest.json")) {
-      return json(buildManifest(url.origin), 200, CACHE.manifest);
+      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb) }), 200, CACHE.manifest);
     }
     if (parts.length === 1 && parts[0] === "health") {
-      return json({ ok: true, version: ADDON_VERSION }, 200, 0);
+      return json({ ok: true, version: ADDON_VERSION, enrichment: { tmdb: Boolean(sources.tmdb), omdb: Boolean(sources.omdb) } }, 200, 0);
     }
 
     if (parts[0] === "_cbx") {
       try {
-        const res = await handleInternal(client, store, parts, url.origin, url.searchParams);
+        const res = await handleInternal(client, store, parts, url.origin, url.searchParams, sources);
         if (res) return res;
       } catch (err) {
-        if (err instanceof UpstreamError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
+        if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
         return json({ error: "internal_error" }, 500);
       }
       return json({ error: "not_found" }, 404);
@@ -184,6 +268,72 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
         ? (path) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json" } }), env)
         : null;
     };
+
+    // Enrichment for meta responses: stored record, or the internal invocation
+    // (inline without selfFetch in tests), bounded by ENRICH.waitMs.
+    const enrichmentFor = (waitMs = ENRICH.waitMs) =>
+      sources.tmdb
+        ? (showId, type, details) => {
+            const fanout = fanoutFor();
+            return loadEnrichment({
+              store,
+              type,
+              cbxId: showId,
+              enabled: true,
+              waitMs,
+              background,
+              fanout,
+              inline: fanout ? null : () => runEnrichment(client, store, sources, type, showId, details),
+            });
+          }
+        : null;
+
+    if (parts[0] === "api") {
+      try {
+        return await handleApi(parts);
+      } catch (err) {
+        if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
+        if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        return json({ error: "internal_error" }, 500);
+      }
+    }
+
+    // Web pages API (public/title.html, public/person.html):
+    //   /api/title/{movie|series}/cbx_N.json  CinemaBox basics + enrichment record
+    //   /api/person/{tmdbPersonId}.json      person record + filmography
+    async function handleApi(p) {
+      if (p[1] === "person" && p.length === 3) {
+        const id = Number(stripJson(p[2]));
+        if (!Number.isInteger(id) || id <= 0) return json({ error: "not_found" }, 404);
+        if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 503);
+        const person = await resolvePerson({ tmdb: sources.tmdb, store, id });
+        if (!person) return json({ error: "not_found" }, 404);
+        return json({ person }, 200, 6 * 3600, 3600);
+      }
+      if (p[1] === "title" && p.length === 4) {
+        const type = p[2];
+        const showId = parseContentId(safeDecode(stripJson(p[3])));
+        if ((type !== "movie" && type !== "series") || !showId) return json({ error: "not_found" }, 404);
+        const details = await client.details(showId);
+        if (!details?.post_info || addonType(details.post_info.type) !== type) return json({ error: "not_found" }, 404);
+        const m = toMeta(details, type, type === "series" ? [] : null) || {};
+        const basics = {
+          id: `cbx_${showId}`,
+          type,
+          name: m.name || null,
+          poster: m.poster || null,
+          background: m.background || null,
+          description: m.description || null,
+          year: m.releaseInfo || null,
+          genres: m.genres || [],
+          rating: m.imdbRating || null,
+        };
+        const enrich = enrichmentFor(8000);
+        const { record, pending } = enrich ? await enrich(showId, type, details) : { record: null, pending: false };
+        return json({ title: basics, enrichment: { enabled: Boolean(sources.tmdb), record, pending } }, 200, pending ? 60 : 3600, 600);
+      }
+      return json({ error: "not_found" }, 404);
+    }
 
     const [resource, rawType, ...rest] = parts;
     const type = safeDecode(rawType || "");
@@ -202,8 +352,21 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
       }
 
       if (resource === "meta" && rest.length === 1) {
-        const id = safeDecode(stripJson(rest[0]));
-        const { meta, complete } = await resolveMeta(client, store, type, id, { fanout: fanoutFor() });
+        let id = safeDecode(stripJson(rest[0]));
+        if (/^tt\d+$/.test(id)) {
+          // IMDb id (title opened from a TMDB/IMDb source, e.g. an actor page).
+          if (!sources.tmdb) return json({ error: "not_found" }, 404);
+          const lookup = resolveImdb(client, store, sources, type, id).catch(() => null);
+          background(lookup);
+          const showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
+          if (!showId) return json({ error: "not_found" }, 404, showId === undefined ? 0 : 600);
+          id = `cbx_${showId}`;
+        }
+        const { meta, complete } = await resolveMeta(client, store, type, id, {
+          fanout: fanoutFor(),
+          enrichment: enrichmentFor(),
+          titleUrl: `${url.origin}/title.html?type=${type}&id=${encodeURIComponent(id)}`,
+        });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }
     } catch (err) {

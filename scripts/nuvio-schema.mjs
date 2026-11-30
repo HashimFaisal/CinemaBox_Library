@@ -76,16 +76,25 @@ export function validateMetaResponse(body, type, id) {
   if (!isNonEmptyString(meta.name)) p.push("meta.name");
   p.push(...validateCommonMeta(meta, "meta"));
   if (meta.runtime !== undefined && !/^\d+ min$/.test(meta.runtime)) p.push("meta.runtime format");
-  if (meta.cast !== undefined && (!Array.isArray(meta.cast) || !meta.cast.every(isNonEmptyString))) p.push("meta.cast");
+  for (const f of ["cast", "director", "writer"]) {
+    if (meta[f] !== undefined && (!Array.isArray(meta[f]) || !meta[f].every(isNonEmptyString))) p.push(`meta.${f}`);
+  }
+  if (meta.imdb_id !== undefined && !/^tt\d+$/.test(meta.imdb_id)) p.push("meta.imdb_id");
   for (const t of meta.trailers || []) if (!/^[A-Za-z0-9_-]{11}$/.test(t?.source || "") || t?.type !== "Trailer") p.push("meta.trailers");
   const extras = meta.app_extras;
   if (extras !== undefined) {
     if (typeof extras !== "object" || Array.isArray(extras)) p.push("app_extras object");
     if (extras?.certification !== undefined && typeof extras.certification !== "string") p.push("app_extras.certification");
-    for (const c of extras?.cast || []) {
-      if (!isNonEmptyString(c?.name)) p.push("app_extras.cast.name");
-      if (c?.photo !== undefined && !isHttps(c.photo)) p.push("app_extras.cast.photo");
+    for (const group of ["cast", "directors", "writers"]) {
+      if (extras?.[group] !== undefined && !Array.isArray(extras[group])) p.push(`app_extras.${group} array`);
+      for (const c of extras?.[group] || []) {
+        if (!isNonEmptyString(c?.name)) p.push(`app_extras.${group}.name`);
+        if (c?.photo !== undefined && !isHttps(c.photo)) p.push(`app_extras.${group}.photo`);
+        if (c?.character !== undefined && !isNonEmptyString(c.character)) p.push(`app_extras.${group}.character`);
+        if (c?.tmdbId !== undefined && !(Number.isInteger(c.tmdbId) && c.tmdbId > 0)) p.push(`app_extras.${group}.tmdbId`);
+      }
     }
+    if (extras?.lastAirDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(extras.lastAirDate)) p.push("app_extras.lastAirDate");
     if (extras?.seasonPosters !== undefined) {
       for (const [k, v] of Object.entries(extras.seasonPosters)) if (!/^\d+$/.test(k) || !isHttps(v)) p.push("app_extras.seasonPosters");
     }

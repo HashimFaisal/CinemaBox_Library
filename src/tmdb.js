@@ -1,0 +1,85 @@
+// Minimal TMDB (The Movie Database) API v3 client used by the metadata
+// enrichment layer. Every method performs exactly one request. A client is
+// created per invocation and counts its requests (Cloudflare subrequest limit).
+//
+// Authentication (Cloudflare Pages environment variables / secrets):
+//   TMDB_API_KEY        v3 API key  (sent as ?api_key=)
+//   TMDB_ACCESS_TOKEN   v4 read access token (sent as Authorization: Bearer)
+// Without either the enrichment layer is disabled and the addon behaves exactly
+// like before.
+//
+// This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+import { ENRICH } from "./config.js";
+
+export const TMDB_BASE = "https://api.themoviedb.org/3";
+export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/";
+
+export class TmdbError extends Error {
+  constructor(message, status = 502) {
+    super(message);
+    this.name = "TmdbError";
+    this.status = status;
+  }
+}
+
+export function tmdbCredentials(env = {}) {
+  const apiKey = typeof env?.TMDB_API_KEY === "string" ? env.TMDB_API_KEY.trim() : "";
+  const token = typeof env?.TMDB_ACCESS_TOKEN === "string" ? env.TMDB_ACCESS_TOKEN.trim() : "";
+  if (!apiKey && !token) return null;
+  return { apiKey, token };
+}
+
+// TMDB image URL (w185 profile, w342 poster, w780 backdrop...). null for empty paths.
+export function tmdbImage(path, size = "w342") {
+  if (typeof path !== "string" || !path.startsWith("/")) return null;
+  return `${TMDB_IMAGE_BASE}${size}${path}`;
+}
+
+export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutMs = ENRICH.tmdbTimeoutMs, budget = ENRICH.tmdbBudget } = {}) {
+  if (!credentials) return null;
+  let used = 0;
+
+  async function get(path, params = {}) {
+    if (used >= budget) throw new TmdbError("tmdb_budget_exhausted", 503);
+    used++;
+    const query = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") query.set(k, String(v));
+    const headers = { Accept: "application/json" };
+    if (credentials.apiKey) query.set("api_key", credentials.apiKey);
+    else headers.Authorization = `Bearer ${credentials.token}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchImpl(`${TMDB_BASE}/${path}?${query}`, { headers, signal: controller.signal });
+      if (res.status === 404) return null;
+      if (res.status === 401) throw new TmdbError("tmdb_unauthorized", 401);
+      if (!res.ok) throw new TmdbError(`tmdb_http_${res.status}`);
+      try {
+        return JSON.parse(await res.text());
+      } catch {
+        throw new TmdbError("tmdb_invalid_json");
+      }
+    } catch (err) {
+      if (err instanceof TmdbError) throw err;
+      throw new TmdbError(err?.name === "AbortError" ? "tmdb_timeout" : "tmdb_unreachable");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    get,
+    used: () => used,
+    remaining: () => Math.max(0, budget - used),
+    // kind: "movie" | "tv"
+    search: (kind, query, language) => get(`search/${kind}`, { query, language, include_adult: "false", page: 1 }),
+    movie: (id, language = "ar") =>
+      get(`movie/${id}`, { language, append_to_response: "credits,external_ids,translations" }),
+    tv: (id, language = "ar") =>
+      get(`tv/${id}`, { language, append_to_response: "aggregate_credits,external_ids,translations" }),
+    tvSeason: (id, season, language = "ar") => get(`tv/${id}/season/${season}`, { language }),
+    person: (id, language = "ar") => get(`person/${id}`, { language, append_to_response: "combined_credits,external_ids,translations" }),
+    findImdb: (imdbId, language = "ar") => get(`find/${imdbId}`, { external_source: "imdb_id", language }),
+  };
+}

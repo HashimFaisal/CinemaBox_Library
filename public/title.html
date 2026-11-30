@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CinemaBox Library • تفاصيل العمل</title>
+<link rel="stylesheet" href="/meta.css">
+</head>
+<body>
+<div class="hero" id="hero"></div>
+<main id="root"><div class="state">جاري التحميل...</div></main>
+<script src="/meta-common.js"></script>
+<script>
+(async () => {
+  const { el, fact, img, money, nf, params, state, load, attribution, date, NA, job } = window.CBX;
+  const root = document.getElementById("root");
+  const type = params.get("type") === "series" ? "series" : "movie";
+  const id = params.get("id") || "";
+  if (!/^cbx_\d+$/.test(id)) return state(root, "معرّف العمل غير صحيح.");
+  let res;
+  try { res = await load(`/api/title/${type}/${id}.json`); } catch (_) { return state(root, "تعذر الاتصال بالمكتبة."); }
+  if (res.status === 404) return state(root, "العمل غير موجود في المكتبة.");
+  if (res.status !== 200 || !res.body) return state(root, "تعذر تحميل البيانات، حاول لاحقاً.");
+  const t = res.body.title;
+  const enr = res.body.enrichment || {};
+  const r = enr.record && !enr.record.none ? enr.record : null;
+  document.title = `${t.name} • CinemaBox Library`;
+  const bg = (r && r.backdrop) || t.background;
+  if (bg) document.getElementById("hero").style.backgroundImage = `url("${bg.replace(/"/g, "")}")`;
+
+  const head = el("div", { class: "head" },
+    img(t.poster || (r && r.poster), t.name, "poster"),
+    el("div", {},
+      el("h1", { text: (r && r.titles.ar) || t.name }),
+      r && r.titles.en && r.titles.en !== ((r && r.titles.ar) || t.name) ? el("div", { class: "sub", text: r.titles.en }) : null,
+      r && r.titles.original && r.titles.original !== r.titles.en ? el("div", { class: "sub", text: `الاسم الأصلي: ${r.titles.original}` }) : null,
+      el("div", { class: "sub", text: [type === "movie" ? "فيلم" : "مسلسل", t.year, r && r.runtime ? `${r.runtime} دقيقة${type === "series" ? " للحلقة" : ""}` : null].filter(Boolean).join(" • ") }),
+      el("div", { class: "chips" }, ((r && r.genres.length ? r.genres : t.genres) || []).map((g) => el("span", { class: "chip", text: g }))),
+    ),
+  );
+  const parts = [head];
+  const story = [t.description, r && r.overview && r.overview !== t.description ? r.overview : null].filter(Boolean);
+  parts.push(el("h2", { text: "القصة" }), story.length ? el("div", { class: "bio", text: story.join("\n\n") }) : el("div", { class: "na", text: NA }));
+
+  if (!enr.enabled) {
+    parts.push(el("p", { class: "note", text: "نظام المعلومات الإضافية غير مفعّل على هذا الخادم (لم يُضبط مفتاح TMDB)." }));
+  } else if (!r) {
+    parts.push(el("p", { class: "note", text: enr.pending ? "المعلومات الإضافية قيد التحضير، أعد فتح الصفحة بعد لحظات." : enr.record && enr.record.none ? "لم يُعثر على تطابق موثّق لهذا العمل في TMDB، لذلك لا تُعرض معلومات إضافية تجنباً لعرض بيانات عمل آخر." : "تعذر تحميل المعلومات الإضافية الآن." }));
+  } else {
+    const m = r.money || {};
+    const rating = (x) => (x && x.value ? `${x.value}/10${x.votes ? ` • ${nf.format(x.votes)} صوت` : ""}` : null);
+    const facts = [
+      fact("الحالة", r.statusAr),
+      fact(type === "movie" ? "تاريخ الإصدار" : "بداية العرض", r.released),
+      type === "series" ? fact("آخر عرض", r.lastAirDate) : null,
+      type === "series" ? fact("المواسم / الحلقات", r.numberOfSeasons ? `${r.numberOfSeasons} مواسم • ${r.numberOfEpisodes ?? "?"} حلقة` : null) : null,
+      fact("بلد الإنتاج", r.countries.join("، ")),
+      fact("اللغة الأصلية", r.originalLanguage),
+      fact("تقييم IMDb", rating(r.ratings.imdb)),
+      fact("تقييم TMDB", rating(r.ratings.tmdb)),
+      ...(type === "movie" ? [
+        fact("الميزانية", money(m.budget)),
+        fact("الإيرادات العالمية (الإجمالي)", money(m.revenue)),
+        fact("الإيرادات المحلية", money(m.domestic), "الولايات المتحدة وكندا"),
+        fact("الربح التقديري", m.profit !== null && m.profit !== undefined ? money(m.profit) : null, "الإيرادات العالمية ناقص الميزانية. تقدير وليس صافي الربح (لا يشمل التسويق وحصص دور العرض)."),
+      ] : [fact("الميزانية والإيرادات", null, "لا تنشرها المصادر المستخدمة للمسلسلات")]),
+      fact("شركات الإنتاج", r.companies.map((c) => c.name).join("، ")),
+      type === "series" ? fact("القنوات / المنصات", r.networks.map((n) => n.name).join("، ")) : null,
+      fact("شركات التوزيع", null),
+      fact("الجوائز والترشيحات", r.awards),
+    ];
+    parts.push(el("h2", { text: "معلومات العمل" }), el("div", { class: "facts" }, facts));
+
+    const personCard = (p, line) =>
+      el("a", { class: "person", href: `/person.html?id=${p.id}` }, img(p.photo, p.name), el("div", { class: "n", text: p.name }), line ? el("div", { class: "c", text: line }) : null);
+    if (r.cast.length) parts.push(el("h2", { text: "طاقم التمثيل" }), el("div", { class: "people" }, r.cast.map((c) => personCard(c, c.character ? `بدور ${c.character}` : null))));
+    else parts.push(el("h2", { text: "طاقم التمثيل" }), el("div", { class: "na", text: NA }));
+    const crew = [
+      ["الإخراج", r.directors],
+      ["الكتابة وصناعة العمل", r.writers],
+      ["الإنتاج", r.producers],
+    ];
+    for (const [label, list] of crew) {
+      parts.push(el("h2", { text: label }), list.length ? el("div", { class: "people" }, list.map((p) => personCard(p, p.job && p.job !== "Director" ? job(p.job) : p.episodes ? `${p.episodes} حلقة` : null))) : el("div", { class: "na", text: NA }));
+    }
+    if (type === "series" && r.seasons && r.seasons.length) {
+      const box = el("div", { class: "list" });
+      for (const s of r.seasons) {
+        const eps = (r.episodes && r.episodes[s.number]) || [];
+        box.append(el("details", {},
+          el("summary", { text: `${s.name || `الموسم ${s.number}`} — ${s.episodeCount ?? "?"} حلقة${s.airDate ? ` • \u2066${s.airDate}\u2069` : ""}` }),
+          s.overview ? el("p", { class: "note", text: s.overview }) : null,
+          eps.length ? el("ol", { class: "eps" }, eps.map((e) => el("li", { value: e.e, text: `${e.name || `الحلقة ${e.e}`}${e.airDate ? ` — \u2066${e.airDate}\u2069` : ""}` }))) : el("div", { class: "na", text: "تفاصيل الحلقات غير متاحة" }),
+        ));
+      }
+      parts.push(el("h2", { text: "المواسم والحلقات" }), box);
+    }
+    parts.push(el("p", { class: "note" },
+      `آخر تحديث: ${date(r.updatedAt)} • المصادر: `,
+      el("a", { href: r.sources.tmdb, target: "_blank", rel: "noopener" }, "TMDB"),
+      r.sources.imdb ? " • " : null,
+      r.sources.imdb ? el("a", { href: r.sources.imdb, target: "_blank", rel: "noopener" }, "IMDb") : null,
+      r.sources.omdb ? " (تقييم IMDb والإيرادات المحلية عبر OMDb)" : null,
+    ));
+  }
+  parts.push(attribution());
+  root.replaceChildren(...parts);
+})();
+</script>
+</body>
+</html>
