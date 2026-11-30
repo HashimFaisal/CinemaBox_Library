@@ -56,7 +56,7 @@ export function validateCatalogResponse(body, catalogType) {
   const ids = new Set();
   body.metas.forEach((m, i) => {
     const where = `metas[${i}]`;
-    if (!/^cbx_\d+$/.test(m?.id || "")) p.push(`${where}.id`);
+    if (!/^(cbx_\d+|tt\d{5,}|tmdb:\d+)$/.test(m?.id || "")) p.push(`${where}.id`);
     if (m?.type !== "movie" && m?.type !== "series") p.push(`${where}.type`);
     if (!isNonEmptyString(m?.name)) p.push(`${where}.name`);
     if (ids.has(m?.id)) p.push(`${where} duplicate id ${m.id}`);

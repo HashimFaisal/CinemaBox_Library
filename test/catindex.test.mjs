@@ -4,12 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { HOME_CATALOGS } from "../src/config.js";
-import { orderEntries } from "../src/catindex.js";
+import { indexKey, lookupList, orderEntries } from "../src/catindex.js";
 import { memoryStore } from "../src/store.js";
 
 const ms = (y) => String(Date.UTC(y, 5, 1));
 
-// lists: { "SERIES|c34": [items...] } (key: type|category or genre or sort)
+// lists: { "SERIES|c34": [items...] } key: type|parts, parts = category (c34),
+// genre (gHorror), sort other than release date (views / created_at), joined
+// with "|" in that order; "all" when none: "MOVIE|c24|gComedy", "MOVIE|gHorror|views".
 // details: { id: { type, year (null = date 0), gone } }
 function upstream(lists, details, { flaky = new Set() } = {}) {
   const calls = [];
@@ -21,7 +23,8 @@ function upstream(lists, details, { flaky = new Set() } = {}) {
     let body;
     if (path.startsWith("search?")) {
       const p = new URLSearchParams(path.slice(7));
-      const key = `${p.get("type")}|${p.get("category_id") ? `c${p.get("category_id")}` : p.get("genre") ? `g${p.get("genre")}` : p.get("sort") === "views" ? "views" : "all"}`;
+      const parts = [p.get("category_id") && `c${p.get("category_id")}`, p.get("genre") && `g${p.get("genre")}`, p.get("sort") !== "release_date" && p.get("sort")].filter(Boolean);
+      const key = `${p.get("type")}|${parts.length ? parts.join("|") : "all"}`;
       const list = lists[key] || [];
       const size = Number(p.get("page_size"));
       const page = Number(p.get("page_number"));
@@ -47,10 +50,10 @@ function addonFor(up) {
   return addon;
 }
 
-async function allPages(addon, type, id) {
+async function allPages(addon, type, id, extra = "") {
   const pages = [];
   for (let skip = 0; skip < 100000; ) {
-    const res = await addon.handle(new Request(`https://x.dev/catalog/${type}/${id}/skip=${skip}.json`));
+    const res = await addon.handle(new Request(`https://x.dev/catalog/${type}/${id}/${extra}skip=${skip}.json`));
     const { metas } = await res.json();
     if (!metas.length) break;
     pages.push(metas);
@@ -134,31 +137,47 @@ test("index summary reports the CinemaBox totals for comparison", async () => {
   assert.equal(head.sourceTotalPages, Math.ceil(list.length / 100));
 });
 
-test("home rows follow the fixed order and include the formerly hidden categories", () => {
+test("home rows follow the designed order, grouped by purpose", () => {
   const order = [
-    "cbx-trending", "cbx-new-releases", "cbx-latest-movies", "cbx-latest-series",
-    "cbx-movies-horror", "cbx-series-horror",
-    "cbx-movies-arabic", "cbx-series-arabic", "cbx-ramadan",
-    "cbx-series-turkish", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian", "cbx-series-indian", "cbx-series-asian", "cbx-movies-asian",
-    "cbx-movies-action", "cbx-movies-comedy", "cbx-movies-drama", "cbx-movies-romance", "cbx-series-action", "cbx-series-comedy", "cbx-series-drama",
-    "cbx-movies-cartoon", "cbx-cartoon",
-    "cbx-col-dc", "cbx-col-marvel", "cbx-col-ghibli", "cbx-wwe", "cbx-biography", "cbx-series-plays", "cbx-movies-tv",
+    "cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series",
+    "cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic", "cbx-arabic-comedy",
+    "cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian",
+    "cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror",
+    "cbx-anime", "cbx-movies-animation", "cbx-cartoon",
+    "cbx-col-marvel", "cbx-col-top250", "cbx-documentaries", "cbx-tv-shows",
   ];
-  assert.deepEqual(HOME_CATALOGS.slice(0, order.length).map((c) => c.id), order);
+  assert.deepEqual(HOME_CATALOGS.map((c) => c.id), order);
   const manifest = buildManifest();
   assert.deepEqual(manifest.catalogs.slice(0, order.length).map((c) => c.id), order);
-  const keys = new Set(HOME_CATALOGS.flatMap((c) => (c.kind === "mixed" ? c.sources.map((s) => `${s.type}:${s.params.categoryId}`) : [`${c.type}:${c.value}`])));
-  for (const k of ["movie:45", "series:45", "series:43", "series:46", "movie:9", "movie:39"]) assert.ok(keys.has(k), `${k} not on home`);
+  // every list row is indexable under its own key
+  const keys = new Set();
+  for (const c of HOME_CATALOGS) {
+    for (const src of c.kind === "mixed" ? c.sources : c.kind === "list" ? [{ type: c.type, params: c.params }] : []) {
+      const key = indexKey(src.params);
+      assert.ok(lookupList(src.type, key), `${c.id}: ${src.type}/${key} not indexable`);
+      keys.add(`${src.type}/${key}`);
+    }
+  }
+  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6") && keys.has("series/screated_at.p3"));
 });
 
-test("new releases mixes movies and series by release year without duplicates", async () => {
+test("index keys", () => {
+  assert.equal(indexKey({}), "all");
+  assert.equal(indexKey({ categoryId: 34 }), "c34");
+  assert.equal(indexKey({ genre: "Martial Arts" }), "gMartialArts");
+  assert.equal(indexKey({ categoryId: 24, genre: "Comedy" }), "c24.gComedy");
+  assert.equal(indexKey({ sort: "views", pages: 10, years: 2 }), "sviews.p10.w2");
+  assert.equal(indexKey({ sort: "release_date" }), "all");
+});
+
+test("documentaries mix movies and series by release year without duplicates", async () => {
   const movies = Array.from({ length: 120 }, (_, i) => ({ id: 10000 + i, type: "MOVIE", title: `M${i}`, year: 2026 - Math.floor(i / 30) }));
   const series = Array.from({ length: 60 }, (_, i) => ({ id: 20000 + i, type: "SERIES", title: `S${i}`, year: 2026 - Math.floor(i / 15) }));
   const details = {};
   for (const m of movies) details[m.id] = { type: "MOVIE", year: m.year };
   for (const s of series) details[s.id] = { type: "SERIES", year: s.year };
-  const addon = addonFor(upstream({ "MOVIE|all": movies, "SERIES|all": series }, details));
-  const pages = await allPages(addon, "movie", "cbx-new-releases");
+  const addon = addonFor(upstream({ "MOVIE|c44": movies, "SERIES|c44": series }, details));
+  const pages = await allPages(addon, "movie", "cbx-documentaries");
   const metas = pages.flat();
   assert.equal(metas.length, 180);
   assert.equal(new Set(metas.map((m) => m.id)).size, 180);
@@ -170,9 +189,9 @@ test("new releases mixes movies and series by release year without duplicates", 
 
 test("a new title appears in every row it belongs to", async () => {
   const fresh = { id: 99, type: "MOVIE", title: "New horror", year: 2026 };
-  const lists = { "MOVIE|all": [fresh], "MOVIE|gHorror": [fresh], "SERIES|all": [], "MOVIE|views": [fresh], "SERIES|views": [] };
+  const lists = { "MOVIE|all": [fresh], "MOVIE|gHorror|views": [fresh], "SERIES|all": [], "MOVIE|views": [fresh], "SERIES|views": [], "MOVIE|created_at": [fresh], "SERIES|created_at": [] };
   const addon = addonFor(upstream(lists, { 99: { type: "MOVIE", year: 2026 } }));
-  for (const [type, id] of [["movie", "cbx-trending"], ["movie", "cbx-new-releases"], ["movie", "cbx-latest-movies"], ["movie", "cbx-movies-horror"]]) {
+  for (const [type, id] of [["movie", "cbx-trending"], ["movie", "cbx-recently-added"], ["movie", "cbx-latest-movies"], ["movie", "cbx-popular-horror"]]) {
     const res = await addon.handle(new Request(`https://x.dev/catalog/${type}/${id}.json`));
     const { metas } = await res.json();
     assert.deepEqual(metas.map((m) => m.id), ["cbx_99"], id);
@@ -201,7 +220,7 @@ test("a card that fails once is read again: the page stays full", async () => {
   // a series listed in a movie category opens to nothing: skipped, page still full
   details[530] = { type: "SERIES", year: 2024 };
   const addon = addonFor(upstream({ "MOVIE|c28": list }, details, { flaky: new Set([510, 560]) }));
-  const pages = await allPages(addon, "movie", "cbx-movies-asian");
+  const pages = await allPages(addon, "movie", "cbx-browse-movies-origin", `genre=${encodeURIComponent("كورية وآسيوية")}&`);
   assert.deepEqual(pages.map((p) => p.length), [50, 50, 19]);
   const ids = pages.flat().map((m) => m.id);
   assert.equal(new Set(ids).size, 119);
