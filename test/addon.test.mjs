@@ -27,7 +27,7 @@ function fakeUpstream(overrides = {}, { extraSeasons = {}, searchPages = null } 
     "shows/seasons/player/2589": () => fixture("season_2589.json"),
     ...overrides,
   };
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, options = {}) => {
     const path = String(url).replace(/^https:\/\/[^/]+\/api\/v4\//, "");
     calls.push(path);
     if (!String(url).startsWith("https://pucinema.albox.co/")) return new Response("Not Found", { status: 404 });
@@ -53,7 +53,7 @@ function fakeUpstream(overrides = {}, { extraSeasons = {}, searchPages = null } 
       else route = () => ({ pagination: { current_page: 1, total_pages: 0 }, results: [] });
     }
     if (!route) return new Response(JSON.stringify({ message: "error" }), { status: 400 });
-    const value = route();
+    const value = route(options.headers || {});
     if (value instanceof Response) return value;
     return new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
   };
@@ -399,4 +399,32 @@ test("seasons reported by the plugin are verified before they are stored", async
   assert.deepEqual([...new Set(after.body.meta.videos.map((v) => v.season))], [1, 2, 5]);
   const bad = await get(addon, "/_cbx/report/43292/abc.json");
   assert.equal(bad.res.status, 404);
+});
+
+test("missing cast is fetched once with an uncached request and remembered", async () => {
+  const withCast = fixture("details_series_15335_cast.json");
+  const withoutCast = structuredClone(withCast);
+  withoutCast.sections = withoutCast.sections.filter((sec) => sec.section_type !== "cast");
+  const langs = [];
+  const up = fakeUpstream({
+    "shows/shows/dynamic/15335": (headers) => {
+      langs.push(headers["Accept-Language"]);
+      return /^q[a-t][a-z], ar;q=0\.9$/.test(headers["Accept-Language"]) ? withCast : withoutCast;
+    },
+  });
+  const { addon } = makeAddon(up);
+  const first = await get(addon, "/meta/series/cbx_15335.json");
+  assert.ok(first.body.meta.app_extras.cast.length > 0);
+  assert.equal(langs.filter((l) => l !== "ar").length, 1);
+  const second = await get(addon, "/meta/series/cbx_15335.json");
+  assert.deepEqual(second.body.meta.app_extras.cast, first.body.meta.app_extras.cast);
+  assert.equal(langs.filter((l) => l !== "ar").length, 1, "no extra request once stored");
+
+  // A show without cast on CinemaBox: one extra request, then remembered as none.
+  const noCast = [];
+  const up2 = fakeUpstream({ "shows/shows/dynamic/15335": (h) => (noCast.push(h["Accept-Language"]), withoutCast) });
+  const second2 = makeAddon(up2);
+  await get(second2.addon, "/meta/series/cbx_15335.json");
+  await get(second2.addon, "/meta/series/cbx_15335.json");
+  assert.equal(noCast.filter((l) => l !== "ar").length, 1);
 });

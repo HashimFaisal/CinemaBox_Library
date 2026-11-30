@@ -3,18 +3,29 @@ import { NotFoundError } from "./cinemabox.js";
 import { buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
 import { discoverSeasons, loadEpisodes } from "./seasons.js";
 
-// CinemaBox includes the cast section only in some responses (typically the first
-// request from an IP). Cast seen once is remembered per show.
-async function resolveCast(store, showId, details, harvested = []) {
+// CinemaBox includes the cast section only in uncached responses. Cast seen once is
+// remembered per show; when it is missing one uncached request is made. Shows
+// without any cast on CinemaBox are remembered too (no repeated requests).
+async function resolveCast(client, store, showId, details, harvested = []) {
   const key = `cast:${showId}`;
   const live = extractCast(details);
-  const cast = live.length ? live : harvested;
-  if (cast.length) {
-    await store.put(key, cast, CACHE.cast);
-    return cast;
+  let cast = live.length ? live : harvested;
+  if (!cast.length) {
+    const stored = await store.get(key);
+    if (Array.isArray(stored)) return stored;
+    if (stored?.none) return [];
+    try {
+      cast = extractCast(await client.detailsUncached(showId));
+    } catch {
+      return [];
+    }
+    if (!cast.length) {
+      await store.put(key, { none: true }, CACHE.castNone);
+      return [];
+    }
   }
-  const stored = await store.get(key);
-  return Array.isArray(stored) ? stored : [];
+  await store.put(key, cast, CACHE.cast);
+  return cast;
 }
 
 // Returns { meta, complete } or throws NotFoundError / UpstreamError.
@@ -27,7 +38,7 @@ export async function resolveMeta(client, store, type, id, { fanout = null } = {
 
   if (type === "movie") {
     if (!toMeta(details, "movie")) throw new NotFoundError("type_mismatch");
-    const cast = await resolveCast(store, showId, details);
+    const cast = await resolveCast(client, store, showId, details);
     return { meta: toMeta(details, "movie", null, [], cast), complete: true };
   }
 
@@ -39,7 +50,7 @@ export async function resolveMeta(client, store, type, id, { fanout = null } = {
   // instead of returning a series with no episodes.
   if (discovery.seasons.length > 0 && seasonEpisodes.length === 0 && firstError) throw firstError;
 
-  const cast = await resolveCast(store, showId, details, discovery.cast);
+  const cast = await resolveCast(client, store, showId, details, discovery.cast);
   const metaId = `cbx_${showId}`;
   const videos = buildVideos(metaId, seasonEpisodes);
   const loadedSeasons = seasonEpisodes.map((s) => s.season);

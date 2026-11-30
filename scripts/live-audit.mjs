@@ -109,6 +109,16 @@ for (const [id, name, minSeasons] of [["cbx_21315", "Breaking Bad", 5], ["cbx_16
   check(`seasons ${name}`, r.status === 200 && seasons.size >= minSeasons, `${seasons.size} seasons, ${r.ms}ms`);
 }
 
+// Cast with photos (CinemaBox omits cast in cached responses).
+for (const [id, type, name] of [["cbx_21315", "series", "Breaking Bad"], ["cbx_17412", "series", "Stranger Things"], ["cbx_10040", "movie", "Fifty Shades Freed"]]) {
+  const r = await call(`/meta/${type}/${id}.json`);
+  const cast = r.body?.meta?.app_extras?.cast || [];
+  const photos = cast.filter((c) => c.photo).length;
+  check(`cast ${name}`, cast.length > 0 && photos > 0, `${cast.length} cast, ${photos} photos`);
+  const trailers = r.body?.meta?.trailers || [];
+  check(`trailer ${name}`, trailers.length > 0 && trailers.every((t) => /^[A-Za-z0-9_-]{11}$/.test(t.source)), `${trailers.length} trailers`);
+}
+
 // Images: posters must be small resized images that load quickly.
 {
   const r = await call("/catalog/movie/cbx-latest-movies.json");

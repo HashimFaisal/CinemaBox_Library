@@ -203,5 +203,6 @@ export const CACHE = {
   // Seasons reported by the plugin are verified; keep them longer.
   reportedSeasons: 30 * 24 * 3600,
   cast: 30 * 24 * 3600,
+  castNone: 24 * 3600,
   yearIndex: 12 * 3600,
 };

@@ -36,13 +36,14 @@ export function createClient({
 } = {}) {
   let used = 0;
 
-  async function requestOnce(base, path) {
+  async function requestOnce(base, path, extraHeaders = null) {
     if (used >= budget) throw new BudgetError();
     used++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetchImpl(`${base}/${path}`, { headers: UPSTREAM_HEADERS, signal: controller.signal });
+      const headers = extraHeaders ? { ...UPSTREAM_HEADERS, ...extraHeaders } : UPSTREAM_HEADERS;
+      const res = await fetchImpl(`${base}/${path}`, { headers, signal: controller.signal });
       // CinemaBox answers 400 {"message":"error"} for unknown show ids.
       if (res.status === 404 || res.status === 400) return { notFound: true };
       if (!res.ok) throw new UpstreamError(`upstream_http_${res.status}`);
@@ -61,13 +62,13 @@ export function createClient({
   }
 
   // Try the preferred base first; fall back to the other base only on failure/404.
-  async function get(path) {
+  async function get(path, extraHeaders = null) {
     let lastError = null;
     let sawNotFound = false;
     for (let i = 0; i < bases.length; i++) {
       const index = (state.preferred + i) % bases.length;
       try {
-        const result = await requestOnce(bases[index], path);
+        const result = await requestOnce(bases[index], path, extraHeaders);
         if (result.notFound) {
           sawNotFound = true;
           continue;
@@ -112,6 +113,15 @@ export function createClient({
       return all;
     },
     details: (showId) => get(`shows/shows/dynamic/${showId}`),
+    // CinemaBox caches show responses per primary language code and the cached copy
+    // has no cast section; only an uncached response includes it (the content is
+    // Arabic for every language). An ISO 639 private-use code (qaa-qtz) gives an
+    // uncached response.
+    detailsUncached: (showId, random = Math.random) => {
+      const letters = "abcdefghijklmnopqrst";
+      const code = `q${letters[Math.floor(random() * 20)]}${"abcdefghijklmnopqrstuvwxyz"[Math.floor(random() * 26)]}`;
+      return get(`shows/shows/dynamic/${showId}`, { "Accept-Language": `${code}, ar;q=0.9` });
+    },
     // Answers with the requested season only when it belongs to the show; any other
     // id falls back to the show's current season.
     detailsSeason: (showId, seasonId) => get(`shows/shows/dynamic/${showId}?${qs({ season_id: seasonId })}`),
