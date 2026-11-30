@@ -138,7 +138,14 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     const probe = Number(searchParams.get("probe")) || total + 1;
     const after = await client.search({ ...q, page: probe });
     const last = total ? await client.search({ ...q, page: total }) : null;
-    return json({ query: q, totalPages: total, firstLen: first?.results?.length || 0, lastLen: last?.results?.length || 0, probePage: probe, probeLen: after?.results?.length || 0, pagination: first?.pagination || null }, 200, 0);
+    let ids;
+    if (searchParams.get("ids") === "1") {
+      const pages = [];
+      for (let p = 1; p <= Math.min(total, 38); p++) pages.push(p);
+      const lists = await Promise.all(pages.map((page) => client.search({ ...q, page }).then((d) => d?.results || []).catch(() => null)));
+      ids = lists.flatMap((l) => (l ? l.map((r) => [Number(r.id), Number(r.year) || 0]) : [["error"]]));
+    }
+    return json({ query: q, ids, totalPages: total, firstLen: first?.results?.length || 0, lastLen: last?.results?.length || 0, probePage: probe, probeLen: after?.results?.length || 0, pagination: first?.pagination || null }, 200, 0);
   }
   if (parts[1] === "ixpages" && parts.length === 5) {
     const type = parts[2];
