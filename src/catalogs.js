@@ -13,7 +13,7 @@ import {
   SEARCH_CATALOGS,
   YEAR_SEARCH_MAX_PAGE,
 } from "./config.js";
-import { loadCards } from "./cards.js";
+import { cardsBatch, loadCards } from "./cards.js";
 import { addHoles, indexedEntries, mixedEntries, reportGone } from "./catindex.js";
 import { addonType, toCatalogItems, upstreamType } from "./mappers.js";
 
@@ -90,6 +90,18 @@ function dedupe(items) {
   });
 }
 
+// Index entries carry no title: a card that could not be loaded (temporary
+// upstream error) would drop the title and shorten the page. Missing cards are
+// read again inside this invocation (within its subrequest budget).
+async function cardsFor(client, raw, ctx) {
+  const got = await loadCards(client, raw, ctx);
+  const missing = raw.filter((r) => !got.cards.has(Number(r.id))).map((r) => Number(r.id));
+  if (!missing.length || !ctx.fanout) return got;
+  const retry = await cardsBatch(client, missing.slice(0, 25), { reserve: 4 }).catch(() => null);
+  for (const [id, card] of Object.entries(retry?.cards || {})) got.cards.set(Number(id), card);
+  return { cards: got.cards, complete: raw.every((r) => got.cards.has(Number(r.id))) };
+}
+
 // ---- indexed lists -----------------------------------------------------------
 // Category / genre / latest lists (and the year filter) are served from the
 // catalog index (catindex.js) when internal invocations are available: the
@@ -106,9 +118,14 @@ async function indexedSlice(client, store, type, params, skip, ctx, year = null)
     // The year in the index is the one the order is based on (list year, or the
     // details year when the list has none): the card shows the same year.
     const raw = got.entries.map(([id, y]) => ({ id, type: up, year: y || 0 }));
-    const { cards, complete } = await loadCards(client, raw, ctx);
+    const { cards, complete } = await cardsFor(client, raw, ctx);
     const gone = [];
-    raw.forEach((r, i) => cards.get(r.id)?.gone && gone.push(i));
+    // Gone titles, and titles whose details are of the other type (they would
+    // open to nothing), are skipped by position.
+    raw.forEach((r, i) => {
+      const card = cards.get(r.id);
+      if (card?.gone || (card?.type && card.type !== type)) gone.push(i);
+    });
     if (gone.length && attempt < 2) {
       await addHoles(store, type, params, got.head, gone.map((i) => got.positions[i]));
       if (ctx.background) ctx.background(reportGone(store, type, params, gone.map((i) => raw[i].id)));
@@ -127,7 +144,7 @@ async function mixedSlice(client, store, def, skip, ctx) {
   const got = await mixedEntries({ store, fanout: ctx.fanout, background: ctx.background, sources: def.sources, mode: def.mode, skip });
   if (got) {
     const raw = got.entries.map(([id, y, t]) => ({ id, type: upstreamType(t), year: y || 0 }));
-    const { cards, complete } = await loadCards(client, raw, ctx);
+    const { cards, complete } = await cardsFor(client, raw, ctx);
     const gone = raw.filter((r) => cards.get(r.id)?.gone);
     if (gone.length && ctx.background) {
       for (const src of def.sources) ctx.background(reportGone(store, src.type, src.params, gone.filter((r) => addonType(r.type) === src.type).map((r) => r.id)));

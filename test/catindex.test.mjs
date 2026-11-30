@@ -11,8 +11,9 @@ const ms = (y) => String(Date.UTC(y, 5, 1));
 
 // lists: { "SERIES|c34": [items...] } (key: type|category or genre or sort)
 // details: { id: { type, year (null = date 0), gone } }
-function upstream(lists, details) {
+function upstream(lists, details, { flaky = new Set() } = {}) {
   const calls = [];
+  const failedOnce = new Set();
   const fetchImpl = async (url) => {
     const path = String(url).replace(/^https:\/\/[^/]+\/api\/v4\//, "");
     calls.push(path);
@@ -28,6 +29,10 @@ function upstream(lists, details) {
     } else {
       const m = /^shows\/shows\/dynamic\/(\d+)$/.exec(path);
       const d = m && details[m[1]];
+      if (m && flaky.has(Number(m[1])) && !failedOnce.has(m[1])) {
+        failedOnce.add(m[1]);
+        return new Response("busy", { status: 503 });
+      }
       if (!d || d.gone) return new Response(JSON.stringify({ message: "show not exist" }), { status: 400 });
       body = { post_info: { id: Number(m[1]), type: d.type, title: `T${m[1]}`, release_date: d.year ? ms(d.year) : "0" }, sections: [] };
     }
@@ -188,4 +193,17 @@ test("trending keeps the views order and only recent releases", async () => {
   const ids = (await res.json()).metas.map((m) => m.id);
   assert.deepEqual(ids.filter((x) => x !== "cbx_4"), ["cbx_1", "cbx_3"]);
   assert.ok(ids.includes("cbx_4"));
+});
+
+test("a card that fails once is read again: the page stays full", async () => {
+  const list = Array.from({ length: 120 }, (_, i) => ({ id: 500 + i, type: "MOVIE", title: `M${i}`, year: 2026 - Math.floor(i / 10) }));
+  const details = Object.fromEntries(list.map((m) => [m.id, { type: "MOVIE", year: m.year }]));
+  // a series listed in a movie category opens to nothing: skipped, page still full
+  details[530] = { type: "SERIES", year: 2024 };
+  const addon = addonFor(upstream({ "MOVIE|c28": list }, details, { flaky: new Set([510, 560]) }));
+  const pages = await allPages(addon, "movie", "cbx-movies-asian");
+  assert.deepEqual(pages.map((p) => p.length), [50, 50, 19]);
+  const ids = pages.flat().map((m) => m.id);
+  assert.equal(new Set(ids).size, 119);
+  assert.ok(ids.includes("cbx_510") && ids.includes("cbx_560") && !ids.includes("cbx_530"));
 });
