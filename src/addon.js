@@ -5,7 +5,7 @@ import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { resolveCast, resolveMeta } from "./meta.js";
-import { enrichKey, enrichTitle, imdbXrefKey, loadEnrichment } from "./enrich.js";
+import { enrichKey, enrichTitle, imdbXrefKey, loadEnrichment, RECORD_VERSION } from "./enrich.js";
 import { titleVariants } from "./linker.js";
 import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
 import { createOmdb } from "./omdb.js";
@@ -159,7 +159,7 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
 // Stored record, or link + build now (internal invocation / inline in tests).
 async function runEnrichment(client, store, sources, type, showId, details = null) {
   const stored = await store.get(enrichKey(type, showId));
-  if (stored && stored.v === 1) return { record: stored };
+  if (stored && stored.v === RECORD_VERSION) return { record: stored };
   const d = details || (await client.details(showId));
   if (!d?.post_info) throw new NotFoundError();
   if (addonType(d.post_info.type) !== type) throw new NotFoundError("type_mismatch");

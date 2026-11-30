@@ -20,7 +20,7 @@ import { cbxFacts, linkTitle } from "./linker.js";
 import { omdbFacts } from "./omdb.js";
 import { tmdbImage } from "./tmdb.js";
 
-export const RECORD_VERSION = 1;
+export const RECORD_VERSION = 2;
 export const enrichKey = (type, cbxId) => `x1:${type}:${cbxId}`;
 export const imdbXrefKey = (imdbId) => `xref:imdb:${imdbId}`;
 export const tmdbXrefKey = (kind, id) => `xref:tmdb:${kind}:${id}`;

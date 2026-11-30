@@ -116,7 +116,7 @@ export function buildPerson(p, now = Date.now()) {
     }
   }
   return {
-    v: 1,
+    v: 2,
     id: p.id,
     name: str(p.name),
     alsoKnownAs: (Array.isArray(p.also_known_as) ? p.also_known_as : []).filter((n) => typeof n === "string" && n.trim()).slice(0, 12),
@@ -163,7 +163,7 @@ export async function resolvePerson({ tmdb, store, id, now = new Date() }) {
   } catch {
     record = null;
   }
-  if (!record || record.v !== 1) {
+  if (!record || record.v !== 2) {
     const p = await tmdb.person(id);
     if (!p || !Number.isInteger(p.id)) return null;
     record = buildPerson(p, now.getTime());
