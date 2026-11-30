@@ -194,10 +194,26 @@ test("year filter returns exactly the items of that year", async () => {
   const none = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1990")}.json`);
   assert.deepEqual(none.body.metas, []);
   // the year position is remembered
-  assert.equal(await store.get("year2:movie:2024"), 240);
+  assert.equal(await store.get("year3:movie:2024"), 240);
   up.calls.length = 0;
   await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}&skip=50.json`);
-  assert.ok(up.calls.filter((c) => c.startsWith("search?")).length <= 2);
+  assert.ok(up.calls.filter((c) => c.startsWith("search?")).length <= 3);
+});
+
+test("year filter relocates the year when new titles shift the list", async () => {
+  const all = release(1000);
+  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
+  const { addon, store } = makeAddon(up);
+  const label = encodeURIComponent("سنة: 2024");
+  await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}.json`);
+  assert.equal(await store.get("year3:movie:2024"), 240);
+  // 37 new 2026 titles are added at the top: 2024 now starts at 277.
+  all.unshift(...Array.from({ length: 37 }, (_, i) => ({ id: 9000 + i, type: "MOVIE", title: `New ${i}`, year: 2026, style: { image: "https://online02.albox.co/shows/n.jpg" } })));
+  const again = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}.json`);
+  assert.equal(again.body.metas.length, 50);
+  assert.equal(again.body.metas[0].id, `cbx_${1000 + 240}`);
+  assert.ok(again.body.metas.every((m) => m.releaseInfo === "2024"));
+  assert.equal(await store.get("year3:movie:2024"), 277);
 });
 
 test("search decodes the query and returns type-pure results", async () => {
