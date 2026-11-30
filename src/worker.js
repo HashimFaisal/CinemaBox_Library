@@ -305,6 +305,37 @@ function extractEpisodeRows(payload) {
   }
   return extractSeriesSections(payload).directEpisodes;
 }
+
+function playerBelongsToSeries(payload, info, sourceId) {
+  const episodes = extractEpisodeRows(payload);
+  const objects = [
+    payload, payload?.data, payload?.season, payload?.season_info,
+    payload?.seasonInfo, payload?.data?.season, payload?.data?.season_info,
+    payload?.data?.seasonInfo, payload?.show, payload?.series,
+    payload?.data?.show, payload?.data?.series, payload?.post_info,
+    ...episodes
+  ].filter(value => value && typeof value === "object" && !Array.isArray(value));
+  const idKeys = ["show_id", "showId", "series_id", "seriesId", "tv_show_id",
+    "tvShowId", "post_id", "postId", "parent_show_id", "parentShowId"];
+  const titleKeys = ["show_title", "showTitle", "series_title", "seriesTitle",
+    "post_title", "postTitle", "parent_show_title", "parentShowTitle"];
+  const ids = objects.flatMap(value => idKeys
+    .filter(key => value[key] != null && value[key] !== "")
+    .map(key => String(value[key])));
+  const titles = objects.flatMap(value => titleKeys
+    .filter(key => value[key] != null && value[key] !== "")
+    .map(key => normalizeTitle(value[key])));
+  const expectedTitle = normalizeTitle(info?.title);
+  if (ids.length) {
+    if (ids.some(id => id !== String(sourceId))) return false;
+  } else if (!titles.length || !expectedTitle || titles.some(title => title !== expectedTitle)) {
+    return false;
+  }
+  if (titles.length && (!expectedTitle || titles.some(title => title !== expectedTitle))) {
+    return false;
+  }
+  return true;
+}
 async function getDetails(item, type, language = DEFAULT_LANGUAGE) {
   const path = "/shows/shows/dynamic/" + encodeURIComponent(item.id);
   let merged = null;
@@ -373,6 +404,67 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
   // The official app gets the complete season shelf from this same dynamic
   // response; there is no separate season-list endpoint or scoped request.
   const currentSeasonId = info.current_season_id ?? info.currentSeasonId;
+  const discoveredPlayerPayloads = new Map();
+
+  // Some Arabic series publish only the current season in LAST_SEASONS.
+  // Probe nearby IDs only for that one-season case, and accept a candidate
+  // only when its player payload explicitly identifies this same series.
+  // Probes use the primary host and their successful payloads are reused below.
+  if (hasLastSeasonsSection && seasonMap.size === 1 && currentSeasonId != null) {
+    const center = Number(currentSeasonId);
+    if (Number.isSafeInteger(center) && center > 0) {
+      const probeDirection = async step => {
+        let failures = 0;
+        for (let offset = 1; offset <= 20 && failures < 2; offset++) {
+          const candidateId = center + step * offset;
+          if (candidateId <= 0) break;
+          const candidateKey = String(candidateId);
+          if (seasonMap.has(candidateKey) ||
+              [...seasonMap.values()].some(season => String(season.id) === candidateKey)) {
+            failures = 0;
+            continue;
+          }
+          try {
+            const player = await fetchJson(API_BASES[0] +
+              "/shows/seasons/player/" + encodeURIComponent(candidateKey), { language });
+            const rows = extractEpisodeRows(player);
+            if (!rows.length || !playerBelongsToSeries(player, info, sourceId)) {
+              failures++;
+              continue;
+            }
+            const seasonInfo = player?.season || player?.season_info ||
+              player?.seasonInfo || player?.data?.season ||
+              player?.data?.season_info || player?.data?.seasonInfo || {};
+            const episodeSeasonNumber = rows.map(episode =>
+              Number(episode?.season_number ?? episode?.seasonNumber)
+            ).find(value => Number.isInteger(value) && value > 0);
+            const seasonNumber = Number(seasonInfo?.season_number ??
+              seasonInfo?.seasonNumber ?? seasonInfo?.number ?? episodeSeasonNumber);
+            if (!Number.isInteger(seasonNumber) || seasonNumber < 0 ||
+                [...seasonMap.values()].some(season =>
+                  Number(season.season_number ?? season.seasonNumber ?? season.number) === seasonNumber)) {
+              failures++;
+              continue;
+            }
+            const seasonId = String(seasonInfo?.id ?? player?.season_id ??
+              player?.seasonId ?? candidateKey);
+            seasonMap.set(seasonId, {
+              ...seasonInfo,
+              id: seasonId,
+              season_number: seasonNumber,
+              title: seasonInfo?.title || seasonInfo?.name || ("Season " + seasonNumber)
+            });
+            discoveredPlayerPayloads.set(seasonId, player);
+            failures = 0;
+          } catch (_) {
+            failures++;
+          }
+        }
+      };
+      await probeDirection(1);
+      await probeDirection(-1);
+    }
+  }
 
   // A series with no published season shelf can still expose its current season.
   // Keep that fallback, but do not mark it complete: it cannot prove all seasons
@@ -417,8 +509,10 @@ async function getSeriesDetails(item, language = DEFAULT_LANGUAGE) {
       const hostEpisodeRows = [];
       for (const base of availableBases) {
         try {
-          const player = await fetchJson(base + "/shows/seasons/player/" +
-            encodeURIComponent(seasonId), { language });
+          const player = base === API_BASES[0] && discoveredPlayerPayloads.has(seasonId)
+            ? discoveredPlayerPayloads.get(seasonId)
+            : await fetchJson(base + "/shows/seasons/player/" +
+              encodeURIComponent(seasonId), { language });
           const hostRows = extractEpisodeRows(player);
           if (hostRows.length) hostEpisodeRows.push(...hostRows);
         } catch (error) { lastError = error; }
