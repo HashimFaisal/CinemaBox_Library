@@ -145,6 +145,18 @@ const searchBases=[...new Set([
   ...duplicateTitleGroups.map(g=>g.baseTitle),
   ...explicitSecondSeason.map(row=>seasonBase(titleOf(row)))
 ])].filter(Boolean).slice(0,12);
+const arabicCategoryIds=new Set(arabicRows.map(row=>idOf(row)));
+const broadArabicSearchQueries=["الموسم الثاني","الجزء الثاني","موسم 2","مسلسل 2"];
+const broadArabicSearch=await Promise.all(broadArabicSearchQueries.map(async query=>{
+  const result=await get("/search?q="+encodeURIComponent(query));
+  const rows=findRows(result.json);
+  return {query,status:result.status,results:rows.map(row=>({
+    id:row.id??null,title:titleOf(row),type:row.type??row.show_type??null
+  }))};
+}));
+const broadArabicCategoryMatches=broadArabicSearch.flatMap(group=>group.results)
+  .filter(row=>row.id!=null&&arabicCategoryIds.has(String(row.id)))
+  .filter((row,index,all)=>all.findIndex(other=>String(other.id)===String(row.id))===index);
 const searchResults=await Promise.all(searchBases.map(async title=>{
   const queries=[title,title+" 2",title+" الموسم الثاني"];
   const results=await Promise.all(queries.map(async q=>{
@@ -159,7 +171,7 @@ const candidateIds=new Set(candidateCategoryRows.map(idOf));
 const searchCandidateRows=searchResults.flatMap(group=>group.queries.flatMap(q=>q.results))
   .filter(row=>row.id!=null&&String(row.type||"SERIES").toUpperCase()==="SERIES")
   .filter(row=>searchBases.some(title=>seasonBase(row.title)===seasonBase(title)));
-const arabicCandidateRows=[...new Map([...candidateCategoryRows,...searchCandidateRows]
+const arabicCandidateRows=[...new Map([...candidateCategoryRows,...searchCandidateRows,...broadArabicCategoryMatches]
   .map(row=>[String(row.id),row])).values()];
 const arabicDynamic=await Promise.all(arabicCandidateRows.map(async row=>{
   const result=await get("/shows/shows/dynamic/"+encodeURIComponent(String(row.id)));
@@ -182,6 +194,8 @@ const report = {
     duplicateTitleGroups,
     explicitSecondSeasonTitles: explicitSecondSeason.map(row => ({id:row.id,title:titleOf(row)})),
     searchResults,
+    broadArabicSearch,
+    broadArabicCategoryMatches,
     candidateCount: arabicCandidateRows.length,
     results: arabicDynamic
   }
@@ -201,7 +215,7 @@ console.log("FOREIGN_SEASON_AUDIT " + JSON.stringify({
 }));
 console.log("ARABIC_MULTI_SEASON_AUDIT " + JSON.stringify({
   categorySeriesCount:arabicRows.length,
-  duplicateTitleGroups:report.arabicMultiSeasonSample.duplicateTitleGroups,explicitSecondSeasonTitles:report.arabicMultiSeasonSample.explicitSecondSeasonTitles,
+  duplicateTitleGroups:report.arabicMultiSeasonSample.duplicateTitleGroups,explicitSecondSeasonTitles:report.arabicMultiSeasonSample.explicitSecondSeasonTitles,broadArabicSearch:report.arabicMultiSeasonSample.broadArabicSearch,broadArabicCategoryMatches:report.arabicMultiSeasonSample.broadArabicCategoryMatches,
   searchResults,candidateCount:arabicCandidateRows.length,
   results:arabicDynamic.map(x=>({
     id:x.categoryItem.id,title:x.postInfo?.title||x.categoryItem.title,
