@@ -14,7 +14,7 @@ async function cachedHandle(request, env, ctx) {
       // Cache API unavailable on this host; continue without it.
     }
   }
-  const response = await addon.handle(request, env);
+  const response = await addon.handle(request, env, ctx);
   if (cache && response.status === 200 && !/no-store/.test(response.headers.get("Cache-Control") || "")) {
     const put = cache.put(key, response.clone()).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(put);

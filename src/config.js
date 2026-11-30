@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "2.4.0";
+export const ADDON_VERSION = "2.5.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -238,4 +238,34 @@ export const CACHE = {
   cast: 30 * 24 * 3600,
   castNone: 24 * 3600,
   yearIndex: 12 * 3600,
+};
+
+// Metadata enrichment (TMDB / OMDb). Runs in its own invocation
+// (/_cbx/enrich/...) and is stored, so it never delays catalogs, the CinemaBox
+// part of a meta response, or playback (the CinemaBox plugin never calls it).
+export const ENRICH = {
+  // How long a meta response waits for an enrichment that is not stored yet.
+  // After that the meta is returned without it (short cache) and the
+  // enrichment finishes in the background for the next open.
+  waitMs: 2500,
+  // Same, for /meta/{type}/tt... requests (title opened from a TMDB/IMDb page).
+  imdbLookupWaitMs: 2000,
+  tmdbTimeoutMs: 6000,
+  omdbTimeoutMs: 4000,
+  tmdbBudget: 40,
+  // TMDB search candidates whose details/credits are compared.
+  maxCandidates: 3,
+  // Season pages (episode names / air dates) fetched per enrichment.
+  maxSeasons: 15,
+  castLimit: 30,
+  // People pages: credits looked up in the CinemaBox cross-reference.
+  personCreditLookup: 150,
+  ttl: {
+    linked: 7 * 24 * 3600,
+    none: 3 * 24 * 3600,
+    xref: 60 * 24 * 3600,
+    person: 7 * 24 * 3600,
+    // Edge cache of the internal /_cbx/enrich response.
+    edge: 6 * 3600,
+  },
 };
