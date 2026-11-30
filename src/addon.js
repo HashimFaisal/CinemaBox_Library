@@ -57,9 +57,9 @@ export function buildManifest(origin = "") {
   return manifest;
 }
 
-function json(body, status = 200, maxAge = 0) {
+function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   const headers = { "Content-Type": "application/json; charset=utf-8", ...CORS };
-  headers["Cache-Control"] = maxAge > 0 ? `public, max-age=${maxAge}, s-maxage=${maxAge}` : "no-store";
+  headers["Cache-Control"] = maxAge > 0 ? `public, max-age=${Math.min(maxAge, clientMaxAge)}, s-maxage=${maxAge}` : "no-store";
   return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -199,7 +199,7 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
       if (resource === "meta" && rest.length === 1) {
         const id = safeDecode(stripJson(rest[0]));
         const { meta, complete } = await resolveMeta(client, store, type, id, { fanout: fanoutFor() });
-        return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial);
+        return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }
     } catch (err) {
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);

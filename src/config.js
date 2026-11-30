@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "2.3.0";
+export const ADDON_VERSION = "2.3.1";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -224,6 +224,9 @@ export const CACHE = {
   search: 600,
   meta: 3600,
   metaPartial: 120,
+  // Apps (Nuvio) keep a series page only briefly, so seasons sent by the
+  // plugin show up soon. The edge copy is purged on every report.
+  metaClient: 300,
   // Catalog page whose cards could not all be completed (retried soon).
   catalogPartial: 120,
   // Card batches (details of up to CARD_BATCH titles).
