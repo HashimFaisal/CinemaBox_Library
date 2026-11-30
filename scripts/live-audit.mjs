@@ -86,8 +86,18 @@ for (const catalog of manifest.catalogs) {
   // Home rows: Nuvio shows "View all" only when skip is declared; every card
   // needs a poster and a release year.
   check(`${catalog.id} declares skip (View all)`, hasSkip);
-  const noPoster = first.filter((m) => !m.poster).map((m) => m.id);
-  const noYear = first.filter((m) => !m.releaseInfo).map((m) => m.id);
+  // A card may lack a field only when CinemaBox has none for that title
+  // (the meta of the title lacks it too).
+  const lacking = async (field) => {
+    const out = [];
+    for (const m of first.filter((x) => !x[field])) {
+      const meta = (await call(`/meta/${m.type}/${enc(m.id)}.json`)).body?.meta;
+      if (!meta || meta[field]) out.push(m.id);
+    }
+    return out;
+  };
+  const noPoster = await lacking("poster");
+  const noYear = await lacking("releaseInfo");
   check(`${catalog.id} posters`, noPoster.length === 0, `${first.length - noPoster.length}/${first.length}${noPoster.length ? ` missing: ${noPoster.slice(0, 5).join(", ")}` : ""}`);
   check(`${catalog.id} release years`, noYear.length === 0, `${first.length - noYear.length}/${first.length}${noYear.length ? ` missing: ${noYear.slice(0, 5).join(", ")}` : ""}`);
   if (hasSkip && first.length > 0) {
