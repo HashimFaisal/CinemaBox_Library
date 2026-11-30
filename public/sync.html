@@ -21,7 +21,7 @@
   .stat { background: #1b1f24; border: 1px solid #2d333b; border-radius: 10px; padding: 10px 12px; }
   .stat b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
   .stat span { color: #9aa0a6; font-size: .85rem; }
-  #status { margin-top: 16px; padding: 12px; border-radius: 10px; background: #1b1f24; border: 1px solid #2d333b; min-height: 1.6em; }
+  #status { white-space: pre-line; margin-top: 16px; padding: 12px; border-radius: 10px; background: #1b1f24; border: 1px solid #2d333b; min-height: 1.6em; }
   #status.error { border-color: #b3261e; color: #f2b8b5; }
   #status.done { border-color: #2e7d32; color: #b7e1b9; }
 </style>
@@ -62,7 +62,11 @@
 (() => {
   "use strict";
   const BASES = ["https://cinema.albox.co/api/v4", "https://pucinema.albox.co/api/v4"];
-  const HEADERS = { Accept: "application/json", "Accept-Language": "ar" };
+  // Same as the official CinemaBox website: it asks statuscheck.albox.co (from the
+  // user's own network) which internet provider the user is on, and sends the
+  // provider id with its API requests.
+  const STATUS_CHECK = "https://statuscheck.albox.co";
+  const HEADERS = { Accept: "application/json", "Accept-Language": "ar", "App-Version": "1.14.8", "Device-Store": "Cinema Box" };
   // Bab al-Hara: 13 seasons on CinemaBox. Used to check that this network sees season lists.
   const CHECK_SHOW = 20595;
   const DETAILS_CONCURRENCY = 6;
@@ -170,12 +174,34 @@
     show();
     const cat = $("cat").value;
     try {
-      status("التحقق من أن الشبكة عراقية...");
-      const probe = await api(`shows/shows/dynamic/${CHECK_SHOW}`);
-      if (seasonIds(probe).length < 2) {
-        status("سينما بوكس لا يعرض قائمة المواسم لهذه الشبكة. افتح الصفحة من شبكة عراقية بدون VPN ثم حاول مرة ثانية.", "error");
+      status("التحقق من الشبكة...");
+      let isp = null;
+      try {
+        isp = await (await fetch(STATUS_CHECK, { headers: { Accept: "application/json" } })).json();
+      } catch (err) {
+        isp = { error: String(err?.message || err) };
+      }
+      if (isp && isp.id !== null && isp.id !== undefined && isp.id !== "") HEADERS["x-isp-id"] = String(isp.id);
+      const net = isp?.error ? `تعذر فحص الشبكة (${isp.error})` : `الشبكة: ${isp?.company || "?"} • ${isp?.country || "?"} • ${isp?.city || ""} • رقم المزود: ${isp?.id ?? "لا يوجد"} • عراقية حسب سينما بوكس: ${isp?.status ? "نعم" : "لا"}`;
+      // Pick the API host that returns the season list on this network.
+      const tried = [];
+      let ok = false;
+      for (let i = 0; i < BASES.length && !ok; i++) {
+        try {
+          const res = await fetch(`${BASES[i]}/shows/shows/dynamic/${CHECK_SHOW}`, { headers: HEADERS });
+          const body = res.ok ? await res.json() : null;
+          const n = seasonIds(body).length;
+          tried.push(`${new URL(BASES[i]).host}: HTTP ${res.status}، المواسم ${n}`);
+          if (n >= 2) { preferred = i; ok = true; }
+        } catch (err) {
+          tried.push(`${new URL(BASES[i]).host}: ${err?.message || err}`);
+        }
+      }
+      if (!ok) {
+        status(`سينما بوكس لا يعرض قائمة المواسم لهذه الشبكة.\n${net}\n${tried.join("\n")}\nإذا كانت "عراقية حسب سينما بوكس: لا" فأطفئ VPN أو DNS الخاص أو Private Relay أو توفير البيانات في المتصفح وجرب مرة ثانية. وإذا بقيت المشكلة أرسل صورة لهذه الرسالة.`, "error");
         return;
       }
+      status(`${net}\nتم التحقق. جاري البدء...`);
       if (reset) localStorage.removeItem(progressKey(cat));
       const done = loadDone(cat);
       const all = await listSeries(cat);

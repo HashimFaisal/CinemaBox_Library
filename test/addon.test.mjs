@@ -302,7 +302,7 @@ test("series seasons hidden from non-Iraqi IPs are discovered and verified", asy
     const seasons = [...new Set(body.meta.videos.map((v) => v.season))];
     assert.deepEqual(seasons, [1, 2, 3], mode);
     // Inline (no fanout) cannot finish probing within one invocation: partial, retried soon.
-    assert.match(res.headers.get("cache-control"), mode === "fanout" ? /max-age=3600/ : /max-age=120/, mode);
+    assert.match(res.headers.get("cache-control"), mode === "fanout" ? /^public, max-age=300, s-maxage=3600$/ : /max-age=120, s-maxage=120/, mode);
     assert.ok(body.meta.app_extras.seasonPosters["3"].includes("seasons%2F25467.jpg"), mode);
     // never more than the budget in one invocation
     if (mode === "fanout") {

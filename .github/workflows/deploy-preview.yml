@@ -7,6 +7,7 @@ on:
       - fix/v2.1-seasons-rows-images
       - fix/v2.2-home-rows
       - fix/v2.3-audit
+      - fix/v2.3.1-sync-isp
   workflow_dispatch:
 
 jobs:

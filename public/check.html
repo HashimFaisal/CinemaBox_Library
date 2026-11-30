@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CinemaBox Library • فحص المواسم</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #111418; color: #e8eaed; line-height: 1.7; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.3rem; margin: 0 0 8px; }
+  .row { padding: 12px; border-radius: 10px; background: #1b1f24; border: 1px solid #2d333b; margin-top: 12px; white-space: pre-line; }
+  .ok { border-color: #2e7d32; } .bad { border-color: #b3261e; }
+  button { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 0; background: #e50914; color: #fff; font-weight: 700; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>فحص المواسم</h1>
+  <p>تعرض هذه الصفحة عدد المواسم التي ترسلها المكتبة إلى جهازك الآن. التقط صورة للنتيجة وأرسلها.</p>
+  <div id="out"><div class="row">جاري الفحص...</div></div>
+  <button id="again">إعادة الفحص</button>
+</main>
+<script>
+(() => {
+  const ADDON = "https://cinemabox-library.pages.dev";
+  const SHOWS = [21289, 20595];
+  const out = document.getElementById("out");
+  async function run() {
+    out.innerHTML = '<div class="row">جاري الفحص...</div>';
+    const rows = [];
+    let colo = "?";
+    try {
+      const t = await (await fetch("/cdn-cgi/trace", { cache: "no-store" })).text();
+      colo = (t.match(/^colo=(.+)$/m) || [])[1] || "?";
+    } catch (_) {}
+    rows.push({ cls: "", text: `مركز Cloudflare: ${colo}\nالوقت: ${new Date().toLocaleString("ar-IQ")}` });
+    for (const id of SHOWS) {
+      try {
+        const res = await fetch(`${ADDON}/meta/series/cbx_${id}.json`);
+        const meta = (await res.json()).meta || {};
+        const videos = Array.isArray(meta.videos) ? meta.videos : [];
+        const seasons = [...new Set(videos.map((v) => v.season))].sort((a, b) => a - b);
+        rows.push({ cls: seasons.length > 1 ? "ok" : "bad", text: `${meta.name || id}\nالمواسم: ${seasons.length} (${seasons.join("، ")})\nالحلقات: ${videos.length}` });
+      } catch (err) {
+        rows.push({ cls: "bad", text: `${id}: ${err?.message || err}` });
+      }
+    }
+    out.innerHTML = "";
+    for (const r of rows) {
+      const d = document.createElement("div");
+      d.className = `row ${r.cls}`;
+      d.textContent = r.text;
+      out.appendChild(d);
+    }
+  }
+  document.getElementById("again").onclick = run;
+  run();
+})();
+</script>
+</body>
+</html>
