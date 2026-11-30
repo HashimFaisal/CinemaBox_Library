@@ -9,6 +9,9 @@ window.CBX = (() => {
       else if (k === "text") n.textContent = v;
       else n.setAttribute(k, v);
     }
+    // Arabic page with English (or mixed) data: each text takes its direction from
+    // its own first strong letter, so English plots and titles are not laid out RTL.
+    if ("text" in attrs && !("dir" in attrs)) n.setAttribute("dir", "auto");
     for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
     return n;
   };

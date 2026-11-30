@@ -40,7 +40,7 @@
   );
   const parts = [head];
   const story = [t.description, r && r.overview && r.overview !== t.description ? r.overview : null].filter(Boolean);
-  parts.push(el("h2", { text: "القصة" }), story.length ? el("div", { class: "bio", text: story.join("\n\n") }) : el("div", { class: "na", text: NA }));
+  parts.push(el("h2", { text: "القصة" }), story.length ? el("div", { class: "bio" }, story.map((x) => el("p", { text: x }))) : el("div", { class: "na", text: NA }));
 
   if (!enr.enabled) {
     parts.push(el("p", { class: "note", text: "نظام المعلومات الإضافية غير مفعّل على هذا الخادم (لم يُضبط مفتاح TMDB)." }));
