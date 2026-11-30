@@ -1277,12 +1277,26 @@ function mergeExternalMetaFallback(sourceMeta, externalMeta, allowExternalEpisod
       merged[field] = fallback;
     }
   }
-  // Source identity and native CinemaBox episode data always remain authoritative.
-  merged.id = sourceMeta.id;
+  // Use the verified public IMDb identity when available so Nuvio can route
+  // playback requests to stream addons whose idPrefixes accept IMDb IDs.
+  // Keep CinemaBox's native title and episode metadata authoritative.
+  const canonicalId = /^tt\d{7,10}$/i.test(String(externalMeta.id || ""))
+    ? String(externalMeta.id) : sourceMeta.id;
+  merged.id = canonicalId;
   merged.type = sourceMeta.type;
   merged.name = sourceMeta.name || externalMeta.name || "";
+  if (canonicalId !== sourceMeta.id && merged.behaviorHints?.defaultVideoId) {
+    const defaultVideoId = String(merged.behaviorHints.defaultVideoId);
+    const sourcePrefix = String(sourceMeta.id) + ":";
+    if (defaultVideoId.startsWith(sourcePrefix)) {
+      merged.behaviorHints = {
+        ...merged.behaviorHints,
+        defaultVideoId: canonicalId + defaultVideoId.slice(String(sourceMeta.id).length)
+      };
+    }
+  }
   if (sourceMeta.type === "series") {
-    merged.videos = mergeSeriesVideos(sourceMeta.videos, externalMeta.videos, sourceMeta.id, allowExternalEpisodes);
+    merged.videos = mergeSeriesVideos(sourceMeta.videos, externalMeta.videos, canonicalId, allowExternalEpisodes);
   } else if (sourceMeta.videos?.length) {
     merged.videos = sourceMeta.videos;
   }
