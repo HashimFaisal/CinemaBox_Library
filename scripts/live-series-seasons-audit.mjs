@@ -146,7 +146,7 @@ const searchBases=[...new Set([
   ...explicitSecondSeason.map(row=>seasonBase(titleOf(row)))
 ])].filter(Boolean).slice(0,12);
 const arabicCategoryIds=new Set(arabicRows.map(row=>idOf(row)));
-const broadArabicSearchQueries=["الموسم الثاني","الجزء الثاني","موسم 2","مسلسل 2"];
+const broadArabicSearchQueries=["الموسم الثاني","الجزء الثاني","موسم 2","مسلسل 2","الحصرم الشامي"];
 const broadArabicSearch=await Promise.all(broadArabicSearchQueries.map(async query=>{
   const result=await get("/search?q="+encodeURIComponent(query));
   const rows=findRows(result.json);
