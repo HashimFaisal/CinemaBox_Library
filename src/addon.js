@@ -1,12 +1,13 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, LINK_BATCH, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { resolveCast, resolveMeta } from "./meta.js";
-import { enrichKey, enrichTitle, imdbXrefKey, isCurrent, loadEnrichment } from "./enrich.js";
+import { enrichKey, enrichTitle, imdbXrefKey, isCurrent, loadEnrichment, publishLink, tmdbXrefKey } from "./enrich.js";
+import { canonicalId, linkKey, parseAnyId, readLinks, tmdbKind } from "./ids.js";
 import { titleVariants } from "./linker.js";
 import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
 import { createOmdb } from "./omdb.js";
@@ -21,8 +22,9 @@ const CORS = {
   "Access-Control-Allow-Headers": "*",
 };
 
-// options.imdb: also answer meta requests for IMDb ids (tt...) of titles that
-// are verified to exist in CinemaBox (enabled only with a TMDB key).
+// options.imdb: titles are published under universal ids (tt..., tmdb:...)
+// when their TMDB/IMDb link is verified, and meta requests for those ids are
+// answered (enabled only with a TMDB key; ids.js).
 export function buildManifest(origin = "", { imdb = false } = {}) {
   const catalogs = [
     ...HOME_CATALOGS.map((c) => ({
@@ -36,7 +38,7 @@ export function buildManifest(origin = "", { imdb = false } = {}) {
       id: c.id,
       name: c.name,
       extra: [
-        { name: "genre", isRequired: true, options: discoverOptions(c.type).map((o) => o.label) },
+        { name: "genre", isRequired: true, options: discoverOptions(c.id).map((o) => o.label) },
         { name: "skip", isRequired: false },
       ],
     })),
@@ -55,16 +57,18 @@ export function buildManifest(origin = "", { imdb = false } = {}) {
     id: "tv.hashimfaisal.cinemabox.library",
     version: ADDON_VERSION,
     name: "CinemaBox Library",
-    description: "كتالوجات وبيانات أفلام ومسلسلات CinemaBox (العربية) لتطبيق Nuvio: الرئيسية، الاستكشاف حسب القسم والتصنيف، والبحث. إضافة بيانات فقط؛ التشغيل عبر إضافة CinemaBox.",
+    description: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio: واجهة رئيسية منظّمة، تصفّح حسب النوع والمنشأ والسنة والمجموعات، وبحث. الأعمال الموثّقة تُنشر بمعرّفات IMDb/TMDB فتعمل معها إضافات الترجمة والمصادر الأخرى، ويبقى التشغيل المباشر عبر إضافة CinemaBox.",
     types: ["movie", "series"],
-    idPrefixes: [ID_PREFIX],
-    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? [ID_PREFIX, "tt"] : [ID_PREFIX] }],
+    idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX],
+    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }],
     catalogs,
     behaviorHints: { configurable: false, configurationRequired: false },
   };
   if (origin) manifest.logo = `${origin}/logo.png`;
   return manifest;
 }
+
+const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 
 function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   const headers = { "Content-Type": "application/json; charset=utf-8", ...CORS };
@@ -109,6 +113,9 @@ function stripJson(segment) {
 //   /_cbx/ixpages/{type}/{key}/{from}-{to}.json    pages of a list (index build)
 //   /_cbx/ixyears/{type}/{id,id,...}.json           years from the details (index build)
 //   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
+//   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
+//   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
+//                                    external id -> CinemaBox title (CinemaBox plugin)
 async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
@@ -120,56 +127,29 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     if (!result) return json({ error: "upstream_unavailable" }, 502);
     return json(parts[1] === "index" ? result : { head: result.head }, 200, 0);
   }
-  // Audit: size of a CinemaBox list as CinemaBox reports it (page 1 and the
-  // page after the announced last one), for any type/category/genre/sort.
-  if (parts[1] === "srcinfo" && parts.length === 3) {
-    const type = stripJson(parts[2]);
-    if (type !== "movie" && type !== "series") return null;
-    const pageSize = Math.min(100, Number(searchParams.get("page_size")) || 100);
-    const q = {
-      type: upstreamType(type),
-      sort: searchParams.get("sort") || undefined,
-      categoryId: searchParams.get("category_id") || undefined,
-      genre: searchParams.get("genre") || undefined,
-      pageSize,
-    };
-    const first = await client.search({ ...q, page: 1 });
-    const total = Number(first?.pagination?.total_pages) || 0;
-    const probe = Number(searchParams.get("probe")) || total + 1;
-    const after = await client.search({ ...q, page: probe });
-    const last = total ? await client.search({ ...q, page: total }) : null;
-    let ids;
-    if (searchParams.get("ids") === "1") {
-      const pages = [];
-      for (let p = 1; p <= Math.min(total, 38); p++) pages.push(p);
-      const lists = await Promise.all(pages.map((page) => client.search({ ...q, page }).then((d) => d?.results || []).catch(() => null)));
-      ids = lists.flatMap((l) => (l ? l.map((r) => [Number(r.id), Number(r.year) || 0]) : [["error"]]));
-    }
-    return json({ query: q, ids, totalPages: total, firstLen: first?.results?.length || 0, lastLen: last?.results?.length || 0, probePage: probe, probeLen: after?.results?.length || 0, pagination: first?.pagination || null }, 200, 0);
+  if (parts[1] === "links" && parts.length === 3) {
+    const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
+    if (!keys.length || keys.length > LINK_BATCH || keys.some(([t, n]) => !t || !Number.isInteger(n) || n <= 0)) return null;
+    const links = await readLinks(store, keys);
+    return json({ links: Object.fromEntries(links) }, 200, 0);
   }
-  // Audit: pages of a /home section ("more" endpoint) as CinemaBox returns them.
-  // Audit: live /home layout (sections, counts, linkers) and read-only GET probes of home paths.
-  if (parts[1] === "srchome.json") {
-    const h = await client.home();
-    const secs = (h?.sections || []).map((x) => ({ id: x.id, type: x.section_type, title: x.title, n: (x.data || []).length, linker: x.linker || null, keys: Object.keys(x), types: [...new Set((x.data || []).map((r) => r.type))] }));
-    return json({ keys: Object.keys(h || {}), sections: secs }, 200, 0);
-  }
-  if (parts[1] === "srcraw.json") {
-    const path = String(searchParams.get("path") || "");
-    if (!/^(home|search|shows\/collections)[\w\/?=&.-]*$/.test(path)) return null;
-    const d = await client.get(path).catch((e) => ({ error: String(e?.message || e) }));
-    const arr = d?.results || d?.data || d?.sections || [];
-    return json({ path, keys: d ? Object.keys(d) : [], n: Array.isArray(arr) ? arr.length : null, pagination: d?.pagination || null, error: d?.error, ids: Array.isArray(arr) ? arr.map((r) => [r.id, r.type, r.title]) : null, sample: JSON.stringify(d).slice(0, 1500) }, 200, 0);
-  }
-  if (parts[1] === "srcsection" && parts.length === 3) {
-    const id = Number(stripJson(parts[2]));
-    if (!Number.isInteger(id) || id <= 0) return null;
-    const pages = [];
-    for (let p = 1; p <= 4; p++) {
-      const d = await client.sectionPage(id, p, 50).catch((e) => ({ error: String(e?.message || e) }));
-      pages.push({ page: p, pagination: d?.pagination || null, error: d?.error, n: Array.isArray(d?.results) ? d.results.length : Array.isArray(d?.data) ? d.data.length : null, keys: d ? Object.keys(d) : [], ids: (d?.results || d?.data || []).map((r) => [r.id, r.type]) });
-    }
-    return json({ id, pages }, 200, 0);
+  if (parts[1] === "xref" && (parts.length === 4 || parts.length === 5)) {
+    let key;
+    let type = null;
+    if (parts[2] === "imdb" && parts.length === 4) {
+      const tt = stripJson(parts[3]);
+      if (!/^tt\d{5,}$/.test(tt)) return null;
+      key = imdbXrefKey(tt);
+      type = searchParams.get("type") || null;
+    } else if (parts[2] === "tmdb" && parts.length === 5 && (parts[3] === "movie" || parts[3] === "tv")) {
+      const id = Number(stripJson(parts[4]));
+      if (!Number.isInteger(id) || id <= 0) return null;
+      key = tmdbXrefKey(parts[3], id);
+      type = parts[3] === "movie" ? "movie" : "series";
+    } else return null;
+    const ref = await store.get(key);
+    if (!ref?.cbx || (type && ref.type !== type)) return json({ error: "not_found" }, 404);
+    return json({ cbx: ref.cbx, id: `${ID_PREFIX}${ref.cbx}`, type: ref.type }, 200, 0);
   }
   if (parts[1] === "ixpages" && parts.length === 5) {
     const type = parts[2];
@@ -202,10 +182,14 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     const result = await reportSeasons(client, store, showId, ids);
     if (result.added > 0 && typeof caches !== "undefined" && caches?.default) {
       // Drop this data center's cached meta so the next open shows every season.
-      try {
-        await caches.default.delete(edgeCacheKey(`${origin}/meta/series/cbx_${showId}.json`));
-      } catch {
-        // ignore
+      const link = await store.get(linkKey("series", showId)).catch(() => null);
+      const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
+      for (const id of ids) {
+        try {
+          await caches.default.delete(edgeCacheKey(`${origin}/meta/series/${encodeURIComponent(id)}.json`));
+        } catch {
+          // ignore
+        }
       }
     }
     return json(result, 200, 0);
@@ -241,7 +225,14 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
 // Stored record, or link + build now (internal invocation / inline in tests).
 async function runEnrichment(client, store, sources, type, showId, details = null) {
   const stored = await store.get(enrichKey(type, showId));
-  if (isCurrent(stored, Boolean(sources.omdb))) return { record: stored };
+  if (isCurrent(stored, Boolean(sources.omdb))) {
+    // Records built before universal ids existed: publish the link once.
+    if (!(await store.get(linkKey(type, showId)))) {
+      const title = details?.post_info?.title ?? (stored.none ? "" : (await client.details(showId).catch(() => null))?.post_info?.title);
+      await publishLink(store, type, showId, stored, title || "");
+    }
+    return { record: stored };
+  }
   const d = details || (await client.details(showId));
   if (!d?.post_info) throw new NotFoundError();
   if (addonType(d.post_info.type) !== type) throw new NotFoundError("type_mismatch");
@@ -288,6 +279,17 @@ async function resolveImdb(client, store, sources, type, imdbId) {
   }
   await store.put(key, { none: true }, ENRICH.ttl.none);
   return null;
+}
+
+// Universal id -> CinemaBox id (stored cross-reference first). TMDB ids
+// without a stored cross-reference are turned into their IMDb id.
+async function resolveExternal(client, store, sources, type, parsed) {
+  if (parsed.kind === "imdb") return resolveImdb(client, store, sources, type, parsed.value);
+  const ref = await store.get(tmdbXrefKey(tmdbKind(type), parsed.value));
+  if (ref?.cbx && ref.type === type) return ref.cbx;
+  const details = await (type === "movie" ? sources.tmdb.movie(parsed.value, "en-US") : sources.tmdb.tv(parsed.value, "en-US")).catch(() => null);
+  const imdb = details?.external_ids?.imdb_id || details?.imdb_id;
+  return imdb ? resolveImdb(client, store, sources, type, imdb) : null;
 }
 
 function withDeadline(promise, ms) {
@@ -428,27 +430,33 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb) });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const maxAge = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         return json({ metas: result.metas }, 200, maxAge);
       }
 
       if (resource === "meta" && rest.length === 1) {
-        let id = safeDecode(stripJson(rest[0]));
-        if (/^tt\d+$/.test(id)) {
-          // IMDb id (title opened from a TMDB/IMDb source, e.g. an actor page).
+        const id = safeDecode(stripJson(rest[0]));
+        const parsed = parseAnyId(id);
+        if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
+        let showId = parsed.kind === "cbx" ? parsed.value : null;
+        if (!showId) {
+          // Universal id (from this library's catalogs, or from another source
+          // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
           if (!sources.tmdb) return json({ error: "not_found" }, 404);
-          const lookup = resolveImdb(client, store, sources, type, id).catch(() => null);
+          const lookup = resolveExternal(client, store, sources, type, parsed).catch(() => null);
           background(lookup);
-          const showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
+          showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
           if (!showId) return json({ error: "not_found" }, 404, showId === undefined ? 0 : 600);
-          id = `cbx_${showId}`;
         }
-        const { meta, complete } = await resolveMeta(client, store, type, id, {
+        // The meta keeps the requested id (Nuvio matches meta.id with it) and
+        // its episodes are {id}:{season}:{episode}.
+        const { meta, complete } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
+          metaId: id,
           fanout: fanoutFor(),
           enrichment: enrichmentFor(),
-          titleUrl: `${url.origin}/title.html?type=${type}&id=${encodeURIComponent(id)}`,
+          titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
         });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }

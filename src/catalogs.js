@@ -1,6 +1,7 @@
-// Catalog resolution. Each catalog request performs a single upstream list
-// request, except collections (at most MAX_COLLECTION_PAGES requests) and the
-// year filter (a binary search over the release-date list, cached in the store).
+// Catalog resolution. Lists are served from the catalog index (catindex.js);
+// without internal invocations (tests) a page is one upstream list request.
+// Collections take at most MAX_COLLECTION_PAGES requests and the live year
+// filter a binary search over the release-date list (cached in the store).
 // The cards of the page are then completed from the details of each title
 // (cards.js: year, poster fallbacks, background, logo, description, genres).
 
@@ -9,13 +10,16 @@ import {
   DISCOVER_CATALOGS,
   discoverOptions,
   HOME_CATALOGS,
+  LINK_BATCH,
+  LINK_ENRICH_PER_PAGE,
   PAGE_SIZE,
   SEARCH_CATALOGS,
   YEAR_SEARCH_MAX_PAGE,
 } from "./config.js";
 import { cardsBatch, loadCards } from "./cards.js";
 import { addHoles, indexedEntries, mixedEntries, reportGone } from "./catindex.js";
-import { addonType, toCatalogItems, upstreamType } from "./mappers.js";
+import { canonicalId, readLinks } from "./ids.js";
+import { addonType, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -54,18 +58,15 @@ async function pagedSlice(skip, fetchPage) {
   return resultsOf(data).slice(offset);
 }
 
-function releaseDateSlice(client, type, skip, extra = {}) {
-  return pagedSlice(skip, (page, pageSize) => client.search({ type: upstreamType(type), sort: "release_date", ...extra, page, pageSize }))
-    .then((items) => items.filter(ofType(type)));
-}
-
 // Collections carry no release date: every title of the collection is completed
 // from its details, then the collection is ordered newest release year first
-// (CinemaBox order for equal or unknown years).
-async function collectionSlice(client, collectionId, type, skip, ctx) {
+// (CinemaBox order for equal or unknown years), or kept in CinemaBox's order
+// (order "source": ranked collections such as the top 250).
+async function collectionSlice(client, collectionId, type, skip, ctx, order = "year") {
   const items = dedupe((await client.collectionAll(collectionId)).filter(ofType(type)));
   const { cards, complete } = await loadCards(client, items, ctx);
-  return { raw: byYear(items, cards).slice(skip, skip + PAGE_SIZE), cards, complete };
+  const ordered = order === "source" ? items.filter((raw) => !cards.get(Number(raw.id))?.gone) : byYear(items, cards);
+  return { raw: ordered.slice(skip, skip + PAGE_SIZE), cards, complete };
 }
 
 // Newest release year first (CinemaBox order for equal / unknown years, unknown
@@ -136,7 +137,18 @@ async function indexedSlice(client, store, type, params, skip, ctx, year = null)
   return null;
 }
 
-const listParams = (kind, value) => (kind === "category" ? { categoryId: value } : kind === "genre" ? { genre: value } : {});
+// Live CinemaBox request of a list (no index: tests without internal
+// invocations). Year windows and page limits only apply to the index.
+const liveQuery = (type, params) => ({
+  type: upstreamType(type),
+  sort: params.sort || "release_date",
+  ...(params.categoryId !== undefined ? { categoryId: params.categoryId } : {}),
+  ...(params.genre ? { genre: params.genre } : {}),
+});
+
+function liveSlice(client, type, params, skip) {
+  return pagedSlice(skip, (page, pageSize) => client.search({ ...liveQuery(type, params), page, pageSize })).then((items) => items.filter(ofType(type)));
+}
 
 // Rows mixing movies and series (config.js mixedRow). Without an index (tests
 // without internal invocations): both lists from CinemaBox, half a page each.
@@ -152,11 +164,7 @@ async function mixedSlice(client, store, def, skip, ctx) {
     return { raw, cards, complete: complete && got.complete };
   }
   const half = Math.floor(skip / 2);
-  const lists = await Promise.all(
-    def.sources.map(({ type, params }) =>
-      pagedSlice(half, (page, pageSize) => client.search({ type: upstreamType(type), sort: params.sort || "release_date", ...listParams(params.categoryId !== undefined ? "category" : params.genre ? "genre" : "latest", params.categoryId ?? params.genre), page, pageSize })).then((items) => items.filter(ofType(type))),
-    ),
-  );
+  const lists = await Promise.all(def.sources.map(({ type, params }) => liveSlice(client, type, params, half)));
   const out = [];
   for (let i = 0; out.length < PAGE_SIZE && (i < lists[0].length || i < lists[1].length); i++) {
     if (lists[0][i]) out.push(lists[0][i]);
@@ -260,45 +268,27 @@ async function yearSlice(client, store, type, year, skip) {
 
 // ---- catalogs ----------------------------------------------------------------
 
-// Fixed /home sections (featured, must-watch, top anime) have no "more" endpoint:
-// the whole section is the first page and later pages are empty.
-// Ordered newest release year first like every other row.
-async function homeSection(client, def, skip, ctx) {
-  if (skip > 0) return [];
-  const home = await client.home();
-  const sections = Array.isArray(home?.sections) ? home.sections : [];
-  const section = sections.find((s) => Number(s?.id) === def.value);
-  const items = dedupe((Array.isArray(section?.data) ? section.data : []).filter(ofType(def.type)));
-  const { cards, complete } = await loadCards(client, items, ctx);
-  return { raw: byYear(items, cards).slice(0, PAGE_SIZE), cards, complete };
-}
-
-async function listSlice(client, store, type, kind, value, skip, ctx) {
-  const params = listParams(kind, value);
-  return (await indexedSlice(client, store, type, params, skip, ctx)) || releaseDateSlice(client, type, skip, params);
+async function listSlice(client, store, type, params, skip, ctx) {
+  return (await indexedSlice(client, store, type, params, skip, ctx)) || liveSlice(client, type, params, skip);
 }
 
 function homeCatalog(client, store, def, skip, ctx) {
-  if (def.kind === "latest" || def.kind === "category" || def.kind === "genre") return listSlice(client, store, def.type, def.kind, def.value, skip, ctx);
-  if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx);
+  if (def.kind === "list") return listSlice(client, store, def.type, def.params, skip, ctx);
+  if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
-  return homeSection(client, def, skip, ctx);
+  return [];
 }
 
 async function discoverCatalog(client, store, def, genre, skip, ctx) {
-  const options = discoverOptions(def.type);
+  const options = discoverOptions(def.id);
   // Nuvio sends the first option when the user has not chosen one.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
   if (!option) return [];
-
-  if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx);
+  if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx, option.order);
   if (option.kind === "year") {
     return (await indexedSlice(client, store, def.type, {}, skip, ctx, option.value)) || yearSlice(client, store, def.type, option.value, skip);
   }
-  if (option.kind === "category" || option.kind === "genre") return listSlice(client, store, def.type, option.kind, option.value, skip, ctx);
-  if (option.kind === "sort" && option.value === "release_date") return listSlice(client, store, def.type, "latest", null, skip, ctx);
-  // Other sorts (most viewed) keep CinemaBox's order.
-  return releaseDateSlice(client, def.type, skip, option.kind === "sort" ? { sort: option.value } : {});
+  return listSlice(client, store, def.type, option.params, skip, ctx);
 }
 
 async function searchCatalog(client, def, query, skip) {
@@ -311,7 +301,58 @@ async function searchCatalog(client, def, query, skip) {
 
 // Returns { kind, metas, complete } or null for an unknown catalog.
 // complete = false when some cards could not be completed (short cache).
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null } = {}) {
+// ---- universal ids -----------------------------------------------------------
+// Cards of titles with a verified TMDB/IMDb link are published under that id
+// (ids.js), so subtitle addons and other sources work on them. The links are
+// read in internal invocations (LINK_BATCH store reads each); titles without
+// a stored link get their enrichment started in the background, bounded per
+// request, and use the universal id from the next catalog refresh on.
+async function applyLinks(metas, store, ctx) {
+  const keys = [];
+  for (const m of metas) {
+    const n = parseContentId(m.id);
+    if (n) keys.push([m.type, n]);
+  }
+  if (!keys.length) return;
+  const links = new Map();
+  if (ctx.fanout) {
+    const chunks = [];
+    for (let i = 0; i < keys.length; i += LINK_BATCH) chunks.push(keys.slice(i, i + LINK_BATCH));
+    await Promise.all(
+      chunks.map(async (chunk) => {
+        try {
+          const res = await ctx.fanout(`/_cbx/links/${chunk.map(([t, n]) => `${t === "movie" ? "m" : "s"}${n}`).join(",")}.json`);
+          const body = res && res.ok ? await res.json() : null;
+          for (const [k, v] of Object.entries(body?.links || {})) links.set(k, v);
+        } catch {
+          // ids stay cbx_ for this page
+        }
+      }),
+    );
+  } else {
+    for (const [k, v] of await readLinks(store, keys)) links.set(k, v);
+  }
+  const missing = [];
+  const seen = new Set();
+  const out = [];
+  for (const m of metas) {
+    const n = parseContentId(m.id);
+    if (!n) continue;
+    const link = links.get(`${m.type}:${n}`);
+    if (!link) missing.push([m.type, n]);
+    const id = canonicalId(n, link);
+    // One card per id (a stale link could repeat an id on the same page).
+    m.id = seen.has(id) ? `cbx_${n}` : id;
+    seen.add(m.id);
+  }
+  if (ctx.fanout && ctx.background) {
+    for (const [t, n] of missing.slice(0, LINK_ENRICH_PER_PAGE)) {
+      ctx.background(ctx.fanout(`/_cbx/enrich/${t}/${n}.json`).catch(() => null));
+    }
+  }
+}
+
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
@@ -331,5 +372,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   } else {
     ({ raw, cards, complete } = result);
   }
-  return { kind, metas: toCatalogItems(raw, cards), complete };
+  const metas = toCatalogItems(raw, cards);
+  if (linking) await applyLinks(metas, store, ctx);
+  return { kind, metas, complete };
 }

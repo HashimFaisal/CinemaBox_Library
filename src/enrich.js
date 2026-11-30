@@ -10,12 +10,14 @@
 //   x1:{type}:{cbxId}      enrichment record ({ none: true } when not linked)
 //   xref:imdb:{tt}         -> { cbx, type }   (IMDb page -> CinemaBox title)
 //   xref:tmdb:{kind}:{id}  -> { cbx, type }   (actor filmography -> CinemaBox title)
+//   idlink:{type}:{cbxId}  -> { imdb?, tmdb? } universal ids owned by the title (ids.js)
 //
 // Values that the sources do not have stay null; they are never estimated,
 // except `profit`, which is labelled as an estimate (worldwide gross minus
 // budget) and only computed when both numbers exist.
 
 import { ENRICH } from "./config.js";
+import { claimXref, isDubbed, linkKey, tmdbKind } from "./ids.js";
 import { cbxFacts, linkTitle } from "./linker.js";
 import { omdbFacts } from "./omdb.js";
 import { tmdbImage } from "./tmdb.js";
@@ -225,7 +227,7 @@ export async function enrichTitle({ client, tmdb, omdb, store, type, cbxId, deta
   const key = enrichKey(type, cbxId);
   if (link.none) {
     const record = { v: RECORD_VERSION, none: true, reason: link.reason, cbxId, type, updatedAt: new Date().toISOString() };
-    await store.put(key, record, ENRICH.ttl.none);
+    await Promise.all([store.put(key, record, ENRICH.ttl.none), publishLink(store, type, cbxId, record)]);
     return { record };
   }
   const imdbId = link.details?.external_ids?.imdb_id;
@@ -234,13 +236,28 @@ export async function enrichTitle({ client, tmdb, omdb, store, type, cbxId, deta
     link.kind === "tv" ? loadSeasonEpisodes(tmdb, link.tmdbId, link.details) : null,
   ]);
   const record = buildRecord({ cbxId, type, link, omdb: omdbRecord, omdbChecked: Boolean(omdb), seasonEpisodes });
-  const xref = { cbx: cbxId, type };
-  await Promise.all([
-    store.put(key, record, ENRICH.ttl.linked),
-    store.put(tmdbXrefKey(link.kind, link.tmdbId), xref, ENRICH.ttl.xref),
-    record.ids.imdb ? store.put(imdbXrefKey(record.ids.imdb), xref, ENRICH.ttl.xref) : null,
-  ]);
+  await store.put(key, record, ENRICH.ttl.linked);
+  await publishLink(store, type, cbxId, record, details?.post_info?.title);
   return { record };
+}
+
+// Claims the external ids of a linked record and stores the universal ids the
+// title owns (ids.js). A copy whose IMDb id belongs to another title publishes
+// none (Nuvio turns a TMDB id into the same IMDb id). Returns the stored link.
+export async function publishLink(store, type, cbxId, record, title = "") {
+  if (!record || record.none || !record.ids?.tmdb) {
+    await store.put(linkKey(type, cbxId), {}, ENRICH.ttl.none);
+    return {};
+  }
+  const xref = { cbx: cbxId, type, ...(isDubbed(title) ? { dubbed: true } : {}) };
+  const imdb = record.ids.imdb || null;
+  const [ownsTmdb, ownsImdb] = await Promise.all([
+    claimXref(store, tmdbXrefKey(tmdbKind(type), record.ids.tmdb), xref),
+    imdb ? claimXref(store, imdbXrefKey(imdb), xref) : false,
+  ]);
+  const owned = imdb ? (ownsImdb ? { imdb, ...(ownsTmdb ? { tmdb: record.ids.tmdb } : {}) } : {}) : ownsTmdb ? { tmdb: record.ids.tmdb } : {};
+  await store.put(linkKey(type, cbxId), owned, ENRICH.ttl.xref);
+  return owned;
 }
 
 function castFromDetails(details) {

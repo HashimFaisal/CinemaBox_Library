@@ -9,7 +9,7 @@ import { ENRICH } from "../src/config.js";
 import { linkTitle, normalizeName } from "../src/linker.js";
 import { ageAt, splitPlace } from "../src/people.js";
 import { memoryStore } from "../src/store.js";
-import { validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
+import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 
 ENRICH.waitMs = 400;
 ENRICH.imdbLookupWaitMs = 400;
@@ -242,8 +242,8 @@ test("without a TMDB key the addon is unchanged (no tt prefix, no block)", async
   assert.deepEqual(buildManifest("").resources[1].idPrefixes, ["cbx_"]);
   const withKey = buildManifest("", { imdb: true });
   assert.deepEqual(validateManifest(withKey), []);
-  assert.deepEqual(withKey.resources[1].idPrefixes, ["cbx_", "tt"]);
-  assert.deepEqual(withKey.idPrefixes, ["cbx_"], "catalog ids stay cbx_");
+  assert.deepEqual(withKey.resources[1].idPrefixes, ["cbx_", "tt", "tmdb:"]);
+  assert.deepEqual(withKey.idPrefixes, ["cbx_", "tt", "tmdb:"], "universal ids are claimed only with enrichment");
 });
 
 // 8 ------------------------------------------------------------------------
@@ -252,7 +252,7 @@ test("metadata never delays playback paths: plugin endpoints and catalogs make n
   const t0 = Date.now();
   await get("/_cbx/sync/next.json?total=10");
   await get("/_cbx/report/21315/7001,7002.json");
-  await get("/catalog/movie/cbx-search-movie/search=Avengers.json");
+  await get("/catalog/movie/cbx-search-movies/search=Avengers.json");
   await get("/manifest.json");
   assert.equal(src.calls.length, 0, "no TMDB/OMDb request on plugin, catalog or manifest paths");
   assert.ok(Date.now() - t0 < 300);
@@ -279,8 +279,15 @@ test("tt ids resolve only to verified CinemaBox titles", async () => {
   // Live: TMDB find -> CinemaBox search -> forward verification.
   const live = await get("/meta/movie/tt4154796.json");
   assert.equal(live.res.status, 200);
-  assert.equal(live.body.meta.id, "cbx_3413");
+  // the meta keeps the requested universal id so subtitles and other addons match
+  assert.equal(live.body.meta.id, "tt4154796");
   assert.equal(live.body.meta.imdb_id, "tt4154796");
+  // the library knows the CinemaBox title behind the IMDb id (used by the plugin)
+  const xref = await get("/_cbx/xref/imdb/tt4154796.json?type=movie");
+  assert.equal(xref.res.status, 200);
+  assert.equal(xref.body.cbx, 3413);
+  assert.equal(xref.body.id, "cbx_3413");
+  assert.equal((await get("/_cbx/xref/imdb/tt9999999.json?type=movie")).res.status, 404);
   // Unknown to CinemaBox -> fast 404 (remembered).
   assert.equal((await get("/meta/movie/tt9999999.json")).res.status, 404);
   // Series type asked for a movie id -> 404.
@@ -331,4 +338,34 @@ test("records built before OMDb was configured are refreshed once with OMDb", as
   const n = after.src.calls.length;
   await after.get("/meta/movie/cbx_3413.json");
   assert.equal(after.src.calls.length, n, "refreshed once, then cached");
+});
+
+// Universal ids ---------------------------------------------------------------
+test("catalog cards use the universal id once the title is linked", async () => {
+  const { get, store } = setup();
+  const before = (await get(`/catalog/movie/cbx-search-movies/search=${encodeURIComponent("Avengers: Endgame")}.json`)).body.metas;
+  assert.ok(before.some((m) => m.id === "cbx_3413"), "unlinked title keeps cbx_");
+  await get("/meta/movie/cbx_3413.json"); // verifies the link
+  assert.deepEqual(await store.get("idlink:movie:3413"), { imdb: "tt4154796", tmdb: 299534 });
+  const after = (await get(`/catalog/movie/cbx-search-movies/search=${encodeURIComponent("Avengers: Endgame")}.json`)).body.metas;
+  assert.ok(after.some((m) => m.id === "tt4154796"));
+  assert.ok(!after.some((m) => m.id === "cbx_3413"));
+  assert.equal(new Set(after.map((m) => m.id)).size, after.length);
+  assert.deepEqual(validateCatalogResponse({ metas: after }, "movie"), []);
+});
+
+test("a series opened by IMDb id keeps it in its episode ids; tmdb ids resolve too", async () => {
+  const { get } = setup();
+  await get("/meta/series/cbx_21315.json");
+  const { res, body } = await get("/meta/series/tt0903747.json");
+  assert.equal(res.status, 200);
+  assert.equal(body.meta.id, "tt0903747");
+  assert.ok(body.meta.videos.length > 0);
+  assert.ok(body.meta.videos.every((v) => /^tt0903747:\d+:\d+$/.test(v.id)));
+  const byTmdb = await get("/meta/series/tmdb:1396.json");
+  assert.equal(byTmdb.res.status, 200);
+  assert.equal(byTmdb.body.meta.id, "tmdb:1396");
+  const xref = await get("/_cbx/xref/tmdb/tv/1396.json");
+  assert.equal(xref.body.id, "cbx_21315");
+  assert.equal((await get("/meta/series/tt0903747:1:1.json")).res.status, 404, "episode ids are not metas");
 });

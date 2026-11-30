@@ -34,9 +34,12 @@ export async function resolveCast(client, store, showId, details, harvested = []
 // (never rejects) starts the TMDB/OMDb enrichment in parallel with the
 // CinemaBox requests; its wait is bounded by ENRICH.waitMs. Partial when the
 // enrichment is still pending so the next open gets it.
-export async function resolveMeta(client, store, type, id, { fanout = null, enrichment = null, titleUrl = "" } = {}) {
+// options.metaId: id the meta is published under (the requested id: cbx_N or
+// a universal id resolved to this title, ids.js); defaults to cbx_N.
+export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "" } = {}) {
   const showId = parseContentId(id);
   if (!showId) throw new NotFoundError("invalid_id");
+  const publicId = metaId || id;
 
   const details = await client.details(showId);
   if (!details?.post_info) throw new NotFoundError();
@@ -46,6 +49,8 @@ export async function resolveMeta(client, store, type, id, { fanout = null, enri
     const extra = enrichment ? enrichment(showId, "movie", details) : null;
     const cast = await resolveCast(client, store, showId, details);
     const meta = toMeta(details, "movie", null, [], cast);
+    meta.id = publicId;
+    meta.behaviorHints = { ...(meta.behaviorHints || {}), defaultVideoId: publicId };
     const { record, pending } = extra ? await extra : { record: null, pending: false };
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     return { meta, complete: !pending };
@@ -64,10 +69,10 @@ export async function resolveMeta(client, store, type, id, { fanout = null, enri
   if (discovery.seasons.length > 0 && seasonEpisodes.length === 0 && firstError) throw firstError;
 
   const cast = await resolveCast(client, store, showId, details, discovery.cast);
-  const metaId = `cbx_${showId}`;
-  const videos = buildVideos(metaId, seasonEpisodes);
+  const videos = buildVideos(publicId, seasonEpisodes);
   const loadedSeasons = seasonEpisodes.map((s) => s.season);
   const meta = toMeta(details, "series", videos, loadedSeasons, cast);
+  meta.id = publicId;
   const { record, pending } = extra ? await extra : { record: null, pending: false };
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
   return { meta, complete: discovery.complete && episodesComplete && !pending };

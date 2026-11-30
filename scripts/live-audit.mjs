@@ -62,11 +62,11 @@ for (const catalog of manifest.catalogs) {
   if (genre) {
     // Year options: audit recent years plus a sample of older ones.
     const options = genre.options.filter((o) => {
-      const m = /^سنة: (\d{4})$/.exec(o);
+      const m = /^(\d{4})$/.exec(o);
       return !m || Number(m[1]) >= 2015 || Number(m[1]) % 10 === 0;
     });
     for (const option of options) {
-      const yearMatch = /^سنة: (\d{4})$/.exec(option);
+      const yearMatch = /^(\d{4})$/.exec(option);
       if (yearMatch) {
         const metas = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`, { mustHaveItems: Number(yearMatch[1]) >= 1980 });
         const wrong = metas.filter((m) => m.releaseInfo !== yearMatch[1]).length;

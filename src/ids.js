@@ -1,0 +1,67 @@
+// Content ids.
+//
+// A title is published under a universal id when its TMDB/IMDb link is
+// verified (enrichment), so that every other source installed in Nuvio
+// (subtitles such as OpenSubtitles, other stream plugins, Trakt, TMDB pages)
+// understands it:
+//   tt1234567       verified IMDb link
+//   tmdb:12345      verified TMDB link without IMDb id
+//   cbx_123         no verified link (CinemaBox only)
+// Episodes: {metaId}:{season}:{episode}. cbx_ ids stay valid forever (saved
+// items, continue watching), and the meta of a universal id is the CinemaBox
+// title it was resolved to.
+//
+// One external id belongs to one CinemaBox title only. CinemaBox often lists
+// the same work twice (original and Arabic-dubbed copy); the copy keeps its
+// cbx_ id so both stay reachable. The original wins over a dubbed copy.
+//
+// Store keys:
+//   idlink:{type}:{cbxId} -> { imdb?, tmdb? } ids owned by the title ({} = none)
+
+import { ENRICH, ID_PREFIX } from "./config.js";
+
+export const linkKey = (type, cbxId) => `idlink:${type}:${cbxId}`;
+export const tmdbKind = (type) => (type === "movie" ? "movie" : "tv");
+
+// "cbx_1" / "tt1" / "tmdb:1" (episode suffix ignored) -> { kind, value } or null.
+export function parseAnyId(id) {
+  const value = String(id || "");
+  let m = /^cbx_(\d+)(?::\d+:\d+)?$/.exec(value);
+  if (m) return { kind: "cbx", value: Number(m[1]) };
+  m = /^(tt\d{5,})(?::\d+:\d+)?$/.exec(value);
+  if (m) return { kind: "imdb", value: m[1] };
+  m = /^tmdb:(\d+)(?::\d+:\d+)?$/.exec(value);
+  if (m) return { kind: "tmdb", value: Number(m[1]) };
+  return null;
+}
+
+export function canonicalId(cbxId, link = null) {
+  if (link?.imdb && /^tt\d+$/.test(link.imdb)) return link.imdb;
+  if (Number.isInteger(link?.tmdb) && link.tmdb > 0) return `tmdb:${link.tmdb}`;
+  return `${ID_PREFIX}${cbxId}`;
+}
+
+export const isDubbed = (title) => /مدبلج|dubbed/i.test(String(title || ""));
+
+// Claims an external id (xref key) for a title. The current owner is kept
+// unless it is the same title, or a dubbed copy while this title is not.
+// Returns true when this title owns the id afterwards.
+export async function claimXref(store, key, xref) {
+  const cur = await store.get(key);
+  if (cur?.cbx && cur.type === xref.type && cur.cbx !== xref.cbx && !(cur.dubbed && !xref.dubbed)) return false;
+  await store.put(key, xref, ENRICH.ttl.xref);
+  return true;
+}
+
+// Universal ids of catalog titles, read in one internal invocation
+// (/_cbx/links/...). keys: [[type, cbxId], ...] -> Map "type:id" -> link.
+export async function readLinks(store, keys) {
+  const out = new Map();
+  await Promise.all(
+    keys.map(async ([type, id]) => {
+      const link = await store.get(linkKey(type, id)).catch(() => null);
+      if (link && typeof link === "object") out.set(`${type}:${id}`, link);
+    }),
+  );
+  return out;
+}

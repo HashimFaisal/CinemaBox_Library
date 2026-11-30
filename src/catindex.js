@@ -17,42 +17,49 @@
 //   /_cbx/ixyears/{type}/{id,id,...}.json         years / gone flags from the details
 //   /_cbx/ixinfo/{type}/{key}.json               header only (audit)
 
-import { CARD_BATCH, DISCOVER_OPTIONS, HOME_CATALOGS, INDEX, PAGE_SIZE } from "./config.js";
+import { CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, INDEX, PAGE_SIZE } from "./config.js";
 import { cardsBatch } from "./cards.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
 
-const V = "ix2";
+const V = "ix3";
 
 // ---- keys ---------------------------------------------------------------------
 
-// params: { categoryId?, genre?, sort } -> "c34" / "gHorror" / "all"
+// params (config.js): { categoryId?, genre?, sort?, pages?, years? }
+//   {}                                  -> "all"
+//   { categoryId: 34 }                  -> "c34"
+//   { genre: "Horror" }                 -> "gHorror"
+//   { categoryId: 24, genre: "Comedy" } -> "c24.gComedy"
+//   { sort: "views", pages: 10, years: 2 } -> "sviews.p10.w2"
 export function indexKey(params = {}) {
-  if (params.sort === "views") return "trend";
-  if (params.categoryId !== undefined && params.categoryId !== null) return `c${Number(params.categoryId)}`;
-  if (params.genre) return `g${String(params.genre).replace(/[^A-Za-z0-9-]/g, "")}`;
-  return "all";
+  const parts = [];
+  if (params.categoryId !== undefined && params.categoryId !== null) parts.push(`c${Number(params.categoryId)}`);
+  if (params.genre) parts.push(`g${String(params.genre).replace(/[^A-Za-z0-9-]/g, "")}`);
+  if (params.sort && params.sort !== "release_date") parts.push(`s${String(params.sort).replace(/[^a-z_]/g, "")}`);
+  if (params.pages) parts.push(`p${Number(params.pages)}`);
+  if (params.years) parts.push(`w${Number(params.years)}`);
+  return parts.length ? parts.join(".") : "all";
 }
 
-// Lists that may be indexed: the paged home rows and the discover options that
-// map to the same release-date lists. Anything else (sort by views, search,
-// collections, fixed /home sections) is not indexed.
+// Ranked lists keep CinemaBox's order (views, date added); the others are
+// ordered newest release year first.
+export const isRanked = (params = {}) => Boolean(params.sort && params.sort !== "release_date");
+
+// Lists that may be indexed: every list used by a home row or a browse option,
+// plus the release-date list of each type (year filter). Collections and
+// search are not indexed.
 function indexableLists() {
   const out = new Map();
   const add = (type, params) => out.set(`${type}/${indexKey(params)}`, { type, params });
   for (const c of HOME_CATALOGS) {
     if (c.kind === "mixed") for (const src of c.sources) add(src.type, src.params);
-    else if (c.kind === "latest") add(c.type, {});
-    else if (c.kind === "category") add(c.type, { categoryId: c.value });
-    else if (c.kind === "genre") add(c.type, { genre: c.value });
+    else if (c.kind === "list") add(c.type, c.params);
   }
-  for (const type of ["movie", "series"]) {
-    add(type, {});
-    for (const o of DISCOVER_OPTIONS[type]) {
-      if (o.kind === "category") add(type, { categoryId: o.value });
-      else if (o.kind === "genre") add(type, { genre: o.value });
-    }
+  for (const c of DISCOVER_CATALOGS) {
+    for (const o of DISCOVER_OPTIONS[c.id] || []) if (o.kind === "list") add(c.type, o.params);
   }
+  for (const type of ["movie", "series"]) add(type, {});
   return out;
 }
 const LISTS = indexableLists();
@@ -265,10 +272,11 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
   if (!list) return null;
   const { params } = list;
   const year = now.getUTCFullYear();
-  // Trending: the most viewed titles of CinemaBox (first INDEX.trend.pages
-  // pages of the views order) released this year or last year, in views order.
-  const trend = params.sort === "views";
-  const maxPages = trend ? INDEX.trend.pages : INDEX.maxPages;
+  // Ranked lists (most viewed, recently added) keep CinemaBox's order and may
+  // be limited to their first pages and to recent release years.
+  const ranked = isRanked(params);
+  const capped = Number(params.pages) > 0;
+  const maxPages = capped ? Math.min(Number(params.pages), INDEX.maxPages) : INDEX.maxPages;
   const t0 = Date.now();
 
   const child = async (from, to) => {
@@ -311,7 +319,7 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     nextPage = ranges[ranges.length - 1][1] + 1;
     target = nextPage + INDEX.pagesPerChild * INDEX.childConcurrency - 1;
   }
-  if (!end && !(trend && nextPage > maxPages)) complete = false;
+  if (!end && !(capped && nextPage > maxPages)) complete = false;
 
   // Concatenate in CinemaBox order and drop duplicates (first occurrence wins).
   let sourceItems = 0;
@@ -366,7 +374,11 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
   entries = entries.filter((e) => !goneSet.has(e[0]));
   const gone = before - entries.length;
 
-  entries = trend ? entries.filter((e) => e[1] >= year - INDEX.trend.years + 1 && e[1] <= year + 1) : orderEntries(entries);
+  if (Number(params.years) > 0) {
+    const from = year - Number(params.years) + 1;
+    entries = entries.filter((e) => e[1] >= from && e[1] <= year + 1);
+  }
+  if (!ranked) entries = orderEntries(entries);
   const head = {
     v: V,
     type,
@@ -543,7 +555,7 @@ export async function addHoles(store, type, params, head, positions) {
 
 // Rows that mix two lists (movies + series). mode "year": newest release year
 // first, both lists spread evenly inside each year, unknown years last.
-// mode "rank": the two lists spread evenly in their own order (trending).
+// mode "rank": the two lists spread evenly in their own order (ranked lists).
 // Returns { entries: [[id, year, type], ...], complete } or null.
 export async function mixedEntries({ store, fanout, background, sources, mode, skip, limit = PAGE_SIZE }) {
   if (!fanout) return null;
