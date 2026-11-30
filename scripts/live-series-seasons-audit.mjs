@@ -64,13 +64,12 @@ const extraCategoryPages = await Promise.all([2, 5, 10].map(page =>
   get("/categories/34/shows/more?page_size=20&page_number=" + page)
 ));
 const candidateRows = [
-  ...categoryRows,
-  ...extraCategoryPages.flatMap(result => findRows(result.json))
+  ...categoryRows.slice(0, 9),
+  ...extraCategoryPages.flatMap(result => findRows(result.json).slice(0, 9))
 ];
 const arabicCandidates = candidateRows
   .filter(row => row && row.id != null && String(row.type || row.show_type || "SERIES").toUpperCase() === "SERIES")
-  .filter((row, index, all) => all.findIndex(other => String(other.id) === String(row.id)) === index)
-  .slice(0, 36);
+  .filter((row, index, all) => all.findIndex(other => String(other.id) === String(row.id)) === index);
 const arabicDynamicResults = await Promise.all(arabicCandidates.map(async row => {
   const result = await get("/shows/shows/dynamic/" + encodeURIComponent(String(row.id)));
   const payload = result.json;
