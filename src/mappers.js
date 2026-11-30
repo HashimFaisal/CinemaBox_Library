@@ -95,40 +95,126 @@ export function parseContentId(id) {
   return match ? Number(match[1]) : null;
 }
 
+// Card details record: the fields of /shows/shows/dynamic/{id} that list
+// endpoints (/home sections, collections, search) do not always carry. Raw
+// upstream values are kept (URLs are proxied when the card is built).
+export function cardFromDetails(details) {
+  const info = details?.post_info;
+  if (!info || typeof info !== "object") return null;
+  const card = {};
+  const type = addonType(info.type);
+  if (type) card.type = type;
+  const released = parseReleaseDate(info.release_date);
+  if (released) card.year = released.getUTCFullYear();
+  for (const [key, field] of [["image", "image"], ["background", "background_image"], ["logo", "logo"]]) {
+    const url = cleanUrl(info[field]);
+    if (url) card[key] = url;
+  }
+  const description = cleanText(info.description);
+  if (description) card.description = description;
+  const genres = stringList(info.genres);
+  if (genres.length) card.genres = genres;
+  const rating = ratingString(info.rating);
+  if (rating) card.rating = rating;
+  return card;
+}
+
+const unique = (list) => [...new Set(list.filter(Boolean))];
+
+// Poster for a card. CinemaBox list images are sometimes missing or point to a
+// file that no longer exists, while the details response has a working image
+// (or only a background). Every real image of the title is chained through the
+// wsrv `default=` fallback: wsrv tries each candidate in order and the last step
+// redirects to the original details/list image (hosts reachable only from Iraqi
+// networks load directly on the device). Backgrounds are cropped to 2:3.
+const MAX_CHAIN = 3;
+
+function proxied(url, params, fallback) {
+  const encoded = encodeURIComponent(url);
+  return `${IMAGE_PROXY}?url=${encoded}&${params}&output=webp&q=80&default=${encodeURIComponent(fallback)}`;
+}
+
+// finalUrl: original image used when every candidate fails (defaults to the
+// first uncropped candidate).
+export function imageChain(candidates, kind = "poster", finalUrl = "") {
+  const list = [];
+  const seen = new Set();
+  for (const c of candidates) {
+    const url = cleanUrl(c?.url);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    list.push({ url, crop: Boolean(c.crop) });
+    if (list.length >= MAX_CHAIN) break;
+  }
+  if (!list.length) return "";
+  if (list.length === 1 && !list[0].crop) return imageUrl(list[0].url, kind);
+  const width = IMAGE_WIDTH[kind] || IMAGE_WIDTH.poster;
+  const height = Math.round(width * 1.5);
+  let url = cleanUrl(finalUrl) || (list.find((c) => !c.crop) || list[0]).url;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const c = list[i];
+    const params = c.crop ? `w=${width}&h=${height}&fit=cover&a=attention` : `w=${width}&we`;
+    url = proxied(c.url, params, url);
+  }
+  return url;
+}
+
 // Catalog card (home section items, search results, collection results).
-export function toCatalogItem(item) {
+// `card` is the optional details record (cardFromDetails) of the same title.
+export function toCatalogItem(item, card = null) {
   if (!item || typeof item !== "object") return null;
   const type = addonType(item.type);
   const id = positiveInt(item.id);
   const name = cleanText(item.title);
   if (!type || !id || !name) return null;
+  // Titles CinemaBox reports as gone open to nothing: not listed.
+  if (card?.gone) return null;
+  const extra = card && typeof card === "object" && (!card.type || card.type === type) ? card : {};
   const style = item.style && typeof item.style === "object" ? item.style : {};
   const meta = { id: contentId(id), type, name };
-  const poster = imageUrl(style.image || item.image, "poster");
+
+  const listImage = cleanUrl(style.image || item.image);
+  const listBackground = cleanUrl(style.background_image || item.background_image);
+  // List image, then details image, then the background cropped to a poster.
+  // The final direct fallback is the details image (what CinemaBox shows on the
+  // title page) when there is one.
+  const poster = imageChain(
+    [{ url: listImage }, { url: extra.image }, { url: listBackground || extra.background, crop: true }],
+    "poster",
+    extra.image || listImage,
+  );
   if (poster) {
     meta.poster = poster;
     meta.posterShape = "poster";
   }
-  const background = imageUrl(style.background_image || item.background_image, "background");
+  const background = imageChain(unique([listBackground, extra.background]).map((url) => ({ url })), "background");
   if (background) meta.background = background;
-  const logo = imageUrl(style.logo || item.logo, "logo");
+  const logo = imageChain(unique([cleanUrl(style.logo || item.logo), extra.logo]).map((url) => ({ url })), "logo");
   if (logo) meta.logo = logo;
-  const description = cleanText(item.description);
+  const description = cleanText(item.description) || extra.description || "";
   if (description) meta.description = description;
-  const year = positiveInt(item.year);
-  if (year && year > 1900) meta.releaseInfo = String(year);
-  const genres = stringList(item.genres);
+  const listYear = positiveInt(item.year);
+  const year = listYear && listYear > 1900 ? listYear : extra.year;
+  if (year) meta.releaseInfo = String(year);
+  const listGenres = stringList(item.genres);
+  const genres = listGenres.length ? listGenres : Array.isArray(extra.genres) ? extra.genres : [];
   if (genres.length) meta.genres = genres;
-  const rating = ratingString(item.rating);
+  const rating = ratingString(item.rating) || extra.rating || "";
   if (rating) meta.imdbRating = rating;
   return meta;
 }
 
-export function toCatalogItems(list) {
+// cards: optional Map/object id -> details record.
+export function toCatalogItems(list, cards = null) {
   const out = [];
   const seen = new Set();
+  const cardOf = (raw) => {
+    if (!cards) return null;
+    const key = Number(raw?.id);
+    return cards instanceof Map ? cards.get(key) || null : cards[key] || null;
+  };
   for (const raw of Array.isArray(list) ? list : []) {
-    const meta = toCatalogItem(raw);
+    const meta = toCatalogItem(raw, cardOf(raw));
     if (meta && !seen.has(meta.id)) {
       seen.add(meta.id);
       out.push(meta);

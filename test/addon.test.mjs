@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createAddon, buildManifest, parseExtra } from "../src/addon.js";
 import { buildVideos, imageUrl, parseReleaseDate, toCatalogItem } from "../src/mappers.js";
-import { DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
+import { CARD_BATCH, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 
@@ -13,7 +13,7 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, 
 // extraSeasons: { showId: { seasonId: seasonNumber } } — season ids that belong to
 // the show when probed with ?season_id= (any other id falls back to the current season,
 // exactly like CinemaBox does).
-function fakeUpstream(overrides = {}, { extraSeasons = {}, searchPages = null } = {}) {
+function fakeUpstream(overrides = {}, { extraSeasons = {}, searchPages = null, gone = [] } = {}) {
   const calls = [];
   const routes = {
     "home": () => fixture("home.json"),
@@ -51,6 +51,12 @@ function fakeUpstream(overrides = {}, { extraSeasons = {}, searchPages = null } 
       if (params.get("q") === "one piece" && params.get("type") === "SERIES") route = () => fixture("search_onepiece_series.json");
       else if (searchPages) route = () => searchPages(params);
       else route = () => ({ pagination: { current_page: 1, total_pages: 0 }, results: [] });
+    }
+    // Any other title exists with bare details (no year, no images), except
+    // cbx_999 and ids listed in `gone`, which CinemaBox reports as not existing.
+    const plain = /^shows\/shows\/dynamic\/(\d+)$/.exec(path);
+    if (!route && plain && plain[1] !== "999" && !gone.includes(Number(plain[1]))) {
+      route = () => ({ post_info: { id: Number(plain[1]), type: "MOVIE", title: `Title ${plain[1]}`, release_date: "-2208988800000" }, sections: [] });
     }
     if (!route) return new Response(JSON.stringify({ message: "error" }), { status: 400 });
     const value = route(options.headers || {});
@@ -91,6 +97,8 @@ test("manifest is valid for Nuvio and only claims cbx_ ids", () => {
   }
   for (const c of m.catalogs.filter((c) => HOME_CATALOGS.some((h) => h.id === c.id))) {
     assert.ok(!(c.extra || []).some((e) => e.isRequired));
+    // Nuvio shows "View all" only for catalogs that declare skip.
+    assert.ok((c.extra || []).some((e) => e.name === "skip" && !e.isRequired), `${c.id} has no skip`);
   }
 });
 
@@ -143,7 +151,7 @@ test("release-date home rows are newest first with exact offsets (skip 0, 50, 75
   const c = await get(addon, "/catalog/movie/cbx-latest-movies/skip=75.json");
   assert.equal(c.body.metas[0].id, "cbx_1075");
   assert.deepEqual(validateCatalogResponse(b.body, "movie"), []);
-  const call = new URLSearchParams(up.calls.at(-1).slice(7));
+  const call = new URLSearchParams(up.calls.filter((c) => c.startsWith("search?")).at(-1).slice(7));
   assert.equal(call.get("sort"), "release_date");
   assert.equal(call.get("type"), "MOVIE");
   // category rows use the same newest-first query with the category id
@@ -183,7 +191,7 @@ test("year filter returns exactly the items of that year", async () => {
   assert.equal(await store.get("year2:movie:2024"), 240);
   up.calls.length = 0;
   await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}&skip=50.json`);
-  assert.ok(up.calls.length <= 2);
+  assert.ok(up.calls.filter((c) => c.startsWith("search?")).length <= 2);
 });
 
 test("search decodes the query and returns type-pure results", async () => {
@@ -350,12 +358,33 @@ test("series meta with partially failing seasons is short-cached", async () => {
 });
 
 test("subrequests per invocation stay far below Cloudflare limits", async () => {
-  const up = fakeUpstream();
-  const addon = createAddon(up);
-  for (const path of ["/catalog/movie/cbx-featured.json", "/catalog/movie/cbx-latest-movies/skip=50.json", "/catalog/series/cbx-col-hbo.json"]) {
-    up.calls.length = 0;
+  const all = release(400);
+  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
+  // Internal invocations run one at a time so their upstream calls can be counted.
+  const invocations = [];
+  let queue = Promise.resolve();
+  let addon;
+  const selfFetch = (req) => {
+    const run = queue.then(async () => {
+      const before = up.calls.length;
+      const res = await addon.handle(req);
+      invocations.push({ path: new URL(req.url).pathname, calls: up.calls.length - before });
+      return res;
+    });
+    queue = run.catch(() => {});
+    return run;
+  };
+  addon = createAddon({ fetchImpl: up.fetchImpl, store: memoryStore(), selfFetch });
+  for (const path of ["/catalog/movie/cbx-featured.json", "/catalog/movie/cbx-latest-movies/skip=50.json", "/catalog/series/cbx-col-hbo.json", "/catalog/movie/cbx-col-ghibli.json"]) {
+    invocations.length = 0;
+    const before = up.calls.length;
     await get(addon, path);
-    assert.ok(up.calls.length <= 6, `${path} made ${up.calls.length} calls`);
+    const own = up.calls.length - before - invocations.reduce((n, i) => n + i.calls, 0);
+    assert.ok(own <= 8, `${path} made ${own} calls`);
+    for (const inv of invocations) {
+      assert.match(inv.path, /^\/_cbx\/cards\//);
+      assert.ok(inv.calls <= 2 * CARD_BATCH, `${inv.path} made ${inv.calls} calls`);
+    }
   }
 });
 
@@ -451,4 +480,105 @@ test("year list does not depend on the global-scope clock and skips unknown-year
   assert.ok(y1975.body.metas.every((m) => m.releaseInfo === "1975"));
   const y1970 = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1970")}.json`);
   assert.deepEqual(y1970.body.metas, []);
+});
+
+// ---- card completion (v2.2.0) -------------------------------------------------
+
+const detailsOf = (id, type, { year, image = "", background = "", logo = "" } = {}) => ({
+  post_info: {
+    id,
+    type,
+    title: `Title ${id}`,
+    image,
+    background_image: background,
+    logo,
+    release_date: year ? String(Date.UTC(year, 5, 1)) : "-2208988800000",
+  },
+  sections: [],
+});
+
+test("fixed home rows get the release year and artwork from the title details", async () => {
+  const up = fakeUpstream();
+  const { addon } = makeAddon(up);
+  const { body } = await get(addon, "/catalog/movie/cbx-featured.json");
+  const first = body.metas.find((m) => m.id === "cbx_43365");
+  assert.equal(first.releaseInfo, "2026");
+  assert.deepEqual(validateCatalogResponse(body, "movie"), []);
+  const series = await get(addon, "/catalog/series/cbx-featured-series.json");
+  const river = series.body.metas.find((m) => m.id === "cbx_43292");
+  assert.ok(river.releaseInfo && river.background, "series card completed from details");
+});
+
+test("collections are ordered by the real release year from the details", async () => {
+  const years = { 7476: 2001, 10133: 2013, 1459: 1988, 4130: 2008, 4141: 2004, 9833: 1997, 9828: 1989, 12067: 2023, 9366: 1986, 11774: 2010, 10910: 1984 };
+  const overrides = {};
+  for (const [id, year] of Object.entries(years)) overrides[`shows/shows/dynamic/${id}`] = () => detailsOf(Number(id), "MOVIE", { year });
+  const { addon } = makeAddon(fakeUpstream(overrides));
+  const { body } = await get(addon, "/catalog/movie/cbx-col-ghibli.json");
+  assert.equal(body.metas.length, 11);
+  const got = body.metas.map((m) => Number(m.releaseInfo));
+  assert.deepEqual(got, Object.values(years).sort((a, b) => b - a));
+  assert.equal(body.metas[0].id, "cbx_12067");
+});
+
+test("posters fall back to the details image, then to the cropped background", () => {
+  const listImage = "https://cdn9.albox.co/storage/CLOUD01/shows/a.jpg";
+  const detailsImage = "https://online09.albox.co/storage/CLOUD01/shows/a.jpg";
+  const bg = "https://online06.albox.co/storage/disk60/shows/bg.jpg";
+  const item = { id: 5, type: "MOVIE", title: "X", style: { image: listImage } };
+  const meta = toCatalogItem(item, { type: "movie", year: 2019, image: detailsImage, background: bg });
+  // wsrv tries the list image, then the details image, then the background.
+  const step1 = new URL(meta.poster);
+  assert.equal(step1.searchParams.get("url"), listImage);
+  const step2 = new URL(step1.searchParams.get("default"));
+  assert.equal(step2.searchParams.get("url"), detailsImage);
+  const step3 = new URL(step2.searchParams.get("default"));
+  assert.equal(step3.searchParams.get("url"), bg);
+  assert.equal(step3.searchParams.get("fit"), "cover");
+  // last resort: the original details image, loaded directly by the device
+  assert.equal(step3.searchParams.get("default"), detailsImage);
+  assert.equal(meta.releaseInfo, "2019");
+  assert.ok(meta.background.startsWith("https://wsrv.nl/"));
+
+  // no poster anywhere: the background is used, cropped to 2:3
+  const noImage = toCatalogItem({ id: 6, type: "SERIES", title: "Y", style: {} }, { background: bg });
+  const crop = new URL(noImage.poster);
+  assert.equal(crop.searchParams.get("url"), bg);
+  assert.equal(crop.searchParams.get("h"), "600");
+  assert.equal(noImage.posterShape, "poster");
+
+  // nothing extra known: unchanged single-step image
+  assert.equal(toCatalogItem(item).poster, imageUrl(listImage, "poster"));
+  // the list year wins; a details record of another type is ignored
+  assert.equal(toCatalogItem({ ...item, year: 2020 }, { year: 2019 }).releaseInfo, "2020");
+  assert.equal(toCatalogItem(item, { type: "series", year: 2019 }).releaseInfo, undefined);
+});
+
+test("card batches are cached and a failed batch only shortens the catalog cache", async () => {
+  const up = fakeUpstream();
+  const { addon, invocations } = makeAddon(up);
+  const { res } = await get(addon, "/catalog/movie/cbx-featured.json");
+  assert.match(res.headers.get("cache-control"), /max-age=1800/);
+  assert.ok(invocations.some((i) => i.path.startsWith("/_cbx/cards/")));
+  const batch = invocations.find((i) => i.path.startsWith("/_cbx/cards/"));
+  const direct = await get(addon, batch.path);
+  assert.match(direct.res.headers.get("cache-control"), /max-age=86400/);
+  assert.equal(direct.body.complete, true);
+  const bad = await get(addon, "/_cbx/cards/" + Array.from({ length: 21 }, (_, i) => i + 1).join(",") + ".json");
+  assert.equal(bad.res.status, 404);
+
+  const failing = makeAddon(fakeUpstream(), { noFanout: true });
+  const partial = await get(failing.addon, "/catalog/movie/cbx-featured.json");
+  assert.equal(partial.res.status, 200);
+  assert.ok(partial.body.metas.length > 0);
+  assert.match(partial.res.headers.get("cache-control"), /max-age=120/);
+});
+
+test("titles CinemaBox reports as gone are not listed", async () => {
+  const up = fakeUpstream({}, { gone: [9833, 1459] });
+  const { addon } = makeAddon(up);
+  const { body } = await get(addon, "/catalog/movie/cbx-col-ghibli.json");
+  const ids = body.metas.map((m) => m.id);
+  assert.ok(!ids.includes("cbx_9833") && !ids.includes("cbx_1459"));
+  assert.equal(ids.length, fixture("collection38.json").results.filter((r) => r.type === "MOVIE").length - 2);
 });

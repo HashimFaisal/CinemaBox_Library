@@ -7,7 +7,8 @@ import { createAddon } from "../src/addon.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "./nuvio-schema.mjs";
 
 const BASE = (process.env.ADDON_URL || "").replace(/\/+$/, "");
-const addon = BASE ? null : createAddon();
+// Locally, internal fanout endpoints (/_cbx/...) are served by the same addon.
+const addon = BASE ? null : createAddon({ selfFetch: (req) => addon.handle(req) });
 const failures = [];
 const report = [];
 
@@ -82,6 +83,13 @@ for (const catalog of manifest.catalogs) {
     continue;
   }
   const first = await auditCatalog(catalog, "", `${catalog.id}`);
+  // Home rows: Nuvio shows "View all" only when skip is declared; every card
+  // needs a poster and a release year.
+  check(`${catalog.id} declares skip (View all)`, hasSkip);
+  const noPoster = first.filter((m) => !m.poster).map((m) => m.id);
+  const noYear = first.filter((m) => !m.releaseInfo).map((m) => m.id);
+  check(`${catalog.id} posters`, noPoster.length === 0, `${first.length - noPoster.length}/${first.length}${noPoster.length ? ` missing: ${noPoster.slice(0, 5).join(", ")}` : ""}`);
+  check(`${catalog.id} release years`, noYear.length === 0, `${first.length - noYear.length}/${first.length}${noYear.length ? ` missing: ${noYear.slice(0, 5).join(", ")}` : ""}`);
   if (hasSkip && first.length > 0) {
     const next = await auditCatalog(catalog, `skip=${first.length}`, `${catalog.id} skip=${first.length}`, { mustHaveItems: false });
     const overlap = next.filter((m) => first.some((f) => f.id === m.id)).length;

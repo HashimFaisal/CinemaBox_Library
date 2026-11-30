@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "2.1.0";
+export const ADDON_VERSION = "2.2.0";
 export const ID_PREFIX = "cbx_";
 
 export const API_BASES = [
@@ -23,6 +23,10 @@ export const PAGE_SIZE = 50;
 // invocation keeps its own count below this budget.
 export const SUBREQUEST_BUDGET = 44;
 export const MAX_COLLECTION_PAGES = 6;
+// Titles whose details are loaded by one internal card batch invocation
+// (/_cbx/cards/...). A title unknown to one API base is retried on the other,
+// so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
+export const CARD_BATCH = 20;
 
 // Season discovery. CinemaBox hides the season list from non-Iraqi IPs, but
 // /shows/shows/dynamic/{show}?season_id={id} only answers with that season when the
@@ -52,8 +56,9 @@ export const FIRST_YEAR = 1950;
 // Upper bound (pages of 100) used when locating a year in the release-date list.
 export const YEAR_SEARCH_MAX_PAGE = 512;
 
-// Home shelves (all paged unless marked fixed).
-//  home       -> items embedded in /home section `section` (fixed, no skip)
+// Home shelves. Every shelf declares `skip` so Nuvio shows its "View all"
+// button; fixed /home sections return their whole list on the first page.
+//  home       -> items embedded in /home section `section` (one page)
 //  latest     -> /search?type=&sort=release_date
 //  category   -> /search?type=&category_id=&sort=release_date (newest release first)
 //  collection -> /shows/collections/{id}/more, filtered by type, newest year first
@@ -99,7 +104,7 @@ export const HOME_CATALOGS = [
   movieRow("cbx-col-ghibli", "Ghibli", "collection", 38),
   seriesRow("cbx-col-hbo", "HBO", "collection", 32),
   seriesRow("cbx-col-netflix", "Netflix", "collection", 27),
-].map((c) => ({ ...c, paged: c.kind !== "home" }));
+].map((c) => ({ ...c, paged: true }));
 
 // Discover filters. kind:
 //  sort       -> /search?type=&sort=
@@ -207,6 +212,10 @@ export const CACHE = {
   search: 600,
   meta: 3600,
   metaPartial: 120,
+  // Catalog page whose cards could not all be completed (retried soon).
+  catalogPartial: 120,
+  // Card batches (details of up to CARD_BATCH titles).
+  cards: 24 * 3600,
   // Persistent store (KV or edge cache) TTLs, seconds.
   seasons: 6 * 3600,
   // Seasons reported by the plugin are verified; keep them longer.

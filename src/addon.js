@@ -1,7 +1,8 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, DISCOVER_CATALOGS, discoverOptions, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, CARD_BATCH, DISCOVER_CATALOGS, discoverOptions, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
+import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { resolveMeta } from "./meta.js";
 import { episodesBatch, probeDirection, reportSeasons } from "./seasons.js";
@@ -93,6 +94,7 @@ function stripJson(segment) {
 //   /_cbx/probe/{showId}/{startSeasonId}/{dir}.json   (dir = 1 | -1)
 //   /_cbx/episodes/{seasonId,seasonId,...}.json
 //   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
+//   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
 async function handleInternal(client, store, parts, origin) {
   if (parts[1] === "report" && parts.length === 4) {
     const showId = Number(parts[2]);
@@ -116,6 +118,12 @@ async function handleInternal(client, store, parts, origin) {
     if (!Number.isInteger(showId) || showId <= 0 || !Number.isInteger(start) || start <= 0 || (dir !== 1 && dir !== -1)) return null;
     const result = await probeDirection(client, showId, start, dir);
     return json(result, 200, result.next === null ? CACHE.meta : 0);
+  }
+  if (parts[1] === "cards" && parts.length === 3) {
+    const ids = stripJson(parts[2]).split(",").map(Number);
+    if (!ids.length || ids.length > CARD_BATCH || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+    const result = await cardsBatch(client, ids);
+    return json(result, 200, result.complete ? CACHE.cards : 0);
   }
   if (parts[1] === "episodes" && parts.length === 3) {
     const ids = stripJson(parts[2]).split(",").map(Number);
@@ -161,6 +169,16 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
       return json({ error: "not_found" }, 404);
     }
 
+    // Calls this addon's internal endpoints as separate invocations (own
+    // subrequest budget). A custom upstream (tests) without selfFetch runs
+    // everything inline.
+    const fanoutFor = () => {
+      const doSelfFetch = selfFetch || (fetchImpl ? null : (req) => fetch(req));
+      return doSelfFetch
+        ? (path) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json" } }), env)
+        : null;
+    };
+
     const [resource, rawType, ...rest] = parts;
     const type = safeDecode(rawType || "");
     if (type !== "movie" && type !== "series") return json({ error: "not_found" }, 404);
@@ -171,20 +189,15 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra);
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor() });
         if (!result) return json({ error: "catalog_not_found" }, 404);
-        const maxAge = result.kind === "search" ? CACHE.search : CACHE.catalog;
+        const maxAge = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         return json({ metas: result.metas }, 200, maxAge);
       }
 
       if (resource === "meta" && rest.length === 1) {
         const id = safeDecode(stripJson(rest[0]));
-        // A custom upstream (tests) without selfFetch runs everything inline.
-        const doSelfFetch = selfFetch || (fetchImpl ? null : (req) => fetch(req));
-        const fanout = doSelfFetch
-          ? (path) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json" } }), env)
-          : null;
-        const { meta, complete } = await resolveMeta(client, store, type, id, { fanout });
+        const { meta, complete } = await resolveMeta(client, store, type, id, { fanout: fanoutFor() });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial);
       }
     } catch (err) {
