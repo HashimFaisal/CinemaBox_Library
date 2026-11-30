@@ -105,11 +105,39 @@ const arabicDynamicResults = await Promise.all(arabicCandidates.map(async row =>
     raw: payload ? null : result.raw
   };
 }));
+
+const legacyArabicCandidates = await Promise.all(["13669", "17714"].map(async id => {
+  const result = await get("/shows/shows/dynamic/" + id);
+  const payload = result.json;
+  const info = payload?.post_info ?? payload?.data?.post_info ?? null;
+  const sections = payload?.sections ?? payload?.data?.sections ?? [];
+  return {
+    requestedId: id,
+    status: result.status,
+    postInfo: info ? {
+      id: info.id ?? null,
+      title: info.title ?? null,
+      type: info.type ?? null,
+      currentSeasonId: info.current_season_id ?? null,
+      seasonNumber: info.season_number ?? null
+    } : null,
+    sections: Array.isArray(sections) ? sections.map(section => ({
+      title: section.title ?? section.name ?? null,
+      sectionType: section.section_type ?? section.sectionType ?? null,
+      keys: Object.keys(section || {}),
+      more: section.more ?? null,
+      linker: section.linker ?? null,
+      postInfo: section.postInfo ?? section.post_info ?? null
+    })) : [],
+    raw: payload ? null : result.raw
+  };
+}));
 const report = {
   generatedAt: new Date().toISOString(),
   base,
   arabicSeriesCategory34: { status: arabicCategory.status, payload: arabicCategory.json, raw: arabicCategory.raw, extraPages: extraCategoryPages.map((x, i) => ({ page: [2,5,10][i], status: x.status, pagination: x.json?.pagination ?? null, rowCount: findRows(x.json).length })) },
   arabicSeriesDynamicAudit: arabicDynamicResults,
+  legacyArabicDynamicAudit: legacyArabicCandidates,
   requests: Object.fromEntries(paths.map((path, i) => [
     path, [d17950, d6139, p6138, p6139][i]
   ])),
@@ -124,6 +152,7 @@ await mkdir("artifacts", { recursive: true });
 await writeFile("artifacts/cinemabox-season-list-audit.json",
   JSON.stringify(report, null, 2) + "\n");
 
+console.log("LEGACY_ARABIC_AUDIT " + JSON.stringify(legacyArabicCandidates));
 console.log("ARABIC_SERIES_AUDIT " + JSON.stringify({ categoryStatus: arabicCategory.status, categoryKeys: arabicCategory.json && typeof arabicCategory.json === "object" ? Object.keys(arabicCategory.json) : null, candidateCount: arabicCandidates.length, extraPages: report.arabicSeriesCategory34.extraPages, results: arabicDynamicResults }));
 
 console.log(JSON.stringify({
