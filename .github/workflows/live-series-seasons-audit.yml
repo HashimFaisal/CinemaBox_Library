@@ -23,7 +23,142 @@ jobs:
           node-version: 22
       - name: Inspect published season metadata
         run: node scripts/live-series-seasons-audit.mjs
-      - name: Capture raw posts endpoint responses
+      - name: Resolve Albox ID for الهيبة
+        id: resolve_show
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/dynamic-capture
+          URL='https://pucinema.albox.co/api/v4/search?q=%D8%A7%D9%84%D9%87%D9%8A%D8%A8%D8%A9'
+          STATUS="$(curl --connect-timeout 20 --max-time 60 -sS -o artifacts/dynamic-capture/search_heiba_raw.json -w "%{http_code}" "$URL" || true)"
+          printf '%s\n' "$STATUS" > artifacts/dynamic-capture/search_heiba.http
+          echo "Search HTTP $STATUS"
+          test "$STATUS" = "200"
+          python3 - <<'PY'
+          import json, os, sys
+          path = "artifacts/dynamic-capture/search_heiba_raw.json"
+          with open(path, encoding="utf-8") as f:
+              data = json.load(f)
+          found = []
+          def walk(x):
+              if isinstance(x, dict):
+                  title = x.get("title") or x.get("name") or x.get("post_title")
+                  ident = x.get("id") or x.get("post_id")
+                  typ = x.get("type") or x.get("post_type")
+                  if isinstance(title, str) and "الهيبة" in title and ident is not None:
+                      found.append({"id": str(ident), "title": title, "type": typ})
+                  for v in x.values():
+                      walk(v)
+              elif isinstance(x, list):
+                  for v in x:
+                      walk(v)
+          walk(data)
+          # Keep only explicit series results; never guess from title or ID.
+          unique = []
+          seen = set()
+          for item in found:
+              key = (item["id"], item["title"], str(item["type"]))
+              if key not in seen:
+                  seen.add(key)
+                  unique.append(item)
+          print("Matching search results:")
+          for item in unique:
+              print(json.dumps(item, ensure_ascii=False))
+          series = [x for x in unique if isinstance(x["type"], str) and ("series" in x["type"].lower() or "مسلسل" in x["type"])]
+          if not series:
+              print("No explicitly typed series result for الهيبة; dynamic request will not be guessed.")
+              sys.exit(3)
+          selected = series[0]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write("show_id=" + selected["id"] + "\n")
+          with open("artifacts/dynamic-capture/search_heiba_matches.json", "w", encoding="utf-8") as f:
+              json.dump({"matches": unique, "selected": selected}, f, ensure_ascii=False, indent=2)
+          print("Selected show:", json.dumps(selected, ensure_ascii=False))
+          PY
+      - name: Capture raw dynamic response and evidence
+        if: steps.resolve_show.outcome == 'success'
+        env:
+          SHOW_ID: ${{ steps.resolve_show.outputs.show_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE='https://pucinema.albox.co/api/v4'
+          RAW="artifacts/dynamic-capture/dynamic_${SHOW_ID}_raw.json"
+          STATUS="$(curl --connect-timeout 20 --max-time 60 -sS -o "$RAW" -w "%{http_code}" "$BASE/shows/shows/dynamic/$SHOW_ID" || true)"
+          printf '%s\n' "$STATUS" > "artifacts/dynamic-capture/dynamic_${SHOW_ID}.http"
+          echo "Dynamic HTTP $STATUS for show_id=$SHOW_ID"
+          test "$STATUS" = "200"
+          python3 - <<'PY'
+          import json, os
+          show_id = os.environ["SHOW_ID"]
+          raw_path = f"artifacts/dynamic-capture/dynamic_{show_id}_raw.json"
+          with open(raw_path, encoding="utf-8") as f:
+              raw_text = f.read()
+          data = json.loads(raw_text)
+          body = data
+          for key in ("data", "result", "post"):
+              candidate = data.get(key) if isinstance(data, dict) else None
+              if isinstance(candidate, dict) and any(k in candidate for k in ("sections", "post_info", "postInfo")):
+                  body = candidate
+                  break
+          def pick(d, *keys):
+              if not isinstance(d, dict):
+                  return None
+              for key in keys:
+                  if key in d:
+                      return d[key]
+              return None
+          post_info = pick(body, "post_info", "postInfo", "postinfo")
+          sections = pick(body, "sections") or []
+          evidence = {
+              "show_id": show_id,
+              "top_level_keys": list(body.keys()) if isinstance(body, dict) else f"NOT A DICT: {type(body)}",
+              "post_info": post_info,
+              "post_info_keys": sorted(post_info.keys()) if isinstance(post_info, dict) else None,
+              "sections_count": len(sections) if isinstance(sections, list) else None,
+              "sections_table": [],
+              "LAST_SEASONS": [],
+              "POST_SEASON": [],
+              "other_dynamic_events_seen": []
+          }
+          if isinstance(sections, list):
+              for i, s in enumerate(sections):
+                  if not isinstance(s, dict):
+                      evidence["sections_table"].append({"index": i, "non_dict": str(s)[:300]})
+                      continue
+                  typ = s.get("type")
+                  st = s.get("sectionType", s.get("section_type"))
+                  arr = s.get("data")
+                  row = {
+                      "index": i, "id": s.get("id"), "title": s.get("title"),
+                      "type": typ, "sectionType": st,
+                      "data_count": len(arr) if isinstance(arr, list) else arr,
+                      "data_item_keys": sorted(arr[0].keys()) if isinstance(arr, list) and arr and isinstance(arr[0], dict) else None,
+                      "has_postInfo": "postInfo" in s or "post_info" in s,
+                      "has_more": "more" in s
+                  }
+                  evidence["sections_table"].append(row)
+                  hay = " ".join(str(v) for v in (typ, st, s.get("title")) if v is not None)
+                  if "LAST_SEASONS" in hay:
+                      evidence["LAST_SEASONS"].append(s)
+                  if "POST_SEASON" in hay:
+                      evidence["POST_SEASON"].append(s)
+                  for v in (typ, st):
+                      if isinstance(v, str) and v.isupper() and "_" in v and v not in ("LAST_SEASONS", "POST_SEASON"):
+                          evidence["other_dynamic_events_seen"].append({"index": i, "value": v})
+          ev_path = f"artifacts/dynamic-capture/dynamic_{show_id}_evidence.json"
+          with open(ev_path, "w", encoding="utf-8") as f:
+              json.dump(evidence, f, ensure_ascii=False, indent=2)
+          print(json.dumps({
+              "show_id": show_id,
+              "post_info_keys": evidence["post_info_keys"],
+              "sections_count": evidence["sections_count"],
+              "sections_table": evidence["sections_table"],
+              "LAST_SEASONS_count": len(evidence["LAST_SEASONS"]),
+              "POST_SEASON_count": len(evidence["POST_SEASON"]),
+              "other_dynamic_events_seen": evidence["other_dynamic_events_seen"]
+          }, ensure_ascii=False, indent=2))
+      - name: Capture raw posts endpoint responses (historical control only)
         shell: bash
         run: |
           set -euo pipefail
@@ -37,8 +172,6 @@ jobs:
             status="$(curl --connect-timeout 20 --max-time 60 -sS -o "$body" -w "%{http_code}" "$url" || true)"
             printf '%s\n' "$status" > "artifacts/posts-v1-audit/${label}.http"
             printf '%s HTTP %s\n' "$label" "$status"
-            cat "$body"
-            printf '\n'
           }
           capture "control_dynamic_17950" "$BASE/api/v4/shows/shows/dynamic/17950"
           capture "posts_v1_17950" "$BASE/api/v1/posts/17950"
@@ -52,5 +185,6 @@ jobs:
           path: |
             artifacts/cinemabox-season-list-audit.json
             artifacts/posts-v1-audit/
+            artifacts/dynamic-capture/
           if-no-files-found: warn
           retention-days: 7
