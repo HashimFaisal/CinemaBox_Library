@@ -129,9 +129,24 @@ async function locateYearStart(client, type, year) {
   return -1;
 }
 
+// New titles are added at the top of the release-date list, which shifts every
+// position. A stored start is used only while the list still has the year
+// boundary there: item[start] is of year Y and item[start - 1] is newer.
+async function isYearStart(client, type, year, start, pages) {
+  const at = async (index) => {
+    const page = Math.floor(index / YEAR_PAGE_SIZE) + 1;
+    if (!pages.has(page)) pages.set(page, await yearPage(client, type, page));
+    return pages.get(page)[index % YEAR_PAGE_SIZE];
+  };
+  if (itemYear(await at(start)) !== year) return false;
+  return start === 0 || itemYear(await at(start - 1)) > year;
+}
+
 async function yearSlice(client, store, type, year, skip) {
-  const key = `year2:${type}:${year}`;
+  const key = `year3:${type}:${year}`;
+  const pages = new Map();
   let start = await store.get(key);
+  if (Number.isInteger(start) && start >= 0 && !(await isYearStart(client, type, year, start, pages))) start = null;
   if (!Number.isInteger(start)) {
     start = await locateYearStart(client, type, year);
     // A miss may come from a transient upstream hiccup: keep it only briefly.
@@ -142,9 +157,10 @@ async function yearSlice(client, store, type, year, skip) {
   const from = start + skip;
   const firstPage = Math.floor(from / YEAR_PAGE_SIZE) + 1;
   const offset = from % YEAR_PAGE_SIZE;
-  const raw = (await yearPage(client, type, firstPage)).slice(offset);
+  const pageAt = async (page) => (pages.has(page) ? pages.get(page) : yearPage(client, type, page));
+  const raw = (await pageAt(firstPage)).slice(offset);
   if (raw.length < PAGE_SIZE && raw.length > 0 && itemYear(raw[raw.length - 1]) === year) {
-    raw.push(...(await yearPage(client, type, firstPage + 1)));
+    raw.push(...(await pageAt(firstPage + 1)));
   }
   const out = [];
   for (const item of raw) {
@@ -170,6 +186,7 @@ async function homeSection(client, def, skip) {
 function homeCatalog(client, def, skip, ctx) {
   if (def.kind === "latest") return releaseDateSlice(client, def.type, skip);
   if (def.kind === "category") return releaseDateSlice(client, def.type, skip, { categoryId: def.value });
+  if (def.kind === "genre") return releaseDateSlice(client, def.type, skip, { genre: def.value });
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx);
   return homeSection(client, def, skip);
 }

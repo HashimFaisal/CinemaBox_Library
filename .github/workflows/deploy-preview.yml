@@ -6,6 +6,7 @@ on:
       - rebuild/nuvio-enhanced-v2
       - fix/v2.1-seasons-rows-images
       - fix/v2.2-home-rows
+      - fix/v2.3-audit
   workflow_dispatch:
 
 jobs:

@@ -70,11 +70,17 @@ function makeAddon(up, options = {}) {
   const store = options.store || memoryStore();
   const invocations = [];
   let addon;
-  const selfFetch = async (req) => {
-    const before = up.calls.length;
-    const res = await addon.handle(req);
-    invocations.push({ path: new URL(req.url).pathname, calls: up.calls.length - before });
-    return res;
+  // Internal invocations run one at a time so each one's upstream call count is exact.
+  let lock = Promise.resolve();
+  const selfFetch = (req) => {
+    const run = lock.then(async () => {
+      const before = up.calls.length;
+      const res = await addon.handle(req);
+      invocations.push({ path: new URL(req.url).pathname, calls: up.calls.length - before });
+      return res;
+    });
+    lock = run.catch(() => {});
+    return run;
   };
   addon = createAddon({ fetchImpl: up.fetchImpl, store, selfFetch: options.noFanout ? async () => new Response("x", { status: 500 }) : selfFetch });
   return { addon, store, invocations };
@@ -188,10 +194,26 @@ test("year filter returns exactly the items of that year", async () => {
   const none = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${encodeURIComponent("سنة: 1990")}.json`);
   assert.deepEqual(none.body.metas, []);
   // the year position is remembered
-  assert.equal(await store.get("year2:movie:2024"), 240);
+  assert.equal(await store.get("year3:movie:2024"), 240);
   up.calls.length = 0;
   await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}&skip=50.json`);
-  assert.ok(up.calls.filter((c) => c.startsWith("search?")).length <= 2);
+  assert.ok(up.calls.filter((c) => c.startsWith("search?")).length <= 3);
+});
+
+test("year filter relocates the year when new titles shift the list", async () => {
+  const all = release(1000);
+  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
+  const { addon, store } = makeAddon(up);
+  const label = encodeURIComponent("سنة: 2024");
+  await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}.json`);
+  assert.equal(await store.get("year3:movie:2024"), 240);
+  // 37 new 2026 titles are added at the top: 2024 now starts at 277.
+  all.unshift(...Array.from({ length: 37 }, (_, i) => ({ id: 9000 + i, type: "MOVIE", title: `New ${i}`, year: 2026, style: { image: "https://online02.albox.co/shows/n.jpg" } })));
+  const again = await get(addon, `/catalog/movie/cbx-discover-movies/genre=${label}.json`);
+  assert.equal(again.body.metas.length, 50);
+  assert.equal(again.body.metas[0].id, `cbx_${1000 + 240}`);
+  assert.ok(again.body.metas.every((m) => m.releaseInfo === "2024"));
+  assert.equal(await store.get("year3:movie:2024"), 277);
 });
 
 test("search decodes the query and returns type-pure results", async () => {
@@ -279,7 +301,8 @@ test("series seasons hidden from non-Iraqi IPs are discovered and verified", asy
     assert.deepEqual(validateMetaResponse(body, "series", "cbx_43292"), []);
     const seasons = [...new Set(body.meta.videos.map((v) => v.season))];
     assert.deepEqual(seasons, [1, 2, 3], mode);
-    assert.match(res.headers.get("cache-control"), /max-age=3600/, mode);
+    // Inline (no fanout) cannot finish probing within one invocation: partial, retried soon.
+    assert.match(res.headers.get("cache-control"), mode === "fanout" ? /max-age=3600/ : /max-age=120/, mode);
     assert.ok(body.meta.app_extras.seasonPosters["3"].includes("seasons%2F25467.jpg"), mode);
     // never more than the budget in one invocation
     if (mode === "fanout") {
@@ -581,4 +604,66 @@ test("titles CinemaBox reports as gone are not listed", async () => {
   const ids = body.metas.map((m) => m.id);
   assert.ok(!ids.includes("cbx_9833") && !ids.includes("cbx_1459"));
   assert.equal(ids.length, fixture("collection38.json").results.filter((r) => r.type === "MOVIE").length - 2);
+});
+
+test("seasons uploaded up to 17 ids apart are all found (Bab al-Hara layout)", async () => {
+  // 43292 current season 25465; seasons 2..4 at +3, +4, +21 (gap of 17 ids).
+  const up = fakeUpstream({
+    "shows/seasons/player/25468": () => fixture("season_25465.json"),
+    "shows/seasons/player/25469": () => fixture("season_25465.json"),
+    "shows/seasons/player/25486": () => fixture("season_25465.json"),
+  }, { extraSeasons: { 43292: { 25468: 2, 25469: 3, 25486: 4 } } });
+  const { addon, invocations } = makeAddon(up);
+  const { body } = await get(addon, "/meta/series/cbx_43292.json");
+  assert.deepEqual([...new Set(body.meta.videos.map((v) => v.season))], [1, 2, 3, 4]);
+  for (const inv of invocations) assert.ok(inv.calls <= SUBREQUEST_BUDGET, `${inv.path}: ${inv.calls}`);
+});
+
+test("a reported season list (from Iraq) is verified, kept long and stops probing", async () => {
+  // Far-away seasons (like Al-Hayba 944, 5864...) can only come from a report.
+  const up = fakeUpstream({
+    "shows/seasons/player/900": () => fixture("season_25465.json"),
+    "shows/seasons/player/5000": () => fixture("season_25465.json"),
+  }, { extraSeasons: { 43292: { 900: 3, 5000: 2 } } });
+  const store = memoryStore();
+  const { addon } = makeAddon(up, { store });
+  const r = await get(addon, "/_cbx/report/43292/25465,5000,900,777.json");
+  assert.equal(r.body.added, 3); // 25465 (current), 5000, 900
+  assert.equal(r.body.rejected, 1); // 777 belongs to another show
+  assert.equal(r.body.pending, 0);
+  const entry = store.map.get("seasons2:43292");
+  assert.ok(entry.expires - Date.now() > 20 * 24 * 3600 * 1000, "reported seasons are kept ~30 days");
+  up.calls.length = 0;
+  const { body } = await get(addon, "/meta/series/cbx_43292.json");
+  assert.deepEqual([...new Set(body.meta.videos.map((v) => v.season))], [1, 2, 3]);
+  assert.ok(!up.calls.some((c) => c.includes("season_id=")), "no probing once a full list was reported");
+});
+
+test("responses are edge-cached under a versioned key", async () => {
+  const { edgeCacheKey, ADDON_VERSION } = await import("../src/config.js");
+  const key = edgeCacheKey("https://x.dev/manifest.json?a=1");
+  assert.equal(new URL(key.url).searchParams.get("__cbx_v"), ADDON_VERSION);
+  assert.equal(new URL(key.url).searchParams.get("a"), "1");
+});
+
+test("horror rows list horror titles newest first and page with skip", async () => {
+  const seen = [];
+  const up = fakeUpstream({}, {
+    searchPages: (params) => {
+      seen.push(Object.fromEntries(params));
+      return { pagination: { current_page: 1, total_pages: 3 }, results: [{ id: 5001, type: params.get("type"), title: "Horror", year: 2026, style: { image: "https://online02.albox.co/shows/a.jpg" } }] };
+    },
+  });
+  const { addon } = makeAddon(up);
+  for (const [type, id] of [["movie", "cbx-movies-horror"], ["series", "cbx-series-horror"]]) {
+    seen.length = 0;
+    const { res, body } = await get(addon, `/catalog/${type}/${id}/skip=50.json`);
+    assert.equal(res.status, 200);
+    assert.equal(body.metas.length, 1);
+    assert.equal(seen[0].genre, "Horror");
+    assert.equal(seen[0].sort, "release_date");
+    assert.equal(seen[0].page_number, "2");
+  }
+  const m = buildManifest();
+  for (const id of ["cbx-movies-horror", "cbx-series-horror"]) assert.ok(m.catalogs.find((c) => c.id === id).extra.some((e) => e.name === "skip"));
 });

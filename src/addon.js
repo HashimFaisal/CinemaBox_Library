@@ -1,6 +1,6 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, CARD_BATCH, DISCOVER_CATALOGS, discoverOptions, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, HOME_CATALOGS, ID_PREFIX, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
@@ -95,7 +95,7 @@ function stripJson(segment) {
 //   /_cbx/episodes/{seasonId,seasonId,...}.json
 //   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
 //   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
-async function handleInternal(client, store, parts, origin) {
+async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams()) {
   if (parts[1] === "report" && parts.length === 4) {
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
@@ -104,7 +104,7 @@ async function handleInternal(client, store, parts, origin) {
     if (result.added > 0 && typeof caches !== "undefined" && caches?.default) {
       // Drop this data center's cached meta so the next open shows every season.
       try {
-        await caches.default.delete(new Request(`${origin}/meta/series/cbx_${showId}.json`));
+        await caches.default.delete(edgeCacheKey(`${origin}/meta/series/cbx_${showId}.json`));
       } catch {
         // ignore
       }
@@ -116,7 +116,8 @@ async function handleInternal(client, store, parts, origin) {
     const start = Number(parts[3]);
     const dir = Number(stripJson(parts[4]));
     if (!Number.isInteger(showId) || showId <= 0 || !Number.isInteger(start) || start <= 0 || (dir !== 1 && dir !== -1)) return null;
-    const result = await probeDirection(client, showId, start, dir);
+    const streak = Number(searchParams.get("streak"));
+    const result = await probeDirection(client, showId, start, dir, { streak: Number.isInteger(streak) && streak > 0 ? streak : 0 });
     return json(result, 200, result.next === null ? CACHE.meta : 0);
   }
   if (parts[1] === "cards" && parts.length === 3) {
@@ -160,7 +161,7 @@ export function createAddon({ fetchImpl, selfFetch, store: fixedStore } = {}) {
 
     if (parts[0] === "_cbx") {
       try {
-        const res = await handleInternal(client, store, parts, url.origin);
+        const res = await handleInternal(client, store, parts, url.origin, url.searchParams);
         if (res) return res;
       } catch (err) {
         if (err instanceof UpstreamError) return json({ error: "upstream_unavailable", message: err.message }, 502);

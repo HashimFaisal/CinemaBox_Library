@@ -2,8 +2,16 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "2.2.0";
+export const ADDON_VERSION = "2.3.0";
 export const ID_PREFIX = "cbx_";
+
+// Edge-cache key of a response. It carries the addon version so a new release
+// never serves responses cached by the previous one (manifest, catalogs, metas).
+export function edgeCacheKey(url) {
+  const key = new URL(url);
+  key.searchParams.set("__cbx_v", ADDON_VERSION);
+  return new Request(key.toString(), { method: "GET" });
+}
 
 export const API_BASES = [
   "https://pucinema.albox.co/api/v4",
@@ -33,8 +41,9 @@ export const CARD_BATCH = 20;
 // id belongs to the show. Season ids of one show are allocated close together, so
 // ids around current_season_id are probed outward until SEASON_PROBE_MISSES
 // consecutive ids in a direction do not belong to the show.
-export const SEASON_PROBE_MISSES = 4;
-export const SEASON_PROBE_WAVE = 4;
+// Seasons uploaded together sit up to ~17 ids apart (Bab al-Hara seasons 1-9).
+export const SEASON_PROBE_MISSES = 24;
+export const SEASON_PROBE_WAVE = 8;
 export const MAX_SEASONS = 80;
 // Number of season player payloads fetched by one internal batch invocation.
 export const EPISODE_BATCH = 40;
@@ -61,6 +70,7 @@ export const YEAR_SEARCH_MAX_PAGE = 512;
 //  home       -> items embedded in /home section `section` (one page)
 //  latest     -> /search?type=&sort=release_date
 //  category   -> /search?type=&category_id=&sort=release_date (newest release first)
+//  genre      -> /search?type=&genre=<english name>&sort=release_date (newest release first)
 //  collection -> /shows/collections/{id}/more, filtered by type, newest year first
 const movieRow = (id, name, kind, value) => ({ id, type: "movie", name: `CinemaBox • ${name}`, kind, value });
 const seriesRow = (id, name, kind, value) => ({ id, type: "series", name: `CinemaBox • ${name}`, kind, value });
@@ -81,11 +91,13 @@ export const HOME_CATALOGS = [
   movieRow("cbx-movies-animation", "أفلام أنميشن", "category", 32),
   movieRow("cbx-movies-anime", "أفلام أنمي", "category", 31),
   movieRow("cbx-movies-dubbed", "أفلام مدبلجة", "category", 47),
+  movieRow("cbx-movies-horror", "أفلام رعب", "genre", "Horror"),
   seriesRow("cbx-series-foreign", "مسلسلات أجنبية", "category", 33),
   seriesRow("cbx-series-arabic", "مسلسلات عربية", "category", 34),
   seriesRow("cbx-series-turkish", "مسلسلات تركية", "category", 35),
   seriesRow("cbx-series-indian", "مسلسلات هندية", "category", 36),
   seriesRow("cbx-series-asian", "مسلسلات آسيوية", "category", 37),
+  seriesRow("cbx-series-horror", "مسلسلات رعب", "genre", "Horror"),
   seriesRow("cbx-anime", "أنمي", "category", 8),
   seriesRow("cbx-top-anime", "أفضل الأنميات", "home", 118),
   seriesRow("cbx-cartoon", "كارتون", "category", 39),
