@@ -168,21 +168,35 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
 // registry has only a verified TMDB id, use BetterPosters' native TMDB route
 // (movie-N / series-N) instead of guessing an IMDb id. Keep CinemaBox's image
 // as wsrv's fallback in both cases.
-export function applyImdbPoster(meta, imdbId, tmdbId = null) {
+export function applyImdbPoster(meta, imdbId, tmdbId = null, posterBaseUrl = "") {
   if (!meta) return meta;
   const id = typeof imdbId === "string" ? imdbId.trim() : "";
+  const numericTmdb = typeof tmdbId === "string" && tmdbId.trim() ? Number(tmdbId) : tmdbId;
+  const kind = meta.type === "movie" ? "movie" : meta.type === "series" ? "series" : "";
+  if (!kind) return meta;
+
+  // The generated image route is used only when the addon origin is known.
+  // Without it, retain the previous BetterPosters behaviour for compatibility.
   let url = "";
-  if (/^tt[0-9]{5,}$/.test(id)) {
+  if (posterBaseUrl && Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
+    url = `${posterBaseUrl.replace(/\\/$/, "")}/poster/${kind}/tmdb/${numericTmdb}.svg`;
+  } else if (posterBaseUrl && /^tt[0-9]{5,}$/.test(id)) {
+    url = `${posterBaseUrl.replace(/\\/$/, "")}/poster/${kind}/imdb/${id}.svg`;
+  } else if (/^tt[0-9]{5,}$/.test(id)) {
     url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
-  } else {
-    const numericTmdb = typeof tmdbId === "string" && tmdbId.trim() ? Number(tmdbId) : tmdbId;
-    const kind = meta.type === "movie" ? "movie" : meta.type === "series" ? "series" : "";
-    if (!kind || !Number.isSafeInteger(numericTmdb) || numericTmdb <= 0) return meta;
+  } else if (Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
     url = `https://btttr.cc/poster-qa/tmdb/poster-default/${kind}-${numericTmdb}.jpg?rs=IM`;
+  } else {
+    return meta;
   }
-  const fallback = cleanUrl(meta.poster) || url;
-  const width = IMAGE_WIDTH.poster;
-  meta.poster = proxied(url, `w=${width}&we`, fallback, imageQuality("poster"));
+
+  if (posterBaseUrl) {
+    meta.poster = url;
+  } else {
+    const fallback = cleanUrl(meta.poster) || url;
+    const width = IMAGE_WIDTH.poster;
+    meta.poster = proxied(url, `w=${width}&we`, fallback, imageQuality("poster"));
+  }
   meta.posterShape = "poster";
   return meta;
 }
