@@ -32,6 +32,7 @@ const V = "ix3";
 //   { genre: "Horror" }                 -> "gHorror"
 //   { categoryId: 24, genre: "Comedy" } -> "c24.gComedy"
 //   { sort: "views", pages: 10, years: 2 } -> "sviews.p10.w2"
+//   { sort: "views", pages: 10, years: 2, newest: true } -> "sviews.p10.w2.n"
 export function indexKey(params = {}) {
   const parts = [];
   if (params.categoryId !== undefined && params.categoryId !== null) parts.push(`c${Number(params.categoryId)}`);
@@ -39,6 +40,7 @@ export function indexKey(params = {}) {
   if (params.sort && params.sort !== "release_date") parts.push(`s${String(params.sort).replace(/[^a-z_]/g, "")}`);
   if (params.pages) parts.push(`p${Number(params.pages)}`);
   if (params.years) parts.push(`w${Number(params.years)}`);
+  if (params.newest && isRanked(params)) parts.push("n");
   return parts.length ? parts.join(".") : "all";
 }
 
@@ -263,6 +265,15 @@ async function readSegment(store, head, n) {
   return Array.isArray(seg) ? seg : null;
 }
 
+// Ranked list shown newest first: release year descending, CinemaBox's order
+// (most viewed) kept inside a year, unknown years last.
+export function newestFirst(entries) {
+  return entries
+    .map((e, i) => [e, i])
+    .sort((a, b) => (b[0][1] || 0) - (a[0][1] || 0) || a[1] - b[1])
+    .map(([e]) => e);
+}
+
 // ---- build ----------------------------------------------------------------------
 
 // Runs in the /_cbx/index invocation. fanout runs the children as their own
@@ -379,6 +390,7 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     entries = entries.filter((e) => e[1] >= from && e[1] <= year + 1);
   }
   if (!ranked) entries = orderEntries(entries);
+  else if (params.newest) entries = newestFirst(entries);
   const head = {
     v: V,
     type,

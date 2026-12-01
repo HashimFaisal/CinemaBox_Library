@@ -387,7 +387,8 @@ test("images are resized through the image cache with the original as fallback",
   assert.equal(url.origin, "https://wsrv.nl");
   assert.equal(url.searchParams.get("url"), "https://online02.albox.co/shows/a b.jpg");
   assert.equal(url.searchParams.get("default"), "https://online02.albox.co/shows/a b.jpg");
-  assert.equal(url.searchParams.get("w"), "400");
+  assert.equal(url.searchParams.get("w"), "342");
+  assert.equal(url.searchParams.get("q"), "75", "posters at quality 75");
   assert.equal(url.searchParams.get("output"), "webp");
   assert.equal(imageUrl("https://i3.ytimg.com/vi/x/hqdefault.jpg"), "https://i3.ytimg.com/vi/x/hqdefault.jpg");
   assert.equal(imageUrl(imageUrl(original)), imageUrl(original));
@@ -614,7 +615,7 @@ test("posters fall back to the details image, then to the cropped background", (
   const noImage = toCatalogItem({ id: 6, type: "SERIES", title: "Y", style: {} }, { background: bg });
   const crop = new URL(noImage.poster);
   assert.equal(crop.searchParams.get("url"), bg);
-  assert.equal(crop.searchParams.get("h"), "600");
+  assert.equal(crop.searchParams.get("h"), "513");
   assert.equal(noImage.posterShape, "poster");
 
   // nothing extra known: unchanged single-step image

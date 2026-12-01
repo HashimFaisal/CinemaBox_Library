@@ -99,13 +99,18 @@ export const EPISODE_BATCH = 40;
 // delivered through the wsrv.nl image cache, resized and converted to WebP; on any
 // proxy error wsrv redirects to the original image (default=).
 export const IMAGE_PROXY = "https://wsrv.nl/";
+// Posters are 342 px wide (the width of TMDB's w342 card posters) at quality 75:
+// about a third fewer bytes than 400 px / q80, sharp at card size on phones and TVs.
 export const IMAGE_WIDTH = {
-  poster: 400,
+  poster: 342,
   background: 1280,
   logo: 500,
   thumbnail: 480,
   photo: 240,
 };
+export const IMAGE_QUALITY = { poster: 75 };
+export const DEFAULT_IMAGE_QUALITY = 80;
+export const imageQuality = (kind) => IMAGE_QUALITY[kind] || DEFAULT_IMAGE_QUALITY;
 
 // ---- library taxonomy ------------------------------------------------------------
 // Designed from a full count of the CinemaBox library (24k movies, 17k series):
@@ -121,6 +126,8 @@ export const IMAGE_WIDTH = {
 //               the two last keep CinemaBox's order
 //   pages       read only the first N pages of 100 (ranked lists)
 //   years       keep only titles released in the last N years
+//   newest      ranked lists only: newest release year first, CinemaBox's
+//               order (most viewed) kept inside each year
 
 // Year filter range (newest first).
 export const FIRST_YEAR = 1950;
@@ -128,8 +135,10 @@ export const FIRST_YEAR = 1950;
 export const YEAR_SEARCH_MAX_PAGE = 512;
 
 // Ranked lists.
-const TRENDING = { sort: "views", pages: 10, years: 2 };
-const POPULAR = { sort: "views", pages: 30, years: 6 };
+// Trending and popular rows show the newest titles first: the most viewed of
+// the current year, then of the year before, and so on.
+const TRENDING = { sort: "views", pages: 10, years: 2, newest: true };
+const POPULAR = { sort: "views", pages: 30, years: 6, newest: true };
 const ADDED = { sort: "created_at", pages: 3 };
 const MOST_VIEWED = { sort: "views", pages: 20 };
 const RECENTLY_ADDED = { sort: "created_at", pages: 10 };

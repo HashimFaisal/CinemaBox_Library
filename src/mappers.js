@@ -2,7 +2,7 @@
 // Rules follow the Nuvio Enhanced parsers: scalar fields are always strings
 // (or omitted), genres is an array of strings, episodes have integer season/episode.
 
-import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH } from "./config.js";
+import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH, imageQuality } from "./config.js";
 
 const TYPE_MAP = { MOVIE: "movie", SERIES: "series" };
 
@@ -36,7 +36,7 @@ export function imageUrl(value, kind = "poster") {
   if (url.startsWith(IMAGE_PROXY) || /(^https:\/\/[^/]*ytimg\.com\/)|(^https:\/\/img\.youtube\.com\/)/.test(url)) return url;
   const width = IMAGE_WIDTH[kind] || IMAGE_WIDTH.poster;
   const encoded = encodeURIComponent(url);
-  return `${IMAGE_PROXY}?url=${encoded}&w=${width}&we&output=webp&q=80&default=${encoded}`;
+  return `${IMAGE_PROXY}?url=${encoded}&w=${width}&we&output=webp&q=${imageQuality(kind)}&default=${encoded}`;
 }
 
 function positiveInt(value) {
@@ -133,9 +133,9 @@ const unique = (list) => [...new Set(list.filter(Boolean))];
 // networks load directly on the device). Backgrounds are cropped to 2:3.
 const MAX_CHAIN = 3;
 
-function proxied(url, params, fallback) {
+function proxied(url, params, fallback, quality) {
   const encoded = encodeURIComponent(url);
-  return `${IMAGE_PROXY}?url=${encoded}&${params}&output=webp&q=80&default=${encodeURIComponent(fallback)}`;
+  return `${IMAGE_PROXY}?url=${encoded}&${params}&output=webp&q=${quality}&default=${encodeURIComponent(fallback)}`;
 }
 
 // finalUrl: original image used when every candidate fails (defaults to the
@@ -158,7 +158,7 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
   for (let i = list.length - 1; i >= 0; i--) {
     const c = list[i];
     const params = c.crop ? `w=${width}&h=${height}&fit=cover&a=attention` : `w=${width}&we`;
-    url = proxied(c.url, params, url);
+    url = proxied(c.url, params, url, imageQuality(kind));
   }
   return url;
 }
