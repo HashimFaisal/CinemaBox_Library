@@ -381,7 +381,13 @@ async function sourceMatches(client, store, source, q, ctx) {
   // Ranked rows hold only part of the filtered list, strict rows leave some of
   // its titles out: keep the row's titles.
   const members = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: source.type, params });
-  if (!members) return { items: found.items, complete: false };
+  if (!members) {
+    // Index not ready yet: CinemaBox's own genre filter (without the recent
+    // titles) rather than unfiltered results.
+    if (!params.genre) return { items: found.items, complete: false };
+    const listed = await searchCandidates(client, store, source.type, q, searchFilters(params));
+    return { items: listed.items, complete: false };
+  }
   return { items: found.items.filter((r) => members.ids.has(Number(r.id))), complete: found.complete && members.complete };
 }
 
