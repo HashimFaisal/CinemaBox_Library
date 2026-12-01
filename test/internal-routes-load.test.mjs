@@ -67,21 +67,21 @@ test("internal read and batch routes tolerate concurrent request bursts without 
     ["/_cbx/registry/status.json", (b) => assert.equal(b.backend, "store")],
     ["/_cbx/ixpages/movie/all/1-3.json", (b) => { assert.equal(b.ids.length, 15); assert.equal(b.complete, true); }],
     ["/_cbx/ixyears/movie/43365,43366.json", (b) => assert.ok(b.years && typeof b.complete === "boolean")],
-    ["/_cbx/cards/43365,43366.json", (b) => assert.ok(b.cards && typeof b.complete === "boolean")],
-    ["/_cbx/episodes/25465,25466.json", (b) => assert.deepEqual(Object.keys(b.seasons).sort(), ["25465", "25466"])],
+    ["/_cbx/cards/43365,43366.json", (b) => assert.ok(b.cards && typeof b.complete === "boolean"), "public"],
+    ["/_cbx/episodes/25465,25466.json", (b) => assert.deepEqual(Object.keys(b.seasons).sort(), ["25465", "25466"]), "public"],
     ["/_cbx/probe/43292/25466/1.json?streak=0", (b) => assert.ok(Array.isArray(b.found) && ("next" in b))],
     ["/_cbx/report/43292/25466.json", (b) => assert.ok(Number.isInteger(b.added) && Number.isInteger(b.rejected) && Number.isInteger(b.pending))],
     ["/_cbx/sync/next.json?total=50", (b) => assert.ok(Number.isInteger(b.page) && Array.isArray(b.wanted))],
   ];
 
-  for (const [path, validate] of routes) {
+  for (const [path, validate, cacheMode = "no-store"] of routes) {
     const requests = Array.from({ length: 8 }, () =>
       addon.handle(new Request(`https://library.test${path}`)),
     );
     const responses = await Promise.all(requests);
     for (const response of responses) {
       assert.equal(response.status, 200, path);
-      assert.equal(response.headers.get("cache-control"), "no-store", path);
+      if (cacheMode === "public") assert.match(response.headers.get("cache-control"), /^public, max-age=\\d+, s-maxage=\\d+$/, path);\n      else assert.equal(response.headers.get("cache-control"), "no-store", path);
       validate(await response.json());
     }
   }
