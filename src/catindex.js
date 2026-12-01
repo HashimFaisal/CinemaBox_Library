@@ -66,6 +66,23 @@ function indexableLists() {
 }
 const LISTS = indexableLists();
 
+// Coalesce simultaneous cold/stale builds inside one Worker isolate. The
+// index itself remains persisted in the edge cache by writeIndex(); this map
+// only shares the in-flight promise and is cleared on both success and failure.
+const indexBuilds = new Map();
+function buildIndexOnce(args) {
+  const id = `${args.type}/${args.key}`;
+  const active = indexBuilds.get(id);
+  if (active) return active;
+  const task = Promise.resolve()
+    .then(() => buildIndex(args))
+    .finally(() => {
+      if (indexBuilds.get(id) === task) indexBuilds.delete(id);
+    });
+  indexBuilds.set(id, task);
+  return task;
+}
+
 export function lookupList(type, key) {
   return LISTS.get(`${type}/${key}`) || null;
 }
@@ -423,12 +440,11 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
   const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   let segs = null;
   if (!fresh) {
-    const built = await buildIndex({ client, fanout, store, type, key });
+    const built = await buildIndexOnce({ client, fanout, store, type, key });
     if (built?.head && (built.head.complete || !head)) {
       head = built.head;
       segs = built.segs;
     }
-    await edge.put(lockKey(type, key), null, 60).catch(() => {});
   }
   if (!head) return null;
   const segments = {};
