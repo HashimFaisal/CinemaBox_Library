@@ -21,6 +21,7 @@ import { cardsBatch, loadCards } from "./cards.js";
 import { addHoles, indexedEntries, mixedEntries, reportGone } from "./catindex.js";
 import { canonicalId } from "./ids.js";
 import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
+import { annotateLinks } from "./posters.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -337,6 +338,7 @@ async function loadLinks(keys, ctx) {
     const got = await ctx.registry.ownedMany(keys);
     for (const [k, v] of got.links) links.set(k, v);
     for (const k of got.stale) stale.add(k);
+    if (ctx.posterFetch) await annotateLinks(links, { registry: ctx.registry, fetchImpl: ctx.posterFetch }).catch(() => null);
   }
   return { links, stale };
 }
@@ -357,14 +359,19 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   const { links, stale } = preloaded ? await preloaded : await loadLinks(keys, ctx).catch(() => ({ links: new Map(), stale: new Set() }));
   const missing = [];
   const seen = new Set();
-  const out = [];
+  let posterPending = 0;
   for (const m of metas) {
     const n = parseContentId(m.id);
     if (!n) continue;
     const key = `${m.type}:${n}`;
     const link = links.get(key);
     if (!link || stale.has(key)) missing.push([m.type, n]);
-    else applyImdbPoster(m, link.imdb);
+    // IMDb poster only where the source has an image (link.poster, posters.js);
+    // otherwise the library poster stays. Unchecked ids: short page cache.
+    if (link?.imdb) {
+      if (!ctx.posterFetch || link.poster === true) applyImdbPoster(m, link.imdb);
+      else if (link.poster === undefined) posterPending++;
+    }
     const id = canonicalId(n, link);
     // One card per id (a stale link could repeat an id on the same page).
     m.id = seen.has(id) ? `cbx_${n}` : id;
@@ -377,15 +384,16 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   }
   // Titles the registry does not know yet (not "no match"): their link is
   // being made now, so the page is cached briefly and shows the tt id soon.
-  return missing.length;
+  // Same for posters not checked yet.
+  return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { kind, def } = found;
-  const ctx = { fanout, background, registry };
+  const ctx = { fanout, background, registry, posterFetch };
   let result;
   if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);

@@ -59,7 +59,17 @@ async function movieDetails(client, store, showId) {
 // enrichment is still pending so the next open gets it.
 // options.metaId: id the meta is published under (the requested id: cbx_N or
 // a universal id resolved to this title, ids.js); defaults to cbx_N.
-export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "" } = {}) {
+// options.posterCheck: async (tt) -> true | false | null, whether the IMDb
+// poster source has an image (posters.js); without it the poster is used as is.
+async function imdbPoster(meta, imdbId, posterCheck) {
+  if (!imdbId) return true;
+  const ok = posterCheck ? await posterCheck(imdbId).catch(() => null) : true;
+  if (ok === true) applyImdbPoster(meta, imdbId);
+  // Not checked in time: library poster for now, short cache.
+  return ok !== null;
+}
+
+export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null } = {}) {
   const showId = parseContentId(id);
   if (!showId) throw new NotFoundError("invalid_id");
   const publicId = metaId || id;
@@ -78,8 +88,8 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     const { record, pending } = extra ? await extra : { record: null, pending: false };
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
-    applyImdbPoster(meta, imdbId);
-    return { meta, complete: !pending };
+    const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
+    return { meta, complete: !pending && posterKnown };
   }
 
   const details = await client.details(showId);
@@ -104,6 +114,6 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   const { record, pending } = extra ? await extra : { record: null, pending: false };
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
-  applyImdbPoster(meta, imdbId);
-  return { meta, complete: discovery.complete && episodesComplete && !pending };
+  const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
+  return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown };
 }

@@ -66,6 +66,10 @@ export function linkOf(record) {
 
 // ---- legacy store backend ---------------------------------------------------
 
+const posterKey = (tt) => `bp1:${tt}`;
+// KV of a layered store, a KV store, or the in-memory store of tests.
+const posterKv = (store) => store?.kv || (store?.kind === "kv" || store?.kind === "memory" ? store : null);
+
 export function storeRegistry(store) {
   const reg = {
     kind: "store",
@@ -108,6 +112,25 @@ export function storeRegistry(store) {
       await store.put(linkKey(type, cbx), owned, ENRICH.ttl.xref);
       return owned;
     },
+    // IMDb poster availability (posters.js): { tt: { ok, at } }, at in unix
+    // seconds. Kept in KV (separate operation limit) or the in-memory store of
+    // tests; never in the edge cache, whose calls share the 50 subrequests of
+    // an invocation with the poster checks themselves.
+    async posterStatus(ids) {
+      const out = new Map();
+      const kv = posterKv(store);
+      if (!kv) return out;
+      await Promise.all(ids.map(async (tt) => {
+        const v = await kv.get(posterKey(tt)).catch(() => null);
+        if (v && typeof v.ok === "boolean" && Number.isFinite(v.at)) out.set(tt, v);
+      }));
+      return out;
+    },
+    async savePosterStatus(entries, ttl) {
+      const kv = posterKv(store);
+      if (!kv) return;
+      await Promise.all(entries.map(([tt, v]) => kv.put(posterKey(tt), v, ttl(v.ok)).catch(() => {})));
+    },
     async status() {
       return { backend: "store", migrated: false };
     },
@@ -116,6 +139,12 @@ export function storeRegistry(store) {
 }
 
 // ---- D1 backend ---------------------------------------------------------------
+
+// IMDb poster availability (migrations/0003_poster_status.sql).
+const POSTER_STATUS_SQL = "SELECT imdb, ok, checked_at FROM poster_status WHERE imdb IN (SELECT value FROM json_each(?1))";
+const SAVE_POSTER_SQL = `
+INSERT INTO poster_status (imdb, ok, checked_at) VALUES (?1, ?2, ?3)
+ON CONFLICT (imdb) DO UPDATE SET ok = excluded.ok, checked_at = excluded.checked_at`;
 
 // Owned ids of the rows (type, cbx in json array), derived from both tables.
 const RESOLVE_MANY_SQL = "SELECT ext, type, cbx FROM claims WHERE scheme = ?1 AND ext IN (SELECT value FROM json_each(?2))";
@@ -308,6 +337,26 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
         // Nothing was written (the batch is one transaction).
         log?.error?.("registry.publish", err?.message || err);
         return fallback ? fallback.publish(type, cbx, link, { rank: d }) : {};
+      }
+    },
+    async posterStatus(ids) {
+      const out = new Map();
+      if (!ids.length) return out;
+      try {
+        const { results } = await db.prepare(POSTER_STATUS_SQL).bind(JSON.stringify(ids)).all();
+        for (const r of results || []) out.set(r.imdb, { ok: r.ok === 1, at: Number(r.checked_at) });
+      } catch (err) {
+        // Table not migrated yet: every poster is checked again (not cached).
+        log?.error?.("registry.posterStatus", err?.message || err);
+      }
+      return out;
+    },
+    async savePosterStatus(entries) {
+      if (!entries.length) return;
+      try {
+        await db.batch(entries.map(([tt, v]) => db.prepare(SAVE_POSTER_SQL).bind(tt, v.ok ? 1 : 0, v.at)));
+      } catch (err) {
+        log?.error?.("registry.savePosterStatus", err?.message || err);
       }
     },
     async status() {

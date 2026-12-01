@@ -2,6 +2,7 @@
 
 import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
+import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
@@ -146,6 +147,8 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
     if (!keys.length || keys.length > LINK_BATCH || keys.some(([t, n]) => !t || !Number.isInteger(n) || n <= 0)) return null;
     const { links, stale } = await registry.ownedMany(keys);
+    // IMDb poster availability (posters.js) checked in this invocation's budget.
+    if (sources.posterFetch) await annotateLinks(links, { registry, fetchImpl: sources.posterFetch }).catch(() => null);
     return json({ links: Object.fromEntries(links), stale: [...stale] }, 200, 0);
   }
   if (parts[1] === "xref" && (parts.length === 4 || parts.length === 5)) {
@@ -462,7 +465,9 @@ function withDeadline(promise, ms) {
 // endpoints of this addon are called (defaults to global fetch of the same origin).
 // options.sourceFetch: fetch used for TMDB / OMDb (tests).
 // options.d1: identity registry database (tests); in production env.CBX_IDS.
-export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedStore, d1: fixedD1 } = {}) {
+// options.posterFetch: fetch used to check IMDb posters (posters.js). Tests
+// with a custom upstream and no posterFetch publish the poster URL unchecked.
+export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, store: fixedStore, d1: fixedD1 } = {}) {
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
   let memory = null;
@@ -474,6 +479,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
     const sources = {
       tmdb: createTmdb({ credentials, fetchImpl: extFetch }),
       omdb: credentials ? createOmdb({ apiKey: env?.OMDB_API_KEY, fetchImpl: extFetch }) : null,
+      posterFetch: posterFetch || (fetchImpl ? null : (...args) => fetch(...args)),
     };
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
@@ -594,7 +600,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         const maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
@@ -622,6 +628,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
           fanout: fanoutFor(),
           enrichment: enrichmentFor(),
           titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
+          posterCheck: sources.posterFetch
+            ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
+            : null,
         });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }

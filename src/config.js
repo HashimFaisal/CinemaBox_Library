@@ -119,6 +119,19 @@ export const IMAGE_QUALITY = { poster: 75 };
 // so a proxied BTTTR poster would never reach Nuvio. Titles without a
 // verified IMDb id keep the library's own poster chain (CinemaBox / TMDB).
 export const IMDB_POSTER_TEMPLATE = "https://btttr.cc/poster-q/imdb/poster-default/{imdb_id}.jpg";
+// BTTTR has no image for some (mostly brand-new) titles: it redirects to
+// metahub, which answers 404, and Nuvio would show an empty card. Each IMDb
+// id is checked once (HEAD, no redirect followed) and the result is kept in
+// the identity registry (posters.js): only ids with an image get the BTTTR
+// URL, the others keep the library poster. An id not checked in time keeps
+// the library poster for now and its page is cached briefly.
+export const POSTER_CHECK = {
+  timeoutMs: 2500,
+  // Checks per invocation (a link batch has at most LINK_BATCH titles).
+  maxChecks: 25,
+  okTtl: 7 * 24 * 3600,
+  missingTtl: 24 * 3600,
+};
 export const DEFAULT_IMAGE_QUALITY = 80;
 export const imageQuality = (kind) => IMAGE_QUALITY[kind] || DEFAULT_IMAGE_QUALITY;
 
