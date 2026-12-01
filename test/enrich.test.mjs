@@ -369,3 +369,19 @@ test("a series opened by IMDb id keeps it in its episode ids; tmdb ids resolve t
   assert.equal(xref.body.id, "cbx_21315");
   assert.equal((await get("/meta/series/tt0903747:1:1.json")).res.status, 404, "episode ids are not metas");
 });
+
+test("series xref carries the season ids reported from Iraq, so the plugin skips a known report", async () => {
+  const store = memoryStore();
+  const { get } = setup({ store });
+  await get("/meta/series/cbx_21315.json");
+  const before = await get("/_cbx/xref/tmdb/tv/1396.json");
+  assert.equal(before.body.id, "cbx_21315");
+  assert.equal(before.body.seasons, undefined, "no list until a complete report is stored");
+  await store.put("seasons2:21315", { seasons: [{ id: 501, number: 1 }, { id: 502, number: 2 }], reported: true, at: Date.now() });
+  const after = await get("/_cbx/xref/tmdb/tv/1396.json");
+  assert.deepEqual(after.body.seasons, [501, 502]);
+  await store.put("seasons2:21315", { seasons: [{ id: 501, number: 1 }], probed: true, at: Date.now() });
+  assert.equal((await get("/_cbx/xref/tmdb/tv/1396.json")).body.seasons, undefined, "probed lists are not sent");
+  const movie = await get("/_cbx/xref/imdb/tt4154796.json?type=movie");
+  if (movie.res.status === 200) assert.equal(movie.body.seasons, undefined);
+});

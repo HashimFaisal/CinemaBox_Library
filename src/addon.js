@@ -14,7 +14,7 @@ import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from
 import { createOmdb } from "./omdb.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
-import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
+import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
 import { backfillStep } from "./backfill.js";
 
@@ -117,7 +117,8 @@ function stripJson(segment) {
 //   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
 //   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
 //   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
-//                                    external id -> CinemaBox title (CinemaBox plugin)
+//                                    external id -> CinemaBox title (CinemaBox plugin);
+//                                    series add the season ids reported from Iraq
 //   /_cbx/registry/status.json               identity registry summary (backend, counts)
 //   /_cbx/registry/title/{type}/{id}.json    registry row of a title (D1 only)
 //   /_cbx/registry/migrate.json?phase=&cursor=&limit=
@@ -160,7 +161,17 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       ref = await registry.resolve("tmdb", id, parts[3] === "movie" ? "movie" : "series");
     } else return null;
     if (!ref?.cbx) return json({ error: "not_found" }, 404);
-    return json({ cbx: ref.cbx, id: `${ID_PREFIX}${ref.cbx}`, type: ref.type }, 200, 0);
+    const body = { cbx: ref.cbx, id: `${ID_PREFIX}${ref.cbx}`, type: ref.type };
+    if (ref.type === "series") {
+      // Complete season list already reported from Iraq: the plugin sends a new
+      // report only when CinemaBox lists a season missing here (one request
+      // less before its streams).
+      const stored = await store.get(seasonsKey(ref.cbx)).catch(() => null);
+      if (stored?.reported && Array.isArray(stored.seasons)) {
+        body.seasons = stored.seasons.map((s) => Number(s.id)).filter((n) => Number.isInteger(n) && n > 0);
+      }
+    }
+    return json(body, 200, 0);
   }
   if (parts[1] === "registry") {
     const what = stripJson(parts[2] || "");
