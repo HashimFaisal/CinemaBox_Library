@@ -2,6 +2,20 @@ import { tmdbImage } from "./tmdb.js";
 
 const IMAGE_TIMEOUT_MS = 6000;
 const MAX_IMAGE_BYTES = 2_000_000;
+const POSTER_FALLBACK_HOSTS = new Set(["wsrv.nl", "image.tmdb.org", "m.media-amazon.com", "btttr.cc", "albox.co"]);
+
+function safeFallbackUrl(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (!POSTER_FALLBACK_HOSTS.has(host) && !host.endsWith(".albox.co")) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 
 function xml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({
@@ -79,32 +93,36 @@ async function findTmdbId(tmdb, type, scheme, id) {
 
 // Generates a single image file with the rating at the top and production
 // company identity embedded into the artwork. The title ID must be verified.
-export async function renderPosterImage({ tmdb, type, scheme, id, fetchImpl = globalThis.fetch }) {
+export async function renderPosterImage({ tmdb, type, scheme, id, fallbackUrl = null, fallbackRating = null, fetchImpl = globalThis.fetch }) {
   if (!tmdb || !["movie", "series"].includes(type) ||
       !["tmdb", "imdb"].includes(scheme) ||
       (scheme === "tmdb" && !/^\d{1,12}$/.test(id)) ||
       (scheme === "imdb" && !/^tt\d{5,12}$/.test(id))) return null;
 
-  const tmdbId = await findTmdbId(tmdb, type, scheme, id);
-  if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return null;
-  const details = await (type === "movie" ? tmdb.movie(tmdbId, "en-US") : tmdb.tv(tmdbId, "en-US"));
-  if (!details?.poster_path) return null;
+  const safeFallback = safeFallbackUrl(fallbackUrl);
+  const safeRating = Number(fallbackRating);
+  const tmdbId = await findTmdbId(tmdb, type, scheme, id).catch(() => null);
+  let details = {};
+  if (Number.isSafeInteger(tmdbId) && tmdbId > 0 && tmdb) {
+    details = await (type === "movie" ? tmdb.movie(tmdbId, "en-US") : tmdb.tv(tmdbId, "en-US")).catch(() => ({})) || {};
+  }
 
   const companies = Array.isArray(details.production_companies) ? details.production_companies : [];
   const company = companies.find((item) => item?.name) || null;
   const logoUrl = company?.logo_path ? tmdbImage(company.logo_path, "w185") : null;
-  const posterUrl = tmdbImage(details.poster_path, "w500");
+  const posterUrl = details.poster_path ? tmdbImage(details.poster_path, "w500") : safeFallback;
   const [poster, logo] = await Promise.all([
     imageData(posterUrl, fetchImpl),
     imageData(logoUrl, fetchImpl),
   ]);
   if (!poster) return null;
 
+  const tmdbRating = Number(details.vote_average);
   const svg = svgPoster({
     poster,
     logo,
     company: company?.name || "",
-    rating: Number(details.vote_average),
+    rating: Number.isFinite(tmdbRating) && tmdbRating > 0 ? tmdbRating : safeRating,
     votes: Number(details.vote_count),
   });
   return new Response(svg, {
