@@ -235,3 +235,42 @@ test("a card that fails once is read again: the page stays full", async () => {
   assert.equal(new Set(ids).size, 119);
   assert.ok(ids.includes("cbx_510") && ids.includes("cbx_560") && !ids.includes("cbx_530"));
 });
+
+
+// Concurrent cold opens in one Worker isolate share one index build.
+test("simultaneous first opens coalesce the same catalog index build", async () => {
+  const list = Array.from({ length: 20 }, (_, i) => ({
+    id: 70000 + i,
+    type: "SERIES",
+    title: `Concurrent ${i}`,
+    year: 2026 - Math.floor(i / 5),
+  }));
+  const details = Object.fromEntries(list.map((item) => [item.id, { type: "SERIES", year: item.year }]));
+  const source = upstream({ "SERIES|c34": list }, details);
+  let firstPageCalls = 0;
+  const fetchImpl = async (url, init) => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname.endsWith("/search") && parsed.searchParams.get("page_number") === "1") {
+      firstPageCalls++;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    return source.fetchImpl(url, init);
+  };
+  let addon;
+  addon = createAddon({
+    fetchImpl,
+    store: memoryStore(),
+    selfFetch: (req) => addon.handle(req),
+  });
+
+  const requests = Array.from({ length: 8 }, () =>
+    addon.handle(new Request("https://x.dev/catalog/series/cbx-series-arabic.json")),
+  );
+  const responses = await Promise.all(requests);
+  assert.ok(responses.every((response) => response.status === 200));
+  const bodies = await Promise.all(responses.map((response) => response.json()));
+  for (const body of bodies) {
+    assert.deepEqual(body.metas.map((meta) => meta.id), list.map((item) => `cbx_${item.id}`));
+  }
+  assert.equal(firstPageCalls, 1, "one cold index build should fetch page 1 once");
+});
