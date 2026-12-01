@@ -22,7 +22,8 @@ import { cardsBatch } from "./cards.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
 
-const V = "ix3";
+// ix4 (3.4.0): genre lists completed with the recently added titles (GENRE_GAP).
+const V = "ix4";
 
 // ---- keys ---------------------------------------------------------------------
 
