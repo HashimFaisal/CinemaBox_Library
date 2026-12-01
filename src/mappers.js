@@ -175,13 +175,25 @@ export function applyImdbPoster(meta, imdbId, tmdbId = null, posterBaseUrl = "")
   const kind = meta.type === "movie" ? "movie" : meta.type === "series" ? "series" : "";
   if (!kind) return meta;
 
-  // The generated image route is used only when the addon origin is known.
-  // Without it, retain the previous BetterPosters behaviour for compatibility.
   let url = "";
   if (posterBaseUrl && Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
-    url = `${(posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl)}/poster/${kind}/tmdb/${numericTmdb}.svg`;
+    const base = posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl;
+    const params = new URLSearchParams();
+    const fallback = cleanUrl(meta.poster);
+    if (fallback) params.set("fallback", fallback);
+    const rating = ratingString(meta.imdbRating);
+    if (rating) params.set("rating", rating);
+    const query = params.toString();
+    url = `${base}/poster/${kind}/tmdb/${numericTmdb}.svg${query ? `?${query}` : ""}`;
   } else if (posterBaseUrl && /^tt[0-9]{5,}$/.test(id)) {
-    url = `${(posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl)}/poster/${kind}/imdb/${id}.svg`;
+    const base = posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl;
+    const params = new URLSearchParams();
+    const fallback = cleanUrl(meta.poster);
+    if (fallback) params.set("fallback", fallback);
+    const rating = ratingString(meta.imdbRating);
+    if (rating) params.set("rating", rating);
+    const query = params.toString();
+    url = `${base}/poster/${kind}/imdb/${id}.svg${query ? `?${query}` : ""}`;
   } else if (/^tt[0-9]{5,}$/.test(id)) {
     url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
   } else if (Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
