@@ -146,6 +146,35 @@ function pickLogo(details) {
   return null;
 }
 
+// YouTube trailers and teasers of the title (TMDB videos): official first,
+// trailers before teasers, Arabic before English, newest first. At most
+// ENRICH.trailerLimit; each one is { key, name, type, official, publishedAt, lang }.
+const VIDEO_TYPES = { Trailer: 0, Teaser: 1 };
+const LANG_ORDER = { ar: 0, en: 1 };
+export function pickTrailers(details) {
+  const list = Array.isArray(details?.videos?.results) ? details.videos.results : [];
+  const seen = new Set();
+  return list
+    .filter((v) => v?.site === "YouTube" && /^[A-Za-z0-9_-]{11}$/.test(String(v?.key || "")) && v.type in VIDEO_TYPES)
+    .filter((v) => (seen.has(v.key) ? false : seen.add(v.key)))
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.official)) - Number(Boolean(a.official)) ||
+        VIDEO_TYPES[a.type] - VIDEO_TYPES[b.type] ||
+        (LANG_ORDER[a.iso_639_1] ?? 2) - (LANG_ORDER[b.iso_639_1] ?? 2) ||
+        String(b.published_at || "").localeCompare(String(a.published_at || "")),
+    )
+    .slice(0, ENRICH.trailerLimit)
+    .map((v) => ({
+      key: v.key,
+      name: str(v.name),
+      type: v.type,
+      official: Boolean(v.official),
+      publishedAt: str(v.published_at),
+      lang: str(v.iso_639_1),
+    }));
+}
+
 // Builds the stored record of a title from its enrichment sources.
 //   link  verified TMDB link ({ tmdbId, kind, details, method, evidence }) or null
 //   omdb  OMDb record of the same work (by the IMDb id of the TMDB link, or
@@ -209,6 +238,7 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     poster: (d ? tmdbImage(d.poster_path, "w500") : null) || o?.poster || null,
     backdrop: d ? tmdbImage(d.backdrop_path, "w1280") : null,
     logo: d ? pickLogo(d) : null,
+    trailers: d ? pickTrailers(d) : [],
     certification: o?.certification || null,
     money: {
       budget,

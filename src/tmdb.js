@@ -16,6 +16,8 @@ export const TMDB_BASE = "https://api.themoviedb.org/3";
 export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/";
 
 const IMAGE_LANGUAGES = "ar,en,null";
+// Trailers in Arabic or English (and without a language), same request.
+const VIDEO_LANGUAGES = "ar,en,null";
 
 export class TmdbError extends Error {
   constructor(message, status = 502) {
@@ -78,9 +80,9 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
     search: (kind, query, language) => get(`search/${kind}`, { query, language, include_adult: "false", page: 1 }),
     // images: logos and backdrops (Arabic, English, textless) in the same request.
     movie: (id, language = "ar") =>
-      get(`movie/${id}`, { language, append_to_response: "credits,external_ids,translations,images", include_image_language: IMAGE_LANGUAGES }),
+      get(`movie/${id}`, { language, append_to_response: "credits,external_ids,translations,images,videos", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),
     tv: (id, language = "ar") =>
-      get(`tv/${id}`, { language, append_to_response: "aggregate_credits,external_ids,translations,images", include_image_language: IMAGE_LANGUAGES }),
+      get(`tv/${id}`, { language, append_to_response: "aggregate_credits,external_ids,translations,images,videos", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),
     tvSeason: (id, season, language = "ar") => get(`tv/${id}/season/${season}`, { language }),
     person: (id, language = "ar") => get(`person/${id}`, { language, append_to_response: "combined_credits,external_ids,translations" }),
     findImdb: (imdbId, language = "ar") => get(`find/${imdbId}`, { external_source: "imdb_id", language }),

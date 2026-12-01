@@ -12,7 +12,8 @@
 // Never changed: meta.id, behaviorHints.defaultVideoId and every video id
 // ({metaId}:{season}:{episode}) and the list of episodes itself (an episode
 // exists in Nuvio only when CinemaBox has it, so playback, subtitles and the
-// other sources keep working). Trailers stay CinemaBox's.
+// other sources keep working). Trailers stay CinemaBox's; a title without
+// any trailer on CinemaBox gets the TMDB trailers (YouTube).
 
 import { isDubbed } from "./ids.js";
 import { ltr } from "./text.js";
@@ -144,6 +145,19 @@ const people = (list) =>
     ...(isTmdbId(p.id) ? { tmdbId: p.id } : {}),
   }));
 
+// TMDB trailers in the fields Nuvio reads (MetaDetailsParser: source/key,
+// name, type, official, published_at), plus the Stremio ones.
+const trailersOf = (list) =>
+  list.map((t) => ({
+    source: t.key,
+    ytId: t.key,
+    site: "YouTube",
+    type: t.type || "Trailer",
+    ...(t.name ? { name: t.name } : {}),
+    ...(t.official ? { official: true } : {}),
+    ...(t.publishedAt ? { published_at: t.publishedAt } : {}),
+  }));
+
 export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   // Not found on either enrichment source: the CinemaBox meta, unchanged.
   if (!meta || !record || record.none) return meta;
@@ -156,6 +170,7 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   }
   if (record.backdrop) meta.background = record.backdrop;
   if (record.logo) meta.logo = record.logo;
+  if (!meta.trailers?.length && record.trailers?.length) meta.trailers = trailersOf(record.trailers);
 
   const block = enrichmentBlock(record, { titleUrl, cbxRating });
   const story = ltr(record.overview || meta.description || "");
