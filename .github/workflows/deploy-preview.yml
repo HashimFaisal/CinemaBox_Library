@@ -11,6 +11,7 @@ on:
       - feat/v2.4-plugin-sync
       - fix/v2.6-catalog-index
       - fix/v2.6.1-featured
+      - feature/poster-rating-company-overlay
   workflow_dispatch:
 
 jobs:
