@@ -29,23 +29,24 @@
   if (bg) document.getElementById("hero").style.backgroundImage = `url("${bg.replace(/"/g, "")}")`;
 
   const head = el("div", { class: "head" },
-    img(t.poster || (r && r.poster), t.name, "poster"),
+    img((r && r.poster) || t.poster, t.name, "poster"),
     el("div", {},
-      el("h1", { text: (r && r.titles.ar) || t.name }),
-      r && r.titles.en && r.titles.en !== ((r && r.titles.ar) || t.name) ? el("div", { class: "sub", text: r.titles.en }) : null,
+      el("h1", { text: (r && (r.titles.ar || r.titles.en)) || t.name }),
+      r && r.titles.en && r.titles.en !== ((r && (r.titles.ar || r.titles.en)) || t.name) ? el("div", { class: "sub", text: r.titles.en }) : null,
       r && r.titles.original && r.titles.original !== r.titles.en ? el("div", { class: "sub", text: `الاسم الأصلي: ${r.titles.original}` }) : null,
-      el("div", { class: "sub", text: [type === "movie" ? "فيلم" : "مسلسل", t.year, r && r.runtime ? `${r.runtime} دقيقة${type === "series" ? " للحلقة" : ""}` : null].filter(Boolean).join(" • ") }),
+      el("div", { class: "sub", text: [type === "movie" ? "فيلم" : "مسلسل", (r && r.released ? r.released.slice(0, 4) : null) || t.year, r && r.certification, r && r.runtime ? `${r.runtime} دقيقة${type === "series" ? " للحلقة" : ""}` : null].filter(Boolean).join(" • ") }),
       el("div", { class: "chips" }, ((r && r.genres.length ? r.genres : t.genres) || []).map((g) => el("span", { class: "chip", text: g }))),
     ),
   );
   const parts = [head];
-  const story = [t.description, r && r.overview && r.overview !== t.description ? r.overview : null].filter(Boolean);
+  // Enrichment first; CinemaBox only when no enrichment source has a story.
+  const story = [(r && r.overview) || t.description].filter(Boolean);
   parts.push(el("h2", { text: "القصة" }), story.length ? el("div", { class: "bio" }, story.map((x) => el("p", { text: x }))) : el("div", { class: "na", text: NA }));
 
   if (!enr.enabled) {
     parts.push(el("p", { class: "note", text: "نظام المعلومات الإضافية غير مفعّل على هذا الخادم (لم يُضبط مفتاح TMDB)." }));
   } else if (!r) {
-    parts.push(el("p", { class: "note", text: enr.pending ? "المعلومات الإضافية قيد التحضير، أعد فتح الصفحة بعد لحظات." : enr.record && enr.record.none ? "لم يُعثر على تطابق موثّق لهذا العمل في TMDB، لذلك لا تُعرض معلومات إضافية تجنباً لعرض بيانات عمل آخر." : "تعذر تحميل المعلومات الإضافية الآن." }));
+    parts.push(el("p", { class: "note", text: enr.pending ? "المعلومات الإضافية قيد التحضير، أعد فتح الصفحة بعد لحظات." : enr.record && enr.record.none ? "لم يُعثر على تطابق موثّق لهذا العمل في TMDB ولا في OMDb (IMDb)، لذلك تُعرض بيانات CinemaBox فقط تجنباً لعرض بيانات عمل آخر." : "تعذر تحميل المعلومات الإضافية الآن." }));
   } else {
     const m = r.money || {};
     const rating = (x) => (x && x.value ? `${x.value}/10${x.votes ? ` • ${nf.format(x.votes)} صوت` : ""}` : null);
@@ -58,6 +59,8 @@
       fact("اللغة الأصلية", r.originalLanguage),
       r.ratings.imdb || !t.rating ? fact("تقييم IMDb", rating(r.ratings.imdb)) : fact("تقييم IMDb", `${t.rating}/10`, "حسب CinemaBox؛ عدد المصوّتين غير متاح"),
       fact("تقييم TMDB", rating(r.ratings.tmdb)),
+      r.ratings.rottenTomatoes ? fact("تقييم Rotten Tomatoes", r.ratings.rottenTomatoes) : null,
+      r.ratings.metacritic ? fact("تقييم Metacritic", `${r.ratings.metacritic}/100`) : null,
       ...(type === "movie" ? [
         fact("الميزانية", money(m.budget)),
         fact("الإيرادات العالمية (الإجمالي)", money(m.revenue)),
@@ -71,8 +74,9 @@
     ];
     parts.push(el("h2", { text: "معلومات العمل" }), el("div", { class: "facts" }, facts));
 
+    // People from OMDb have no TMDB id (no person page): shown without a link.
     const personCard = (p, line) =>
-      el("a", { class: "person", href: `/person.html?id=${p.id}` }, img(p.photo, p.name), el("div", { class: "n", text: p.name }), line ? el("div", { class: "c", text: line }) : null);
+      el(p.id ? "a" : "div", p.id ? { class: "person", href: `/person.html?id=${p.id}` } : { class: "person" }, img(p.photo, p.name), el("div", { class: "n", text: p.name }), line ? el("div", { class: "c", text: line }) : null);
     if (r.cast.length) parts.push(el("h2", { text: "طاقم التمثيل" }), el("div", { class: "people" }, r.cast.map((c) => personCard(c, c.character ? `بدور ${c.character}` : null))));
     else parts.push(el("h2", { text: "طاقم التمثيل" }), el("div", { class: "na", text: NA }));
     const crew = [
@@ -90,17 +94,20 @@
         box.append(el("details", {},
           el("summary", { text: `${s.name || `الموسم ${s.number}`} — ${s.episodeCount ?? "?"} حلقة${s.airDate ? ` • \u2066${s.airDate}\u2069` : ""}` }),
           s.overview ? el("p", { class: "note", text: s.overview }) : null,
-          eps.length ? el("ol", { class: "eps" }, eps.map((e) => el("li", { value: e.e, text: `${e.name || `الحلقة ${e.e}`}${e.airDate ? ` — \u2066${e.airDate}\u2069` : ""}` }))) : el("div", { class: "na", text: "تفاصيل الحلقات غير متاحة" }),
+          eps.length ? el("ol", { class: "eps" }, eps.map((e) => el("li", { value: e.e },
+            el("div", { text: `${e.name || `الحلقة ${e.e}`}${e.airDate ? ` — \u2066${e.airDate}\u2069` : ""}${e.rating ? ` • ${e.rating}/10` : ""}` }),
+            e.overview ? el("div", { class: "note", text: e.overview }) : null,
+          ))) : el("div", { class: "na", text: "تفاصيل الحلقات غير متاحة" }),
         ));
       }
       parts.push(el("h2", { text: "المواسم والحلقات" }), box);
     }
     parts.push(el("p", { class: "note" },
       `آخر تحديث: ${date(r.updatedAt)} • المصادر: `,
-      el("a", { href: r.sources.tmdb, target: "_blank", rel: "noopener" }, "TMDB"),
-      r.sources.imdb ? " • " : null,
+      r.sources.tmdb ? el("a", { href: r.sources.tmdb, target: "_blank", rel: "noopener" }, "TMDB") : null,
+      r.sources.tmdb && r.sources.imdb ? " • " : null,
       r.sources.imdb ? el("a", { href: r.sources.imdb, target: "_blank", rel: "noopener" }, "IMDb") : null,
-      r.sources.omdb ? " (تقييم IMDb والإيرادات المحلية عبر OMDb)" : null,
+      r.sources.omdb ? (r.sources.tmdb ? " (تقييم IMDb والإيرادات المحلية والجوائز عبر OMDb)" : " (عبر OMDb)") : null,
     ));
   }
   parts.push(attribution());

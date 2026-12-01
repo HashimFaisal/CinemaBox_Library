@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.0.0";
+export const ADDON_VERSION = "3.1.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -391,6 +391,12 @@ export const ENRICH = {
   tmdbTimeoutMs: 6000,
   omdbTimeoutMs: 4000,
   tmdbBudget: 40,
+  // OMDb requests per enrichment (free key: 1000 per day). Title search when
+  // TMDB has no match (at most 6), the record, and episode lists of a series
+  // found on OMDb only.
+  omdbBudget: 14,
+  // Seasons whose episode list is read from OMDb (series found on OMDb only).
+  omdbMaxSeasons: 6,
   // TMDB search candidates whose details/credits are compared.
   maxCandidates: 3,
   // Season pages (episode names / air dates) fetched per enrichment.
