@@ -59,7 +59,7 @@ async function movieDetails(client, store, showId) {
 // enrichment is still pending so the next open gets it.
 // options.metaId: id the meta is published under (the requested id: cbx_N or
 // a universal id resolved to this title, ids.js); defaults to cbx_N.
-export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "" } = {}) {
+export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterBaseUrl = "" } = {}) {
   const showId = parseContentId(id);
   if (!showId) throw new NotFoundError("invalid_id");
   const publicId = metaId || id;
@@ -79,7 +79,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
     const tmdbId = record?.ids?.tmdb || (/^tmdb:(\d+)$/.exec(publicId)?.[1] || null);
-    applyImdbPoster(meta, imdbId, tmdbId);
+    applyImdbPoster(meta, imdbId, tmdbId, posterBaseUrl);
     return { meta, complete: !pending };
   }
 
@@ -106,6 +106,6 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
   const tmdbId = record?.ids?.tmdb || (/^tmdb:(\d+)$/.exec(publicId)?.[1] || null);
-  applyImdbPoster(meta, imdbId, tmdbId);
+  applyImdbPoster(meta, imdbId, tmdbId, posterBaseUrl);
   return { meta, complete: discovery.complete && episodesComplete && !pending };
 }
