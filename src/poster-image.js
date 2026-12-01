@@ -53,7 +53,7 @@ async function imageData(url, fetchImpl) {
   }
 }
 
-function svgPoster({ poster, logo, company, rating, votes }) {
+export function svgPoster({ poster, logo, company, rating, votes }) {
   const ratingText = Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : "";
   const voteText = Number.isFinite(votes) && votes > 0 ? `${Math.round(votes).toLocaleString("en-US")} votes` : "";
   const rawCompany = company || "Company details unavailable";
