@@ -82,7 +82,7 @@ test("2. movie on OMDb only: linked on OMDb with the same rules, OMDb data takes
   // OMDb first, CinemaBox nowhere it has a value.
   assert.equal(m.id, "cbx_5201", "meta id unchanged (the requested id)");
   assert.equal(m.name, "Desert Echoes");
-  assert.equal(story(m), "A sound engineer records the desert and hears a voice from the past.");
+  assert.equal(story(m), "\u202AA sound engineer records the desert and hears a voice from the past.\u202C");
   assert.ok(!m.description.includes("وصف CinemaBox"));
   assert.equal(m.poster, "https://m.media-amazon.com/images/M/desert.jpg");
   assert.deepEqual(m.genres, ["Drama", "Thriller"]);
@@ -189,12 +189,12 @@ test("5. series with several seasons: seasons and episodes from the enrichment, 
   const s1e1 = m.videos.find((v) => v.season === 1 && v.episode === 1);
   assert.equal(s1e1.id, "cbx_21315:1:1");
   assert.equal(s1e1.title, "S1 Title 1");
-  assert.equal(s1e1.overview, "EN overview S1E1", "Arabic page without overview: English overview");
+  assert.equal(s1e1.overview, "\u202AEN overview S1E1\u202C", "Arabic page without overview: English overview");
   assert.equal(s1e1.thumbnail, "https://image.tmdb.org/t/p/w300/still_1_1.jpg");
   assert.equal(s1e1.runtime, 47);
   assert.equal(s1e1.released, "2008-02-01T00:00:00.000Z");
   const s2e3 = m.videos.find((v) => v.season === 2 && v.episode === 3);
-  assert.equal(s2e3.overview, "AR overview S2E3");
+  assert.equal(s2e3.overview, "\u202AAR overview S2E3\u202C");
   assert.equal(m.app_extras.seasonPosters["2"], "https://image.tmdb.org/t/p/w342/bb_s2.jpg");
   assert.equal(s2e3.seasonPoster, "https://image.tmdb.org/t/p/w342/bb_s2.jpg");
   assert.match(m.description, /عدد المواسم: 5 — عدد الحلقات: 62/);
@@ -213,7 +213,7 @@ test("5b. series on OMDb only: episode titles and dates by season, mismatched se
   assert.equal(m.name, "Harbor Watch");
   assert.equal(m.releaseInfo, "2016-2019");
   assert.equal(m.imdbRating, "7.6");
-  assert.equal(story(m), "A coast guard unit keeps a small harbor town safe.");
+  assert.equal(story(m), "\u202AA coast guard unit keeps a small harbor town safe.\u202C");
   const s1 = m.videos.filter((v) => v.season === 1);
   assert.deepEqual(s1.map((v) => v.title), ["Harbor Episode 1", "Harbor Episode 2", "Harbor Episode 3", "Harbor Episode 4"]);
   assert.equal(s1[0].released, "2016-03-01T00:00:00.000Z");

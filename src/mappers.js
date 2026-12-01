@@ -3,6 +3,7 @@
 // (or omitted), genres is an array of strings, episodes have integer season/episode.
 
 import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH, imageQuality } from "./config.js";
+import { ltr } from "./text.js";
 
 const TYPE_MAP = { MOVIE: "movie", SERIES: "series" };
 
@@ -197,7 +198,7 @@ export function toCatalogItem(item, card = null) {
   const logo = imageChain(unique([cleanUrl(style.logo || item.logo), extra.logo]).map((url) => ({ url })), "logo");
   if (logo) meta.logo = logo;
   const description = cleanText(item.description) || extra.description || "";
-  if (description) meta.description = description;
+  if (description) meta.description = ltr(description);
   const listYear = positiveInt(item.year);
   // 1970 in a list is usually the epoch (no date in CinemaBox): the details
   // decide (a real 1970 release has a non-zero date there).
@@ -344,7 +345,7 @@ export function buildVideos(metaId, seasonEpisodes) {
     const seconds = Number(ep?.length);
     if (Number.isFinite(seconds) && seconds >= 60) video.runtime = Math.round(seconds / 60);
     const description = cleanText(ep?.description);
-    if (description) video.overview = description;
+    if (description) video.overview = ltr(description);
     if (seasonPoster) video.seasonPoster = seasonPoster;
     videos.push(video);
   };
@@ -412,7 +413,7 @@ export function toMeta(details, requestedType, videos = null, seasons = [], stor
   const logo = imageUrl(info.logo, "logo");
   if (logo) meta.logo = logo;
   const description = cleanText(info.description);
-  if (description) meta.description = description;
+  if (description) meta.description = ltr(description);
   const genres = stringList(info.genres);
   if (genres.length) meta.genres = genres;
 
