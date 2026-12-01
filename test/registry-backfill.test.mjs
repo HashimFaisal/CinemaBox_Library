@@ -29,7 +29,8 @@ test("popular and full alternate types instead of starving movies", async () => 
     "popular/series", "popular/movie", "popular/series",
     "popular/movie", "popular/series", "popular/movie",
   ]);
-  assert.ok(calls.some((x) => x === "full/series") || calls.some((x) => x === "full/movie") || calls.length === 6);
+  assert.ok(calls.includes("full/series"), "full mode must also process series");
+  assert.ok(calls.includes("full/movie"), "full mode must also process movies");
 });
 
 test("the final batch is capped so the configured budget is never exceeded", async () => {
