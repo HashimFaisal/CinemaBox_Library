@@ -7,6 +7,9 @@
 //   recent  the newest titles (list "date added", the "new" home rows),
 //           always from the start: new movies and series are linked within
 //           one scheduled run of being added to CinemaBox.
+//   popular the most viewed titles (list "most viewed", top 2000), with a
+//           saved cursor like full: the titles of the trending and popular
+//           home rows are linked before the rest of the library.
 //   full    the whole library (list "all"), a cursor saved in the registry
 //           moves through it a step per call and starts again at the end.
 //
@@ -22,7 +25,7 @@
 import { LINKER_VERSION } from "./linker.js";
 
 export const BACKFILL = {
-  lists: { recent: "screated_at.p3", full: "all" },
+  lists: { recent: "screated_at.p3", popular: "sviews.p20", full: "all" },
   scan: 200,
   maxScan: 1000,
   max: 20,
@@ -59,7 +62,7 @@ export async function backfillStep({ registry, readEntries, enrichOne, type, mod
   if (!key || (type !== "movie" && type !== "series")) return { error: "bad_request" };
   const scanN = clamp(scan, BACKFILL.scan, BACKFILL.maxScan);
   const maxN = clamp(max, BACKFILL.max, BACKFILL.maxMax);
-  const saved = mode === "full" ? await registry.getState(stateKey(type, key)) : null;
+  const saved = mode !== "recent" ? await registry.getState(stateKey(type, key)) : null;
   let from = Number.isInteger(saved?.pos) && saved.pos >= 0 ? saved.pos : 0;
 
   let page = await readEntries(type, key, from, from + scanN);
@@ -90,7 +93,7 @@ export async function backfillStep({ registry, readEntries, enrichOne, type, mod
   let next = from + consumed;
   const wrapped = !outage && next >= page.count;
   if (wrapped) next = 0;
-  if (mode === "full") await registry.setState(stateKey(type, key), { pos: next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
+  if (mode !== "recent") await registry.setState(stateKey(type, key), { pos: next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
 
   const summary = { linked: 0, none: 0, error: 0 };
   const titles = todo.map((t, i) => {

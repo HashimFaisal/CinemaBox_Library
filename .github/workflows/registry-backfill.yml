@@ -19,8 +19,8 @@ on:
         default: "400"
         required: true
       modes:
-        description: recent,full | recent | full
-        default: recent,full
+        description: recent,popular,full (any of them, in order)
+        default: recent,popular,full
         required: true
 
 concurrency:
@@ -41,5 +41,5 @@ jobs:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
           CBX_BACKFILL_BUDGET: ${{ inputs.budget || '400' }}
-          CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,full' }}
+          CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,popular,full' }}
         run: node scripts/registry-backfill.mjs

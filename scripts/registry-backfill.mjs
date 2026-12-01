@@ -1,19 +1,20 @@
 // Links CinemaBox titles in the identity registry before they are opened
 // (/_cbx/registry/backfill.json of a deployed addon, src/backfill.js):
 //   1. the newest movies and series (mode recent), every run;
-//   2. then the whole library (mode full) from the saved cursor, until the
+//   2. the most viewed titles (mode popular, trending and popular rows), then
+//      the whole library (mode full), from their saved cursors, until the
 //      budget of this run is used.
 // Usage:
 //   CBX_BASE=https://cinemabox-library.pages.dev CBX_ADMIN_TOKEN=... node scripts/registry-backfill.mjs
 // Options (environment):
 //   CBX_BACKFILL_BUDGET   titles linked per run (default 400; D1 free plan
 //                         allows ~100k rows written a day, a link writes ~12)
-//   CBX_BACKFILL_MODES    "recent,full" (default) or one of them
+//   CBX_BACKFILL_MODES    "recent,popular,full" (default) or some of them
 //   CBX_BACKFILL_MINUTES  time limit of a run (default 20)
 const base = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/$/, "");
 const token = process.env.CBX_ADMIN_TOKEN;
 const budget = Number(process.env.CBX_BACKFILL_BUDGET) || 400;
-const modes = (process.env.CBX_BACKFILL_MODES || "recent,full").split(",").map((m) => m.trim()).filter(Boolean);
+const modes = (process.env.CBX_BACKFILL_MODES || "recent,popular,full").split(",").map((m) => m.trim()).filter(Boolean);
 const deadline = Date.now() + (Number(process.env.CBX_BACKFILL_MINUTES) || 20) * 60e3;
 if (!token) {
   console.log("CBX_ADMIN_TOKEN is not set: nothing to do");

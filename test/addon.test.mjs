@@ -387,7 +387,8 @@ test("images are resized through the image cache with the original as fallback",
   assert.equal(url.origin, "https://wsrv.nl");
   assert.equal(url.searchParams.get("url"), "https://online02.albox.co/shows/a b.jpg");
   assert.equal(url.searchParams.get("default"), "https://online02.albox.co/shows/a b.jpg");
-  assert.equal(url.searchParams.get("w"), "400");
+  assert.equal(url.searchParams.get("w"), "342");
+  assert.equal(url.searchParams.get("q"), "75", "posters at quality 75");
   assert.equal(url.searchParams.get("output"), "webp");
   assert.equal(imageUrl("https://i3.ytimg.com/vi/x/hqdefault.jpg"), "https://i3.ytimg.com/vi/x/hqdefault.jpg");
   assert.equal(imageUrl(imageUrl(original)), imageUrl(original));
@@ -614,7 +615,7 @@ test("posters fall back to the details image, then to the cropped background", (
   const noImage = toCatalogItem({ id: 6, type: "SERIES", title: "Y", style: {} }, { background: bg });
   const crop = new URL(noImage.poster);
   assert.equal(crop.searchParams.get("url"), bg);
-  assert.equal(crop.searchParams.get("h"), "600");
+  assert.equal(crop.searchParams.get("h"), "513");
   assert.equal(noImage.posterShape, "poster");
 
   // nothing extra known: unchanged single-step image
@@ -743,4 +744,71 @@ test("plugin sync: probed series are wanted first, cursor advances and wraps", a
   await get(addon, "/meta/series/cbx_43292.json");
   r = await get(addon, "/_cbx/sync/next.json");
   assert.deepEqual(r.body.wanted, []);
+});
+
+test("movie meta: details and cast are requested together, not one after the other", async () => {
+  const withCast = fixture("details_movie_43365.json");
+  const withoutCast = structuredClone(withCast);
+  withoutCast.sections = (withoutCast.sections || []).filter((sec) => sec.section_type !== "cast");
+  const up = fakeUpstream({
+    "shows/shows/dynamic/43365": (h) => (/^q[a-t][a-z], ar;q=0\.9$/.test(h["Accept-Language"]) ? withCast : withoutCast),
+  });
+  let inFlight = 0;
+  let peak = 0;
+  const slow = async (url, options) => {
+    const detail = /shows\/shows\/dynamic\/43365$/.test(String(url));
+    if (detail) peak = Math.max(peak, ++inFlight);
+    await new Promise((r) => setTimeout(r, 40));
+    try {
+      return await up.fetchImpl(url, options);
+    } finally {
+      if (detail) inFlight--;
+    }
+  };
+  const addon = createAddon({ fetchImpl: slow, store: memoryStore() });
+  const t0 = Date.now();
+  const { res, body } = await get(addon, "/meta/movie/cbx_43365.json");
+  assert.equal(res.status, 200);
+  assert.equal(peak, 2, "cached details and uncached (cast) details in flight at the same time");
+  assert.ok(Date.now() - t0 < 80, "about one upstream round trip, not two");
+  assert.deepEqual(validateMetaResponse(body, "movie", "cbx_43365"), []);
+});
+
+test("a movie loaded by a catalog card batch opens without asking CinemaBox for its details again", async () => {
+  const langs = [];
+  const details = fixture("details_movie_43365.json");
+  const up = fakeUpstream({ "shows/shows/dynamic/43365": (h) => (langs.push(h["Accept-Language"]), details) });
+  const { addon } = makeAddon(up);
+  const batch = await get(addon, "/_cbx/cards/43365.json");
+  assert.equal(batch.res.status, 200);
+  assert.deepEqual(langs, ["ar"], "the card batch read the details once");
+  const meta = await get(addon, "/meta/movie/cbx_43365.json");
+  assert.equal(meta.res.status, 200);
+  assert.equal(langs.filter((l) => l === "ar").length, 1, "meta used the kept details");
+  assert.ok(meta.body.meta.name);
+  // Series details are never kept: a series page always reads them live.
+  const s = await get(addon, "/_cbx/cards/43292.json");
+  assert.equal(s.res.status, 200);
+  const before = up.calls.filter((c) => c === "shows/shows/dynamic/43292").length;
+  await get(addon, "/meta/series/cbx_43292.json");
+  assert.ok(up.calls.filter((c) => c === "shows/shows/dynamic/43292").length > before);
+});
+
+test("search answers without waiting for slow details: title, poster and year from the search result", async () => {
+  const results = Array.from({ length: 6 }, (_, i) => ({ id: 7000 + i, type: "MOVIE", title: `Slow ${i}`, year: 2026, style: { image: `https://online01.albox.co/shows/s${i}.jpg` } }));
+  const up = fakeUpstream({}, { searchPages: () => ({ pagination: { current_page: 1, total_pages: 1 }, results }) });
+  const slow = async (url, options) => {
+    if (/shows\/shows\/dynamic\/70\d\d$/.test(String(url))) await new Promise((r) => setTimeout(r, 1800));
+    return up.fetchImpl(url, options);
+  };
+  const { addon } = makeAddon({ fetchImpl: slow, calls: up.calls });
+  const t0 = Date.now();
+  const { res, body } = await get(addon, "/catalog/movie/cbx-search-movies/search=slow.json");
+  const ms = Date.now() - t0;
+  assert.equal(res.status, 200);
+  assert.ok(ms < 1500, `answered in ${ms} ms`);
+  assert.deepEqual(body.metas.map((m) => m.name), results.map((r) => r.title));
+  assert.ok(body.metas.every((m) => m.poster && m.releaseInfo === "2026"));
+  assert.match(res.headers.get("cache-control"), /s-maxage=120\b/, "short cache: the next answer has the full cards");
+  assert.deepEqual(validateCatalogResponse(body), []);
 });

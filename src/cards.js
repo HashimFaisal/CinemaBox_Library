@@ -32,7 +32,9 @@ function chunk(list, size) {
 // Runs inside one invocation. Returns { cards: { id: record }, complete }.
 // A title CinemaBox reports as gone ("show not exist", 400/404) gets
 // { gone: true }: its card would open a missing title, so it is not listed.
-export async function cardsBatch(client, ids, { reserve = 0 } = {}) {
+// keep(id, details): optional, receives every details response (addon.js keeps
+// movie details at the edge so opening the title does not wait for CinemaBox).
+export async function cardsBatch(client, ids, { reserve = 0, keep = null } = {}) {
   const cards = {};
   let complete = true;
   const runnable = [];
@@ -46,7 +48,10 @@ export async function cardsBatch(client, ids, { reserve = 0 } = {}) {
   const results = await Promise.allSettled(runnable.map((id) => client.details(id)));
   results.forEach((result, i) => {
     const id = runnable[i];
-    if (result.status === "fulfilled") cards[id] = cardFromDetails(result.value) || {};
+    if (result.status === "fulfilled") {
+      cards[id] = cardFromDetails(result.value) || {};
+      if (keep) keep(id, result.value);
+    }
     else if (result.reason instanceof NotFoundError) cards[id] = { gone: true };
     else complete = false;
   });

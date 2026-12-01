@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { HOME_CATALOGS } from "../src/config.js";
-import { indexKey, lookupList, orderEntries } from "../src/catindex.js";
+import { indexKey, lookupList, newestFirst, orderEntries } from "../src/catindex.js";
 import { memoryStore } from "../src/store.js";
 
 const ms = (y) => String(Date.UTC(y, 5, 1));
@@ -158,7 +158,11 @@ test("home rows follow the designed order, grouped by purpose", () => {
       keys.add(`${src.type}/${key}`);
     }
   }
-  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6") && keys.has("series/screated_at.p3"));
+  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6.n") && keys.has("series/screated_at.p3"));
+});
+
+test("newestFirst: year descending, list order kept inside a year, unknown last", () => {
+  assert.deepEqual(newestFirst([[1, 2025], [2, 2026], [3, 0], [4, 2025], [5, 2026]]), [[2, 2026], [5, 2026], [1, 2025], [4, 2025], [3, 0]]);
 });
 
 test("index keys", () => {
@@ -167,6 +171,8 @@ test("index keys", () => {
   assert.equal(indexKey({ genre: "Martial Arts" }), "gMartialArts");
   assert.equal(indexKey({ categoryId: 24, genre: "Comedy" }), "c24.gComedy");
   assert.equal(indexKey({ sort: "views", pages: 10, years: 2 }), "sviews.p10.w2");
+  assert.equal(indexKey({ sort: "views", pages: 10, years: 2, newest: true }), "sviews.p10.w2.n");
+  assert.equal(indexKey({ newest: true }), "all", "release-date lists are newest first already");
   assert.equal(indexKey({ sort: "release_date" }), "all");
 });
 
@@ -198,19 +204,22 @@ test("a new title appears in every row it belongs to", async () => {
   }
 });
 
-test("trending keeps the views order and only recent releases", async () => {
+test("trending: newest year first, views order inside a year, only recent releases", async () => {
   const year = new Date().getUTCFullYear();
+  // Most viewed first: last year's hit (3) outranks this year's titles (5, 1).
   const views = [
-    { id: 1, type: "MOVIE", title: "a", year },
-    { id: 2, type: "MOVIE", title: "b", year: 1999 },
     { id: 3, type: "MOVIE", title: "c", year: year - 1 },
+    { id: 5, type: "MOVIE", title: "e", year },
+    { id: 2, type: "MOVIE", title: "b", year: 1999 },
+    { id: 6, type: "MOVIE", title: "f", year: year - 1 },
+    { id: 1, type: "MOVIE", title: "a", year },
   ];
   const sviews = [{ id: 4, type: "SERIES", title: "d", year }];
-  const details = { 1: { type: "MOVIE", year }, 2: { type: "MOVIE", year: 1999 }, 3: { type: "MOVIE", year: year - 1 }, 4: { type: "SERIES", year } };
+  const details = { 1: { type: "MOVIE", year }, 2: { type: "MOVIE", year: 1999 }, 3: { type: "MOVIE", year: year - 1 }, 4: { type: "SERIES", year }, 5: { type: "MOVIE", year }, 6: { type: "MOVIE", year: year - 1 } };
   const addon = addonFor(upstream({ "MOVIE|views": views, "SERIES|views": sviews }, details));
   const res = await addon.handle(new Request("https://x.dev/catalog/movie/cbx-trending.json"));
   const ids = (await res.json()).metas.map((m) => m.id);
-  assert.deepEqual(ids.filter((x) => x !== "cbx_4"), ["cbx_1", "cbx_3"]);
+  assert.deepEqual(ids.filter((x) => x !== "cbx_4"), ["cbx_5", "cbx_1", "cbx_3", "cbx_6"]);
   assert.ok(ids.includes("cbx_4"));
 });
 

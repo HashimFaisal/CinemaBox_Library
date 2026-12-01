@@ -35,6 +35,9 @@ export const MAX_COLLECTION_PAGES = 6;
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
+// Search waits at most this long for the cards (details) of its results; after
+// that it answers with what CinemaBox search returned (title, poster, year).
+export const SEARCH_CARDS_WAIT_MS = 1000;
 // Catalog titles whose universal ids (ids.js) are read by one internal
 // /_cbx/links invocation (one store read each).
 export const LINK_BATCH = 25;
@@ -99,13 +102,18 @@ export const EPISODE_BATCH = 40;
 // delivered through the wsrv.nl image cache, resized and converted to WebP; on any
 // proxy error wsrv redirects to the original image (default=).
 export const IMAGE_PROXY = "https://wsrv.nl/";
+// Posters are 342 px wide (the width of TMDB's w342 card posters) at quality 75:
+// about a third fewer bytes than 400 px / q80, sharp at card size on phones and TVs.
 export const IMAGE_WIDTH = {
-  poster: 400,
+  poster: 342,
   background: 1280,
   logo: 500,
   thumbnail: 480,
   photo: 240,
 };
+export const IMAGE_QUALITY = { poster: 75 };
+export const DEFAULT_IMAGE_QUALITY = 80;
+export const imageQuality = (kind) => IMAGE_QUALITY[kind] || DEFAULT_IMAGE_QUALITY;
 
 // ---- library taxonomy ------------------------------------------------------------
 // Designed from a full count of the CinemaBox library (24k movies, 17k series):
@@ -121,6 +129,8 @@ export const IMAGE_WIDTH = {
 //               the two last keep CinemaBox's order
 //   pages       read only the first N pages of 100 (ranked lists)
 //   years       keep only titles released in the last N years
+//   newest      ranked lists only: newest release year first, CinemaBox's
+//               order (most viewed) kept inside each year
 
 // Year filter range (newest first).
 export const FIRST_YEAR = 1950;
@@ -128,8 +138,10 @@ export const FIRST_YEAR = 1950;
 export const YEAR_SEARCH_MAX_PAGE = 512;
 
 // Ranked lists.
-const TRENDING = { sort: "views", pages: 10, years: 2 };
-const POPULAR = { sort: "views", pages: 30, years: 6 };
+// Trending and popular rows show the newest titles first: the most viewed of
+// the current year, then of the year before, and so on.
+const TRENDING = { sort: "views", pages: 10, years: 2, newest: true };
+const POPULAR = { sort: "views", pages: 30, years: 6, newest: true };
 const ADDED = { sort: "created_at", pages: 3 };
 const MOST_VIEWED = { sort: "views", pages: 20 };
 const RECENTLY_ADDED = { sort: "created_at", pages: 10 };
@@ -367,8 +379,15 @@ export const CACHE = {
   metaClient: 300,
   // Catalog page whose cards could not all be completed (retried soon).
   catalogPartial: 120,
+  // Catalog page with titles whose universal id (tt) is being linked now: the
+  // card id changes from cbx_ to tt within minutes (subtitle addons need tt).
+  catalogLinking: 300,
   // Card batches (details of up to CARD_BATCH titles).
   cards: 24 * 3600,
+  // Movie details read by a card batch, kept at the edge (same data center) so a
+  // movie opened from a row is answered without waiting for CinemaBox. Same
+  // lifetime as the card batch that read them.
+  movieDetails: 24 * 3600,
   // Persistent store (KV or edge cache) TTLs, seconds.
   seasons: 6 * 3600,
   // Seasons reported by the plugin are verified; keep them longer.
