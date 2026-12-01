@@ -440,7 +440,13 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
   const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   let segs = null;
   if (!fresh) {
-    const built = await buildIndexOnce({ client, fanout, store, type, key });
+    let built;
+    try {
+      built = await buildIndexOnce({ client, fanout, store, type, key });
+    } finally {
+      // Release a background-rebuild lock after the shared build settles.
+      await edge.put(lockKey(type, key), null, 60).catch(() => {});
+    }
     if (built?.head && (built.head.complete || !head)) {
       head = built.head;
       segs = built.segs;
