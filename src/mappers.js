@@ -178,7 +178,7 @@ export function applyImdbPoster(meta, imdbId, tmdbId = null) {
     const numericTmdb = typeof tmdbId === "string" && tmdbId.trim() ? Number(tmdbId) : tmdbId;
     const kind = meta.type === "movie" ? "movie" : meta.type === "series" ? "series" : "";
     if (!kind || !Number.isSafeInteger(numericTmdb) || numericTmdb <= 0) return meta;
-    url = `https://btttr.cc/poster-qa/tmdb/poster-default/${kind}-${numericTmdb}.jpg?rs=IM`;
+    url = `https://btttr.cc/poster/tmdb/poster-default/${kind}-${numericTmdb}.jpg?rs=IM`;
   }
   const fallback = cleanUrl(meta.poster) || url;
   const width = IMAGE_WIDTH.poster;
