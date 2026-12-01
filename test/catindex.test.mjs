@@ -274,3 +274,21 @@ test("simultaneous first opens coalesce the same catalog index build", async () 
   }
   assert.equal(firstPageCalls, 1, "one cold index build should fetch page 1 once");
 });
+
+
+test("index build releases a background rebuild lock after completion", async () => {
+  const list = [{ id: 71001, type: "SERIES", title: "Lock release", year: 2026 }];
+  const source = upstream({ "SERIES|c34": list }, { 71001: { type: "SERIES", year: 2026 } });
+  const store = memoryStore();
+  await store.put("ix3:series:c34:lock", Date.now(), 90);
+  let addon;
+  addon = createAddon({
+    fetchImpl: source.fetchImpl,
+    store,
+    selfFetch: (req) => addon.handle(req),
+  });
+
+  const response = await addon.handle(new Request("https://x.dev/_cbx/index/series/c34.json"));
+  assert.equal(response.status, 200);
+  assert.equal(await store.get("ix3:series:c34:lock"), null, "the completed build must release the lock");
+});
