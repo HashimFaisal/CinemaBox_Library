@@ -20,7 +20,7 @@ test("uses the native BetterPosters TMDB route for series without IMDb IDs", () 
   applyImdbPoster(meta, null, 343849);
   assert.equal(
     upstreamPoster(meta),
-    "https://btttr.cc/poster-qa/tmdb/poster-default/series-343849.jpg?rs=IM",
+    "https://btttr.cc/poster/tmdb/poster-default/series-343849.jpg?rs=IM",
   );
   assert.equal(meta.posterShape, "poster");
   assert.match(meta.poster, /default=https%3A%2F%2Fimages\.example%2Foriginal\.jpg/);
@@ -31,7 +31,7 @@ test("uses the native BetterPosters TMDB route for movies without IMDb IDs", () 
   applyImdbPoster(meta, null, "550");
   assert.equal(
     upstreamPoster(meta),
-    "https://btttr.cc/poster-qa/tmdb/poster-default/movie-550.jpg?rs=IM",
+    "https://btttr.cc/poster/tmdb/poster-default/movie-550.jpg?rs=IM",
   );
 });
 
