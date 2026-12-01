@@ -2,7 +2,7 @@
 // D1 runs on a real SQLite database (node:sqlite, Node 22+) with the
 // production migration, and follows the D1 client API used by registry.js:
 // prepare().bind().first() / all() / run(), and batch() as one transaction.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 let sqlite = null;
 try {
@@ -12,7 +12,13 @@ try {
 }
 
 export const hasSqlite = Boolean(sqlite?.DatabaseSync);
-export const MIGRATION = readFileSync(new URL("../migrations/0001_identity_registry.sql", import.meta.url), "utf8");
+// All migrations in order, as `wrangler d1 migrations apply` runs them.
+const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
+export const MIGRATION = readdirSync(MIGRATIONS_DIR)
+  .filter((f) => f.endsWith(".sql"))
+  .sort()
+  .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), "utf8"))
+  .join("\n");
 
 class Statement {
   constructor(d1, sql, params = []) {

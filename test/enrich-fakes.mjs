@@ -24,6 +24,13 @@ const CBX = {
   },
   5101: { post_info: { id: 5101, type: "MOVIE", title: "The Quiet Road", release_date: ms("2015-03-01"), length: 5400 }, sections: [castSection(["John Smith", "Anna Lee"])] },
   5102: { post_info: { id: 5102, type: "MOVIE", title: "Harbor Lights", release_date: ms("2003-06-01"), length: 6000 }, sections: [castSection(["John Smith", "Paul King"])] },
+  // Turkish series as CinemaBox lists it: "Original-Arabic", an Arabic-only
+  // copy and a dubbed copy of the same work (TMDB 250001 / tt48685065).
+  43276: { post_info: { id: 43276, type: "SERIES", title: "Çiçekçi Kız-بائعة الزهور", release_date: ms("2024-09-10"), description: "وصف" }, sections: [castSection(["Hilal Altınbilek", "Ahmet Tansu Taşanlar"])] },
+  43322: { post_info: { id: 43322, type: "SERIES", title: "بائعة الزهور", release_date: ms("2024-09-10"), description: "وصف" }, sections: [castSection(["Hilal Altınbilek", "Ahmet Tansu Taşanlar"])] },
+  43350: { post_info: { id: 43350, type: "SERIES", title: "بائعة الزهور مدبلج", release_date: ms("2024-09-10"), description: "وصف" }, sections: [castSection(["Hilal Altınbilek", "Ahmet Tansu Taşanlar"])] },
+  // "English - Original" movie title.
+  43500: { post_info: { id: 43500, type: "MOVIE", title: "Mr Dread - Dehset Bey", release_date: ms("2024-03-01"), length: 6000 }, sections: [castSection(["Ali Atay", "Nesrin Cavadzade"])] },
 };
 
 export function fakeCinemaBox(extra = {}) {
@@ -73,6 +80,13 @@ const MOVIES = {
     vote_average: 0, vote_count: 0, original_language: "ar", production_countries: [{ iso_3166_1: "SA" }], credits: { cast: [], crew: [] }, external_ids: { imdb_id: null },
   },
   6101: { id: 6101, title: "The Quiet Road", original_title: "The Quiet Road", release_date: "2015-03-01", runtime: 90, credits: { cast: [person(7001, "John Smith", { character: "Sheriff", order: 0 }), person(7101, "Anna Lee", { character: "Mary", order: 1 })], crew: [] }, external_ids: { imdb_id: "tt9000001" } },
+  777001: {
+    id: 777001, title: "Mr. Dread", original_title: "Dehşet Bey", release_date: "2024-03-01", runtime: 100, original_language: "tr",
+    credits: { cast: [person(8001, "Ali Atay", { character: "Bey", order: 0 }), person(8002, "Nesrin Cavadzade", { character: "Leyla", order: 1 })], crew: [] },
+    external_ids: { imdb_id: "tt30000001" },
+  },
+  // Another "Homecoming"-style trap: only one part of the pair matches.
+  777002: { id: 777002, title: "Mr Dread", original_title: "Mr Dread", release_date: "2024-01-01", runtime: 90, original_language: "en", credits: { cast: [person(8001, "Ali Atay", { order: 0 })], crew: [] }, external_ids: { imdb_id: "tt30000002" } },
   6102: { id: 6102, title: "Harbor Lights", original_title: "Harbor Lights", release_date: "2003-06-01", runtime: 100, credits: { cast: [person(7002, "John Smith", { character: "Captain", order: 0 }), person(7102, "Paul King", { character: "Sailor", order: 1 })], crew: [] }, external_ids: { imdb_id: "tt9000002" } },
 };
 const TV = {
@@ -88,7 +102,17 @@ const TV = {
     },
   },
 };
-const SEASONS = { "1396/1": 7, "1396/2": 13, "1396/3": 13, "1396/4": 13, "1396/5": 16 };
+TV[250001] = {
+  id: 250001, name: "بائعة الزهور", original_name: "Çiçekçi Kız", first_air_date: "2024-09-10", status: "Returning Series", in_production: true,
+  number_of_seasons: 1, number_of_episodes: 30, original_language: "tr", origin_country: ["TR"], external_ids: { imdb_id: "tt48685065" },
+  translations: { translations: [] },
+  seasons: [{ season_number: 1, name: "الموسم 1", episode_count: 3, air_date: "2024-09-10" }],
+  aggregate_credits: {
+    cast: [person(9101, "Hilal Altınbilek", { order: 0, total_episode_count: 30, roles: [{ character: "Gül", episode_count: 30 }] }), person(9102, "Ahmet Tansu Taşanlar", { order: 1, total_episode_count: 30, roles: [{ character: "Kerem", episode_count: 30 }] })],
+    crew: [],
+  },
+};
+const SEASONS = { "250001/1": 3, "1396/1": 7, "1396/2": 13, "1396/3": 13, "1396/4": 13, "1396/5": 16 };
 
 const manyCredits = Array.from({ length: 140 }, (_, i) =>
   i % 3 === 0

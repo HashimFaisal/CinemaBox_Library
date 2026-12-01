@@ -14,11 +14,27 @@
 //      two or more cast members match.
 //   6. Exactly one candidate may pass; ties are rejected as ambiguous.
 //
+// Composite titles (titleParts): CinemaBox writes most Turkish (and some
+// other) works as "Original-Arabic" (Çiçekçi Kız-بائعة الزهور), "Original
+// Arabic" (Gelin العروس) or "English - Original" (Mr Dread - Dehset Bey), and
+// dubbed copies as "Arabic مدبلج". The parts are searched separately, and a
+// candidate must match:
+//   - the full title, or
+//   - the Latin part of an "Original-Arabic" title (the Arabic part alone is
+//     often a generic translation, so it is never enough), or
+//   - both parts of an "English - Original" title.
+// The suffix «مدبلج» / «مترجم» is removed before matching; the copy is then
+// told apart from the original by the identity registry (registry.js rank).
+//
 // Person identity is never decided by name alone across titles: a CinemaBox
 // cast name is matched only against the credits of the same verified title,
 // and from then on the TMDB person id is the person's stable id.
 
 import { ENRICH } from "./config.js";
+
+// Version of the matching rules, stored with every link. Titles left
+// unlinked by an older version are checked again by the backfill.
+export const LINKER_VERSION = 2;
 import { parseReleaseDate } from "./mappers.js";
 
 const ARABIC = /[\u0600-\u06FF]/;
@@ -34,6 +50,8 @@ export function normalizeName(value) {
     .replace(/ؤ/g, "و")
     .replace(/ئ/g, "ي")
     .toLowerCase()
+    // Turkish dotless i (NFKD keeps it): "Kız" and "Kiz" are the same title.
+    .replace(/ı/g, "i")
     .replace(/&/g, " and ")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
@@ -47,6 +65,41 @@ export function titleVariants(value) {
   out.add(base.replace(/^(the|a|an) /, ""));
   out.add(base.replace(/^ال/, ""));
   return [...out].filter(Boolean);
+}
+
+const LATIN = /\p{Script=Latin}/u;
+const hasArabic = (v) => ARABIC.test(v);
+const hasLatin = (v) => LATIN.test(v);
+// "مدبلج" / "مترجم" (dubbed / subtitled) at the end, with or without brackets.
+const COPY_SUFFIX = /[\s\-–—(\[]*(?:مدبلج|مدبلجه|مدبلجة|مترجم|مترجمه|مترجمة|dubbed|arabic dub(?:bed)?)[\s)\]]*$/iu;
+
+// Parts of a CinemaBox title (see the header). Returns
+//   { full, base, latin, arabic, pair }
+//   full    the title as written
+//   base    the title without the dubbed / subtitled suffix
+//   latin   original (Latin-script) part of an "Original-Arabic" title, or null
+//   arabic  Arabic part of such a title, or null
+//   pair    [english, original] of an "English - Original" title, or null
+export function titleParts(title) {
+  const full = String(title || "").trim();
+  const base = full.replace(COPY_SUFFIX, "").trim() || full;
+  let latin = null;
+  let arabic = null;
+  let pair = null;
+  // Latin then Arabic (or the reverse), with or without a separator between.
+  let m = /^([^\u0600-\u06FF]*\p{Script=Latin}[^\u0600-\u06FF]*?)[\s\-–—|/:]*([\u0600-\u06FF][^\p{Script=Latin}]*)$/u.exec(base);
+  if (m) [latin, arabic] = [m[1], m[2]];
+  else if ((m = /^([^\p{Script=Latin}]*[\u0600-\u06FF][^\p{Script=Latin}]*?)[\s\-–—|/:]+(\p{Script=Latin}[^\u0600-\u06FF]*)$/u.exec(base))) [arabic, latin] = [m[1], m[2]];
+  if (latin) latin = latin.replace(/[\s\-–—|/:]+$/u, "").trim() || null;
+  if (arabic) arabic = arabic.replace(/^[\s\-–—|/:]+/u, "").trim() || null;
+  if (!latin || !arabic || normalizeName(latin).length < 2 || normalizeName(arabic).length < 2) [latin, arabic] = [null, null];
+  // Two Latin parts: only with a spaced separator ("Mr Dread - Dehset Bey"),
+  // so hyphenated titles (Spider-Man, Dead-End Job) are never split.
+  if (!latin && !hasArabic(base)) {
+    const pieces = base.split(/\s+[-–—|]\s+/u);
+    if (pieces.length === 2 && pieces.every((p) => hasLatin(p) && normalizeName(p).length >= 2)) pair = pieces.map((p) => p.trim());
+  }
+  return { full, base, latin, arabic, pair };
 }
 
 const yearOf = (date) => {
@@ -89,14 +142,41 @@ export function cbxFacts(details, type, castNames = []) {
 
 // Returns { tmdbId, kind, details, method, evidence } or { none: true, reason }.
 // `details` is the TMDB record (Arabic, with credits) of the linked title.
+// Searches for the parts of a title and the rule a candidate must pass
+// (see the header): [{ q, lang }], (names: Set) -> matched part or null.
+export function titlePlan(title) {
+  const parts = titleParts(title);
+  const set = (v) => new Set(v ? titleVariants(v) : []);
+  const whole = new Set([...set(parts.full), ...set(parts.base)]);
+  const latin = set(parts.latin);
+  const pair = parts.pair ? parts.pair.map(set) : null;
+  const searches = [];
+  const add = (q, lang) => {
+    if (q && !searches.some((s) => s.q === q && s.lang === lang)) searches.push({ q, lang });
+  };
+  // English and Arabic searches of the title: CinemaBox uses the English
+  // title for foreign works and the Arabic title for Arabic works.
+  add(parts.base, "en-US");
+  add(parts.base, "ar");
+  if (parts.latin) add(parts.latin, "en-US");
+  if (parts.arabic) add(parts.arabic, "ar");
+  if (pair) for (const p of parts.pair) add(p, "en-US");
+  const hit = (names, wanted) => [...wanted].some((n) => names.has(n));
+  const match = (names) => {
+    if (hit(names, whole)) return "title";
+    if (latin.size && hit(names, latin)) return "original";
+    if (pair && pair.every((p) => hit(names, p))) return "pair";
+    return null;
+  };
+  return { parts, searches: searches.slice(0, 5), match, empty: !whole.size };
+}
+
 export async function linkTitle(tmdb, facts) {
   const kind = facts.type === "movie" ? "movie" : "tv";
-  const wanted = new Set(titleVariants(facts.title));
-  if (!wanted.size) return { none: true, reason: "no_title" };
+  const plan = titlePlan(facts.title);
+  if (plan.empty) return { none: true, reason: "no_title" };
 
-  // English and Arabic searches: CinemaBox uses the English title for foreign
-  // works and the Arabic title for Arabic works.
-  const searches = await Promise.all(["en-US", "ar"].map((lang) => tmdb.search(kind, facts.title, lang)));
+  const searches = await Promise.all(plan.searches.map(({ q, lang }) => tmdb.search(kind, q, lang)));
   const byId = new Map();
   for (const result of searches) {
     for (const r of Array.isArray(result?.results) ? result.results : []) {
@@ -106,7 +186,7 @@ export async function linkTitle(tmdb, facts) {
       byId.set(r.id, entry);
     }
   }
-  const titled = [...byId.values()].filter((c) => [...c.names].some((n) => wanted.has(n)));
+  const titled = [...byId.values()].map((c) => ({ ...c, matched: plan.match(c.names) })).filter((c) => c.matched);
   if (!titled.length) return { none: true, reason: "no_title_match" };
 
   const scored = titled
@@ -141,7 +221,7 @@ export async function linkTitle(tmdb, facts) {
       else if (inRun && strong) { ok = true; method = "title+run+cast"; }
       else if (!facts.year && strong) { ok = true; method = "title+cast"; }
     }
-    if (ok) accepted.push({ tmdbId: c.id, details, method, overlap, yearDiff: c.yearDiff });
+    if (ok) accepted.push({ tmdbId: c.id, details, method: c.matched === "title" ? method : `${c.matched}-${method}`, overlap, yearDiff: c.yearDiff, matched: c.matched });
   });
 
   if (!accepted.length) return { none: true, reason: latin ? "cast_or_year_mismatch" : "year_mismatch" };
@@ -153,6 +233,6 @@ export async function linkTitle(tmdb, facts) {
     kind,
     details: best.details,
     method: best.method,
-    evidence: { castOverlap: best.overlap, yearDiff: best.yearDiff, cbxCast: facts.cast.length, candidates: titled.length },
+    evidence: { castOverlap: best.overlap, yearDiff: best.yearDiff, cbxCast: facts.cast.length, candidates: titled.length, matched: best.matched, linker: LINKER_VERSION },
   };
 }
