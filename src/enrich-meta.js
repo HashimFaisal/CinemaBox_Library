@@ -15,6 +15,7 @@
 // other sources keep working). Trailers stay CinemaBox's.
 
 import { isDubbed } from "./ids.js";
+import { ltr } from "./text.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -40,9 +41,9 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) 
   const tmdb = hasTmdb(record);
   const lines = ["— معلومات إضافية —"];
   const shown = record.titles?.ar || record.titles?.en;
-  if (record.titles?.en && record.titles.en !== shown) lines.push(`الاسم بالإنجليزية: ${record.titles.en}`);
-  if (record.titles?.original && record.titles.original !== record.titles?.en && record.titles.original !== shown) lines.push(`الاسم الأصلي: ${record.titles.original}`);
-  if (record.tagline) lines.push(`الشعار: ${record.tagline}`);
+  if (record.titles?.en && record.titles.en !== shown) lines.push(`الاسم بالإنجليزية: ${ltr(record.titles.en)}`);
+  if (record.titles?.original && record.titles.original !== record.titles?.en && record.titles.original !== shown) lines.push(`الاسم الأصلي: ${ltr(record.titles.original)}`);
+  if (record.tagline) lines.push(`الشعار: ${ltr(record.tagline)}`);
   lines.push(`الحالة: ${record.statusAr || UNAVAILABLE}`);
   lines.push(`تاريخ الإصدار: ${record.released || UNAVAILABLE}`);
   if (record.type === "series") {
@@ -117,7 +118,7 @@ function applyEpisodes(videos, episodes) {
       const e = byNumber.get(v.episode);
       const name = goodName(e.name);
       if (name) v.title = name;
-      if (e.overview) v.overview = e.overview;
+      if (e.overview) v.overview = ltr(e.overview);
       if (e.still) v.thumbnail = e.still;
       if (Number.isInteger(e.runtime) && e.runtime > 0) v.runtime = e.runtime;
       const released = e.airDate ? isoDate(e.airDate) : null;
@@ -157,7 +158,7 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   if (record.logo) meta.logo = record.logo;
 
   const block = enrichmentBlock(record, { titleUrl, cbxRating });
-  const story = record.overview || meta.description || "";
+  const story = ltr(record.overview || meta.description || "");
   meta.description = [story, block].filter(Boolean).join("\n\n");
 
   if (record.ids?.imdb) meta.imdb_id = record.ids.imdb;
