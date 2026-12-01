@@ -41,7 +41,9 @@ async function imageData(url, fetchImpl) {
 function svgPoster({ poster, logo, company, rating, votes }) {
   const ratingText = Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : "";
   const voteText = Number.isFinite(votes) && votes > 0 ? `${Math.round(votes).toLocaleString("en-US")} votes` : "";
-  const companyText = xml(company || "Production company unavailable");
+  const rawCompany = company || "Company details unavailable";
+  const companyLine1 = xml(rawCompany.slice(0, 38));
+  const companyLine2 = xml(rawCompany.slice(38, 76));
   const ratingMarkup = ratingText
     ? `<g transform="translate(18 18)"><rect width="104" height="42" rx="12" fill="#10141dcc" stroke="#ffffff55"/><path d="M18 12l3.1 6.3 7 .9-5.1 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-4.9 7-.9z" fill="#fbbf24"/><text x="39" y="28" fill="#fff" font-family="Arial,sans-serif" font-size="20" font-weight="700">${ratingText}</text></g>`
     : "";
@@ -49,10 +51,9 @@ function svgPoster({ poster, logo, company, rating, votes }) {
     ? `<text x="18" y="78" fill="#ffffffd9" font-family="Arial,sans-serif" font-size="10">${xml(voteText)}</text>`
     : "";
   const logoMarkup = logo
-    ? `<image href="${logo}" x="18" y="438" width="112" height="48" preserveAspectRatio="xMidYMid meet"/>`
+    ? `<image href="${logo}" xlink:href="${logo}" x="18" y="438" width="112" height="48" preserveAspectRatio="xMidYMid meet"/>`
     : "";
   const nameX = logo ? 142 : 18;
-  const nameWidth = logo ? 182 : 306;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="342" height="513" viewBox="0 0 342 513">
     <defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080b12" stop-opacity=".18"/><stop offset=".68" stop-color="#080b12" stop-opacity="0"/><stop offset="1" stop-color="#080b12" stop-opacity=".96"/></linearGradient></defs>
     <image href="${poster}" xlink:href="${poster}" width="342" height="513" preserveAspectRatio="xMidYMid slice"/>
@@ -62,8 +63,8 @@ function svgPoster({ poster, logo, company, rating, votes }) {
     <text x="18" y="432" fill="#fbbf24" font-family="Arial,sans-serif" font-size="9" font-weight="700" letter-spacing="1.2">PRODUCTION COMPANY</text>
     ${logoMarkup}
     <text x="${nameX}" y="470" fill="#fff" font-family="Arial,sans-serif" font-size="13" font-weight="700">
-      <tspan x="${nameX}" dy="0">${companyText.slice(0, 38)}</tspan>
-      ${companyText.length > 38 ? `<tspan x="${nameX}" dy="17">${companyText.slice(38, 76)}</tspan>` : ""}
+      <tspan x="${nameX}" dy="0">${companyLine1}</tspan>
+      ${companyLine2 ? `<tspan x="${nameX}" dy="17">${companyLine2}</tspan>` : ""}
     </text>
   </svg>`;
 }
