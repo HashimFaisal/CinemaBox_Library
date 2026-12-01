@@ -497,7 +497,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
     if (parts[0] === "poster" && parts.length === 4) {
       const posterType = safeDecode(parts[1] || "");
       const scheme = safeDecode(parts[2] || "");
-      const id = safeDecode(parts[3] || "").replace(/\\.svg$/i, "");
+      const id = safeDecode(parts[3] || "").replace(/\.svg$/i, "");
       if (!["movie", "series"].includes(posterType) || !["tmdb", "imdb"].includes(scheme)) {
         return new Response("not_found", { status: 404 });
       }
