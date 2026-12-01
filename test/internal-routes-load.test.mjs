@@ -81,7 +81,8 @@ test("internal read and batch routes tolerate concurrent request bursts without 
     const responses = await Promise.all(requests);
     for (const response of responses) {
       assert.equal(response.status, 200, path);
-      if (cacheMode === "public") assert.match(response.headers.get("cache-control"), /^public, max-age=\\d+, s-maxage=\\d+$/, path);\n      else assert.equal(response.headers.get("cache-control"), "no-store", path);
+      if (cacheMode === "public") assert.match(response.headers.get("cache-control"), /^public, max-age=\d+, s-maxage=\d+$/, path);
+      else assert.equal(response.headers.get("cache-control"), "no-store", path);
       validate(await response.json());
     }
   }
