@@ -31,12 +31,16 @@ const V = "ix3";
 //   { categoryId: 34 }                  -> "c34"
 //   { genre: "Horror" }                 -> "gHorror"
 //   { categoryId: 24, genre: "Comedy" } -> "c24.gComedy"
+//   { genre: "Horror", strict: true }   -> "gHorror.x"
 //   { sort: "views", pages: 10, years: 2 } -> "sviews.p10.w2"
 //   { sort: "views", pages: 10, years: 2, newest: true } -> "sviews.p10.w2.n"
 export function indexKey(params = {}) {
   const parts = [];
   if (params.categoryId !== undefined && params.categoryId !== null) parts.push(`c${Number(params.categoryId)}`);
   if (params.genre) parts.push(`g${String(params.genre).replace(/[^A-Za-z0-9-]/g, "")}`);
+  // Strict genre list: its own index (positions of titles whose details lack
+  // the genre are skipped there, not in the plain genre list).
+  if (params.genre && params.strict) parts.push("x");
   if (params.sort && params.sort !== "release_date") parts.push(`s${String(params.sort).replace(/[^a-z_]/g, "")}`);
   if (params.pages) parts.push(`p${Number(params.pages)}`);
   if (params.years) parts.push(`w${Number(params.years)}`);
@@ -640,4 +644,25 @@ export async function reportGone(store, type, params, ids) {
   if (added) await store.put(GONE_KEY, [...set].slice(-5000), 90 * 24 * 3600);
   const { edge } = storeParts(store);
   await edge.put(dirtyKey(type, indexKey(params)), true, INDEX.staleTtl);
+}
+
+// Every id of a list (search inside a home row, catalogs.js): the complete
+// index without the titles found gone since it was built. null when no index
+// is available (no internal invocations, or a segment could not be read).
+export async function indexedIds({ store, fanout, background, type, params }) {
+  if (!fanout) return null;
+  const key = indexKey(params);
+  if (!lookupList(type, key)) return null;
+  const ix = await loadIndex({ store, fanout, background, type, key, want: segmentsFor(0, INDEX.segmentSize, INDEX.segmentSize) });
+  if (!ix) return null;
+  const { head } = ix;
+  const raw = head.count ? await readRange({ store, fanout, type, key, ...ix }, 0, head.count) : [];
+  if (!raw) return null;
+  const rec = await storeParts(store).edge.get(holesKey(type, key));
+  const holes = new Set(rec && rec.built === head.built && Array.isArray(rec.pos) ? rec.pos : []);
+  const ids = new Set();
+  raw.forEach((e, i) => {
+    if (!holes.has(i)) ids.add(Number(e[0]));
+  });
+  return { ids, complete: head.complete !== false };
 }

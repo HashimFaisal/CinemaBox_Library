@@ -7,6 +7,7 @@
 
 import {
   CACHE,
+  cardHasGenre,
   DISCOVER_CATALOGS,
   discoverOptions,
   HOME_CATALOGS,
@@ -15,13 +16,15 @@ import {
   PAGE_SIZE,
   SEARCH_CARDS_WAIT_MS,
   SEARCH_CATALOGS,
+  SECTION_SEARCH,
   YEAR_SEARCH_MAX_PAGE,
 } from "./config.js";
 import { cardsBatch, loadCards } from "./cards.js";
-import { addHoles, indexedEntries, mixedEntries, reportGone } from "./catindex.js";
+import { addHoles, indexedEntries, indexedIds, isRanked, mixedEntries, reportGone } from "./catindex.js";
 import { canonicalId } from "./ids.js";
 import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
 import { annotateLinks } from "./posters.js";
+import { storeParts } from "./store.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -123,18 +126,22 @@ async function indexedSlice(client, store, type, params, skip, ctx, year = null)
     const raw = got.entries.map(([id, y]) => ({ id, type: up, year: y || 0 }));
     const { cards, complete } = await cardsFor(client, raw, ctx);
     const gone = [];
+    const offGenre = [];
     // Gone titles, and titles whose details are of the other type (they would
-    // open to nothing), are skipped by position.
+    // open to nothing), are skipped by position. Strict genre lists also skip
+    // titles whose details do not carry the genre (not reported as gone).
     raw.forEach((r, i) => {
       const card = cards.get(r.id);
       if (card?.gone || (card?.type && card.type !== type)) gone.push(i);
+      else if (params.strict && card && !cardHasGenre(card, params.genre)) offGenre.push(i);
     });
-    if (gone.length && attempt < 2) {
-      await addHoles(store, type, params, got.head, gone.map((i) => got.positions[i]));
-      if (ctx.background) ctx.background(reportGone(store, type, params, gone.map((i) => raw[i].id)));
+    if ((gone.length || offGenre.length) && attempt < 2) {
+      await addHoles(store, type, params, got.head, [...gone, ...offGenre].map((i) => got.positions[i]));
+      if (gone.length && ctx.background) ctx.background(reportGone(store, type, params, gone.map((i) => raw[i].id)));
       continue;
     }
-    return { raw, cards, complete: complete && got.head.complete !== false };
+    const drop = new Set(offGenre);
+    return { raw: raw.filter((_, i) => !drop.has(i)), cards, complete: complete && got.head.complete !== false };
   }
   return null;
 }
@@ -306,6 +313,89 @@ async function searchCatalog(client, def, query, skip) {
   return items.filter(ofType(def.type));
 }
 
+// ---- search inside a home row -------------------------------------------------
+// Every home row accepts an optional "search" extra: the titles of that row
+// whose name matches, over the whole row (not only its first page). Nuvio's
+// search screen asks every catalog that supports search and shows one row of
+// results per section.
+//   list (category / genre / latest) -> CinemaBox search with the same
+//        category / genre filter: exactly the titles of the list.
+//   ranked list (trending, most viewed, recently added) -> the same search,
+//        kept only for titles of the row's index (its page / year window).
+//   mixed row -> both lists (movies and series), alternating.
+//   collection -> CinemaBox search kept only for titles of the collection.
+// Order: CinemaBox's search relevance. Returns { raw, complete }.
+
+const searchFilters = (params = {}) => ({
+  ...(params.categoryId !== undefined ? { categoryId: params.categoryId } : {}),
+  ...(params.genre ? { genre: params.genre } : {}),
+});
+
+// CinemaBox search results for one query and filter, all pages up to
+// SECTION_SEARCH.pages; kept briefly at the edge so the rows that share a
+// filter (latest, trending, collections...) read CinemaBox once per query.
+async function searchCandidates(client, store, type, q, filters) {
+  // Edge layer only: one KV write per query would use the KV write allowance.
+  const parts = storeParts(store);
+  const edge = parts.edge && parts.edge !== parts.kv ? parts.edge : null;
+  const key = `ssq1:${type}:${filters.categoryId ?? ""}:${filters.genre ?? ""}:${q.toLowerCase()}`;
+  const cached = edge ? await edge.get(key) : null;
+  if (Array.isArray(cached)) return { items: cached, complete: true };
+  const items = [];
+  let complete = true;
+  for (let page = 1; page <= SECTION_SEARCH.pages; page++) {
+    let data;
+    try {
+      data = await client.search({ q, type: upstreamType(type), ...filters, page, pageSize: SECTION_SEARCH.pageSize });
+    } catch (err) {
+      if (page === 1) throw err;
+      complete = false;
+      break;
+    }
+    const results = resultsOf(data);
+    items.push(...results.filter(ofType(type)));
+    const total = Number(data?.pagination?.total_pages);
+    if (!results.length || (Number.isFinite(total) && page >= total)) break;
+  }
+  if (complete && edge) await edge.put(key, items, SECTION_SEARCH.ttl);
+  return { items, complete };
+}
+
+async function sourceMatches(client, store, source, q, ctx) {
+  if (source.collection !== undefined) {
+    const [found, members] = await Promise.all([
+      searchCandidates(client, store, source.type, q, {}),
+      client.collectionAll(source.collection),
+    ]);
+    const ids = new Set(members.filter(ofType(source.type)).map((r) => Number(r.id)));
+    return { items: found.items.filter((r) => ids.has(Number(r.id))), complete: found.complete };
+  }
+  const params = source.params || {};
+  const found = await searchCandidates(client, store, source.type, q, searchFilters(params));
+  if (!isRanked(params) && !params.pages && !params.years && !params.strict) return found;
+  // Ranked rows hold only part of the filtered list, strict rows leave some of
+  // its titles out: keep the row's titles.
+  const members = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: source.type, params });
+  if (!members) return { items: found.items, complete: false };
+  return { items: found.items.filter((r) => members.ids.has(Number(r.id))), complete: found.complete && members.complete };
+}
+
+function rowSources(def) {
+  if (def.kind === "mixed") return def.sources;
+  if (def.kind === "collection") return [{ type: def.type, collection: def.value }];
+  return [{ type: def.type, params: def.params }];
+}
+
+async function sectionSearch(client, store, def, query, skip, ctx) {
+  const q = String(query || "").trim();
+  if (!q) return { raw: [], complete: true };
+  const lists = await Promise.all(rowSources(def).map((src) => sourceMatches(client, store, src, q, ctx)));
+  const merged = [];
+  const longest = Math.max(0, ...lists.map((l) => l.items.length));
+  for (let i = 0; i < longest; i++) for (const l of lists) if (l.items[i]) merged.push(l.items[i]);
+  return { raw: dedupe(merged).slice(skip, skip + PAGE_SIZE), complete: lists.every((l) => l.complete) };
+}
+
 // Returns { kind, metas, complete } or null for an unknown catalog.
 // complete = false when some cards could not be completed (short cache).
 // ---- universal ids -----------------------------------------------------------
@@ -392,10 +482,19 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
-  const { kind, def } = found;
+  const { def } = found;
   const ctx = { fanout, background, registry, posterFetch };
+  // A home row with a search: the matching titles of that row (answered and
+  // cached like a search).
+  const rowSearch = found.kind === "home" && String(extra.search || "").trim() !== "";
+  const kind = rowSearch ? "search" : found.kind;
   let result;
-  if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
+  let searchComplete = true;
+  if (rowSearch) {
+    const got = await sectionSearch(client, store, def, extra.search, skip, ctx);
+    result = got.raw;
+    searchComplete = got.complete;
+  } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
   else result = await searchCatalog(client, def, extra.search, skip);
 
@@ -426,6 +525,10 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   } else {
     ({ raw, cards, complete } = result);
   }
+  if (!searchComplete) complete = false;
+  // Strict genre row: a match whose details lack the genre is left out (as in
+  // the row itself).
+  if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
   const metas = toCatalogItems(raw, cards);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, linksPending: unlinked > 0 };

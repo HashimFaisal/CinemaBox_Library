@@ -34,7 +34,8 @@ export function buildManifest(origin = "", { imdb = false } = {}) {
       type: c.type,
       id: c.id,
       name: c.name,
-      ...(c.paged ? { extra: [{ name: "skip", isRequired: false }] } : {}),
+      // Optional search: results of this row only (catalogs.js sectionSearch).
+      extra: [...(c.paged ? [{ name: "skip", isRequired: false }] : []), { name: "search", isRequired: false }],
     })),
     ...DISCOVER_CATALOGS.map((c) => ({
       type: c.type,

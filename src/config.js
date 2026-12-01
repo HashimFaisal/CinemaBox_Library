@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.2.1";
+export const ADDON_VERSION = "3.3.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -197,6 +197,13 @@ const GENRE_AR = {
   "Martial Arts": "فنون قتالية",
 };
 
+// A card of a strict list (params.strict) carries the list genre in its
+// details genres (English value or Arabic label, as CinemaBox writes either).
+export function cardHasGenre(card, genre) {
+  const names = new Set([String(genre).toLowerCase(), GENRE_AR[genre]].filter(Boolean));
+  return Array.isArray(card?.genres) && card.genres.some((g) => names.has(String(g).trim().toLowerCase()));
+}
+
 // Genres offered per type: only genres with at least ~50 titles of that type.
 const GENRES = {
   movie: ["Action", "Comedy", "Drama", "Thriller", "Horror", "Romance", "Crime", "Mystery", "Adventure", "Sci-Fi", "Fantasy", "Animation", "Family", "Biography", "History", "War", "Documentary", "Music", "Musical", "Sport", "Western", "Film-Noir"],
@@ -241,6 +248,11 @@ export const HOME_CATALOGS = [
   movies("cbx-popular-comedy", "أفلام كوميدية", { genre: "Comedy", ...POPULAR }),
   movies("cbx-popular-thriller", "إثارة وتشويق", { genre: "Thriller", ...POPULAR }),
   movies("cbx-popular-horror", "أفلام رعب", { genre: "Horror", ...POPULAR }),
+  // CinemaBox genre "Horror" (list filter genre=Horror), complete list, newest
+  // release year first. strict: a series is listed only when its own details
+  // also carry the genre (رعب / Horror); CinemaBox's list holds a few titles
+  // whose details do not (checked on all 367 series).
+  series("cbx-series-horror", "مسلسلات الرعب", { genre: "Horror", strict: true }),
   // Anime, animation and kids.
   series("cbx-anime", "أنمي", { categoryId: 8 }),
   movies("cbx-movies-animation", "أفلام أنيميشن", { categoryId: 32 }),
@@ -387,6 +399,18 @@ export const SEARCH_CATALOGS = [
   { id: "cbx-search-movies", type: "movie", name: "بحث الأفلام" },
   { id: "cbx-search-series", type: "series", name: "بحث المسلسلات" },
 ];
+
+// Search inside a home row (optional "search" extra of every home catalog;
+// Nuvio's search screen shows one row of results per matching section).
+// Candidates come from CinemaBox search with the row's own category / genre
+// filter (all pages up to `pages`); ranked rows, mixed rows and collections
+// keep only titles of the row itself (its complete index / collection).
+export const SECTION_SEARCH = {
+  pages: 5,
+  pageSize: 100,
+  // Candidate lists are shared by the rows of one query (edge store).
+  ttl: 600,
+};
 
 export const CACHE = {
   manifest: 3600,

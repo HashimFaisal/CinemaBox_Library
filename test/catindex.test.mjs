@@ -142,7 +142,7 @@ test("home rows follow the designed order, grouped by purpose", () => {
     "cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series",
     "cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic", "cbx-arabic-comedy",
     "cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian",
-    "cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror",
+    "cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror", "cbx-series-horror",
     "cbx-anime", "cbx-movies-animation", "cbx-cartoon",
     "cbx-col-marvel", "cbx-col-top250", "cbx-documentaries", "cbx-tv-shows",
   ];
@@ -158,7 +158,7 @@ test("home rows follow the designed order, grouped by purpose", () => {
       keys.add(`${src.type}/${key}`);
     }
   }
-  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6.n") && keys.has("series/screated_at.p3"));
+  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6.n") && keys.has("series/screated_at.p3") && keys.has("series/gHorror.x"));
 });
 
 test("newestFirst: year descending, list order kept inside a year, unknown last", () => {
@@ -168,6 +168,8 @@ test("newestFirst: year descending, list order kept inside a year, unknown last"
 test("index keys", () => {
   assert.equal(indexKey({}), "all");
   assert.equal(indexKey({ categoryId: 34 }), "c34");
+  assert.equal(indexKey({ genre: "Horror", strict: true }), "gHorror.x");
+  assert.equal(indexKey({ strict: true }), "all");
   assert.equal(indexKey({ genre: "Martial Arts" }), "gMartialArts");
   assert.equal(indexKey({ categoryId: 24, genre: "Comedy" }), "c24.gComedy");
   assert.equal(indexKey({ sort: "views", pages: 10, years: 2 }), "sviews.p10.w2");
