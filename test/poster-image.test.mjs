@@ -34,7 +34,7 @@ test("embeds the poster, top rating, production company name and logo into one S
   assert.match(svg, /7\.8/);
   assert.match(svg, /Example Pictures/);
   assert.match(svg, /PRODUCTION COMPANY/);
-  assert.equal((svg.match(/data:image\/jpeg;base64,/g) || []).length, 2);
+  assert.equal((svg.match(/data:image\/jpeg;base64,/g) || []).length, 4, "poster and logo are embedded for SVG renderer compatibility");
 });
 
 test("resolves a verified IMDb ID before requesting the title metadata", async () => {
