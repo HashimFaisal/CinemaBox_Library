@@ -8,6 +8,7 @@ import { BACKFILL, backfillStep } from "../src/backfill.js";
 import { ENRICH } from "../src/config.js";
 import { claimXref, copyRank } from "../src/ids.js";
 import { LINKER_VERSION, normalizeName, titleParts, titlePlan } from "../src/linker.js";
+import { lookupList } from "../src/catindex.js";
 import { d1Registry } from "../src/registry.js";
 import { memoryStore } from "../src/store.js";
 import { fakeD1, hasSqlite } from "./d1-fake.mjs";
@@ -189,6 +190,24 @@ d1test("backfill step: full mode moves a saved cursor, honors max, wraps at the 
   assert.deepEqual(JSON.parse(d1.rows("SELECT v FROM registry_state WHERE k = 'backfill:movie/all'")[0].v).pos, r.next);
 });
 
+d1test("backfill step: popular mode reads the most viewed list with its own cursor", async () => {
+  const d1 = fakeD1();
+  const reg = d1Registry(d1, { log: quiet });
+  const keys = [];
+  const list = [[201, 2025], [202, 2026], [203, 2024]];
+  const readEntries = async (type, key, from, to) => (keys.push(key), { entries: list.slice(from, to), count: list.length, built: 1 });
+  const enrichOne = async (type, id) => {
+    await reg.publish(type, id, { status: "linked", imdb: `tt${String(id).padStart(7, "0")}`, tmdb: id, method: "t", evidence: null, linker: LINKER_VERSION });
+    return { status: "linked", imdb: `tt${id}` };
+  };
+  const r = await backfillStep({ registry: reg, readEntries, enrichOne, type: "movie", mode: "popular", scan: 2, max: 5 });
+  assert.deepEqual([r.list, r.from, r.next, r.linked], ["sviews.p20", 0, 2, 2]);
+  assert.equal(keys[0], "sviews.p20");
+  assert.equal(JSON.parse(d1.rows("SELECT v FROM registry_state WHERE k = 'backfill:movie/sviews.p20'")[0].v).pos, 2, "cursor saved");
+  const r2 = await backfillStep({ registry: reg, readEntries, enrichOne, type: "movie", mode: "popular", scan: 2, max: 5 });
+  assert.deepEqual([r2.from, r2.linked, r2.wrapped], [2, 1, true]);
+});
+
 d1test("backfill step: an outage keeps the cursor", async () => {
   const d1 = fakeD1();
   const reg = d1Registry(d1, { log: quiet });
@@ -209,4 +228,6 @@ d1test("backfill endpoint: admin only, D1 only", async () => {
   const bad = await adminGet(addon, "/_cbx/registry/backfill.json?type=movie&mode=everything");
   assert.equal(bad.status, 400);
   assert.equal(BACKFILL.lists.recent, "screated_at.p3");
+  assert.equal(BACKFILL.lists.popular, "sviews.p20");
+  assert.ok(lookupList("movie", "sviews.p20") && lookupList("series", "sviews.p20"), "the most viewed lists are indexable");
 });

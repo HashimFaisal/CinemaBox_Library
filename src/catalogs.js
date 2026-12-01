@@ -353,7 +353,7 @@ const linkKeys = (metas) => {
 // preloaded: loadLinks result started earlier (search: in parallel with the cards).
 async function applyLinks(metas, store, ctx, preloaded = null) {
   const keys = linkKeys(metas);
-  if (!keys.length) return;
+  if (!keys.length) return 0;
   const { links, stale } = preloaded ? await preloaded : await loadLinks(keys, ctx).catch(() => ({ links: new Map(), stale: new Set() }));
   const missing = [];
   const seen = new Set();
@@ -373,6 +373,9 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
       ctx.background(ctx.fanout(`/_cbx/enrich/${t}/${n}.json`).catch(() => null));
     }
   }
+  // Titles the registry does not know yet (not "no match"): their link is
+  // being made now, so the page is cached briefly and shows the tt id soon.
+  return missing.length;
 }
 
 export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null } = {}) {
@@ -414,6 +417,6 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     ({ raw, cards, complete } = result);
   }
   const metas = toCatalogItems(raw, cards);
-  if (linking) await applyLinks(metas, store, ctx, links);
-  return { kind, metas, complete };
+  const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
+  return { kind, metas, complete, linksPending: unlinked > 0 };
 }

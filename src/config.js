@@ -379,6 +379,9 @@ export const CACHE = {
   metaClient: 300,
   // Catalog page whose cards could not all be completed (retried soon).
   catalogPartial: 120,
+  // Catalog page with titles whose universal id (tt) is being linked now: the
+  // card id changes from cbx_ to tt within minutes (subtitle addons need tt).
+  catalogLinking: 300,
   // Card batches (details of up to CARD_BATCH titles).
   cards: 24 * 3600,
   // Movie details read by a card batch, kept at the edge (same data center) so a

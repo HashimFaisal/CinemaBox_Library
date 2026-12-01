@@ -181,11 +181,14 @@ function setup({ d1 = fakeD1(), env = { TMDB_API_KEY: "k", OMDB_API_KEY: "o" } }
 d1test("endpoints: catalog ids, xref and tt meta come from the D1 registry", async () => {
   const { get, d1, store } = setup();
   const search = `/catalog/movie/cbx-search-movies/search=${encodeURIComponent("Avengers: Endgame")}.json`;
-  assert.ok((await get(search)).body.metas.some((m) => m.id === "cbx_3413"));
+  const first = await get(search);
+  assert.ok(first.body.metas.some((m) => m.id === "cbx_3413"));
+  assert.match(first.res.headers.get("cache-control"), /s-maxage=300\b/, "link in progress: short cache, the tt id shows soon");
   await get("/meta/movie/cbx_3413.json"); // verifies the link
   assert.equal(await store.get("idlink:movie:3413"), null, "no legacy identity keys with D1");
   assert.deepEqual(d1.rows("SELECT type, cbx, status, imdb, tmdb FROM titles"), [{ type: "movie", cbx: 3413, status: "linked", imdb: "tt4154796", tmdb: 299534 }]);
-  const after = (await get(search)).body.metas;
+  const again = await get(search);
+  const after = again.body.metas;
   assert.ok(after.some((m) => m.id === "tt4154796") && !after.some((m) => m.id === "cbx_3413"));
   const xref = await get("/_cbx/xref/imdb/tt4154796.json?type=movie");
   assert.deepEqual(xref.body, { cbx: 3413, id: "cbx_3413", type: "movie" });

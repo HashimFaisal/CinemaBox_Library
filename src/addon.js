@@ -596,7 +596,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry });
         if (!result) return json({ error: "catalog_not_found" }, 404);
-        const maxAge = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
+        const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
+        const maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
         return json({ metas: result.metas }, 200, maxAge);
       }
 
