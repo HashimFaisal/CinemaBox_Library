@@ -30,5 +30,5 @@ test("keeps the original poster when neither verified identifier is available", 
 test("retains BetterPosters compatibility when no addon origin is supplied", () => {
   const meta = { type: "movie", poster: "https://images.example/original.jpg" };
   applyImdbPoster(meta, "tt0137523");
-  assert.match(meta.poster, /btttr\.cc\/poster-qa\/imdb\/poster-default\/tt0137523\.jpg/);
+  assert.equal(new URL(meta.poster).searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt0137523.jpg?rs=IM");
 });
