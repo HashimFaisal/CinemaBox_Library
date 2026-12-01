@@ -142,11 +142,11 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
     // CinemaBox-only names/photos are retained instead of being discarded.
     const normalizePersonName = (value) => String(value || "")
       .normalize("NFD")
-      .replace(/[\\u0300-\\u036f\\u064B-\\u065F\\u0670]/g, "")
+      .replace(/\p{M}/gu, "")
       .replace(/[أإآ]/g, "ا")
       .replace(/ى/g, "ي")
       .toLocaleLowerCase("ar")
-      .replace(/[^\\p{L}\\p{N}]+/gu, "");
+      .replace(/[^\p{L}\p{N}]+/gu, "");
     const enrichedCast = record.cast.map((person) => ({
       name: person.name,
       ...(person.character ? { character: person.character } : {}),
