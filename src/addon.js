@@ -640,7 +640,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
           fanout: fanoutFor(),
           enrichment: enrichmentFor(),
           titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
-          posterBaseUrl: url.origin,
+          posterBaseUrl: sources.tmdb ? url.origin : "",
         });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }
