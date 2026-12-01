@@ -364,7 +364,7 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
     const key = `${m.type}:${n}`;
     const link = links.get(key);
     if (!link || stale.has(key)) missing.push([m.type, n]);
-    else applyImdbPoster(m, link.imdb, link.tmdb);
+    else applyImdbPoster(m, link.imdb, link.tmdb, ctx.posterBaseUrl);
     const id = canonicalId(n, link);
     // One card per id (a stale link could repeat an id on the same page).
     m.id = seen.has(id) ? `cbx_${n}` : id;
@@ -380,12 +380,12 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterBaseUrl = "" } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { kind, def } = found;
-  const ctx = { fanout, background, registry };
+  const ctx = { fanout, background, registry, posterBaseUrl };
   let result;
   if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
