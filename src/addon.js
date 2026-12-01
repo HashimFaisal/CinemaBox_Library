@@ -502,7 +502,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         return new Response("not_found", { status: 404 });
       }
       try {
-        const response = await renderPosterImage({ tmdb: sources.tmdb, type: posterType, scheme, id, fetchImpl: extFetch });
+        const response = await renderPosterImage({ tmdb: sources.tmdb, type: posterType, scheme, id, fallbackUrl: url.searchParams.get("fallback"), fallbackRating: url.searchParams.get("rating"), fetchImpl: extFetch });
         if (!response) return new Response("poster_unavailable", { status: 404 });
         if (request.method === "HEAD") return new Response(null, { status: response.status, headers: response.headers });
         return response;
