@@ -164,12 +164,22 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
   return url;
 }
 
-// Use BTTTR's IMDb poster only when the IMDb id is verified by the identity
-// registry or the enrichment record. Keep the current poster as wsrv's fallback.
-export function applyImdbPoster(meta, imdbId) {
+// Use BTTTR's IMDb poster when a verified IMDb id is available. If the
+// registry has only a verified TMDB id, use BetterPosters' native TMDB route
+// (movie-N / series-N) instead of guessing an IMDb id. Keep CinemaBox's image
+// as wsrv's fallback in both cases.
+export function applyImdbPoster(meta, imdbId, tmdbId = null) {
+  if (!meta) return meta;
   const id = typeof imdbId === "string" ? imdbId.trim() : "";
-  if (!meta || !/^tt[0-9]{5,}$/.test(id)) return meta;
-  const url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
+  let url = "";
+  if (/^tt[0-9]{5,}$/.test(id)) {
+    url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
+  } else {
+    const numericTmdb = typeof tmdbId === "string" && tmdbId.trim() ? Number(tmdbId) : tmdbId;
+    const kind = meta.type === "movie" ? "movie" : meta.type === "series" ? "series" : "";
+    if (!kind || !Number.isSafeInteger(numericTmdb) || numericTmdb <= 0) return meta;
+    url = `https://btttr.cc/poster-qa/tmdb/poster-default/${kind}-${numericTmdb}.jpg?rs=IM`;
+  }
   const fallback = cleanUrl(meta.poster) || url;
   const width = IMAGE_WIDTH.poster;
   meta.poster = proxied(url, `w=${width}&we`, fallback, imageQuality("poster"));
