@@ -15,7 +15,8 @@
 // the same work twice (original and Arabic-dubbed copy); the copy keeps its
 // cbx_ id so both stay reachable. The original wins over a dubbed copy.
 //
-// Store keys:
+// Which ids a title owns is kept by the identity registry (registry.js: D1,
+// or the store keys below when D1 is not bound):
 //   idlink:{type}:{cbxId} -> { imdb?, tmdb? } ids owned by the title ({} = none)
 
 import { ENRICH, ID_PREFIX } from "./config.js";
@@ -51,17 +52,4 @@ export async function claimXref(store, key, xref) {
   if (cur?.cbx && cur.type === xref.type && cur.cbx !== xref.cbx && !(cur.dubbed && !xref.dubbed)) return false;
   await store.put(key, xref, ENRICH.ttl.xref);
   return true;
-}
-
-// Universal ids of catalog titles, read in one internal invocation
-// (/_cbx/links/...). keys: [[type, cbxId], ...] -> Map "type:id" -> link.
-export async function readLinks(store, keys) {
-  const out = new Map();
-  await Promise.all(
-    keys.map(async ([type, id]) => {
-      const link = await store.get(linkKey(type, id)).catch(() => null);
-      if (link && typeof link === "object") out.set(`${type}:${id}`, link);
-    }),
-  );
-  return out;
 }

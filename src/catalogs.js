@@ -18,7 +18,7 @@ import {
 } from "./config.js";
 import { cardsBatch, loadCards } from "./cards.js";
 import { addHoles, indexedEntries, mixedEntries, reportGone } from "./catindex.js";
-import { canonicalId, readLinks } from "./ids.js";
+import { canonicalId } from "./ids.js";
 import { addonType, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
@@ -303,10 +303,11 @@ async function searchCatalog(client, def, query, skip) {
 // complete = false when some cards could not be completed (short cache).
 // ---- universal ids -----------------------------------------------------------
 // Cards of titles with a verified TMDB/IMDb link are published under that id
-// (ids.js), so subtitle addons and other sources work on them. The links are
-// read in internal invocations (LINK_BATCH store reads each); titles without
-// a stored link get their enrichment started in the background, bounded per
-// request, and use the universal id from the next catalog refresh on.
+// (ids.js), so subtitle addons and other sources work on them. The ids come
+// from the identity registry (registry.js), read in internal invocations
+// (LINK_BATCH titles each); titles the registry does not know yet (or knows
+// from an old check) get their enrichment started in the background, bounded
+// per request, and use the universal id from the next catalog refresh on.
 async function applyLinks(metas, store, ctx) {
   const keys = [];
   for (const m of metas) {
@@ -315,6 +316,7 @@ async function applyLinks(metas, store, ctx) {
   }
   if (!keys.length) return;
   const links = new Map();
+  const stale = new Set();
   if (ctx.fanout) {
     const chunks = [];
     for (let i = 0; i < keys.length; i += LINK_BATCH) chunks.push(keys.slice(i, i + LINK_BATCH));
@@ -324,13 +326,16 @@ async function applyLinks(metas, store, ctx) {
           const res = await ctx.fanout(`/_cbx/links/${chunk.map(([t, n]) => `${t === "movie" ? "m" : "s"}${n}`).join(",")}.json`);
           const body = res && res.ok ? await res.json() : null;
           for (const [k, v] of Object.entries(body?.links || {})) links.set(k, v);
+          for (const k of Array.isArray(body?.stale) ? body.stale : []) stale.add(k);
         } catch {
           // ids stay cbx_ for this page
         }
       }),
     );
-  } else {
-    for (const [k, v] of await readLinks(store, keys)) links.set(k, v);
+  } else if (ctx.registry) {
+    const got = await ctx.registry.ownedMany(keys);
+    for (const [k, v] of got.links) links.set(k, v);
+    for (const k of got.stale) stale.add(k);
   }
   const missing = [];
   const seen = new Set();
@@ -339,7 +344,7 @@ async function applyLinks(metas, store, ctx) {
     const n = parseContentId(m.id);
     if (!n) continue;
     const link = links.get(`${m.type}:${n}`);
-    if (!link) missing.push([m.type, n]);
+    if (!link || stale.has(`${m.type}:${n}`)) missing.push([m.type, n]);
     const id = canonicalId(n, link);
     // One card per id (a stale link could repeat an id on the same page).
     m.id = seen.has(id) ? `cbx_${n}` : id;
@@ -352,12 +357,12 @@ async function applyLinks(metas, store, ctx) {
   }
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { kind, def } = found;
-  const ctx = { fanout, background };
+  const ctx = { fanout, background, registry };
   let result;
   if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);

@@ -2,14 +2,13 @@
 // Identity is the TMDB person id (stable): two people with the same name are
 // two different ids and never merged. Works in the filmography are linked to
 // CinemaBox titles only through the verified cross-reference written by the
-// enrichment (xref:tmdb:{kind}:{id}); unknown works are shown without a link.
+// identity registry (registry.js); unknown works are shown without a link.
 //
 // Nationality and current residence are not published by TMDB, so they are
 // returned as null (shown as unavailable) instead of being derived from the
 // place of birth.
 
 import { ENRICH } from "./config.js";
-import { tmdbXrefKey } from "./enrich.js";
 import { tmdbImage } from "./tmdb.js";
 
 export const personKey = (id) => `p1:${id}`;
@@ -141,10 +140,12 @@ export function buildPerson(p, now = Date.now()) {
 }
 
 // Adds the CinemaBox id (cbx_N) of works present in the library and the age.
-async function finalize(store, record, now = new Date()) {
+async function finalize(registry, record, now = new Date()) {
   const out = { ...record, age: ageAt(record.birthday, record.deathday, now) };
   const lookups = out.filmography.slice(0, ENRICH.personCreditLookup);
-  const refs = await Promise.all(lookups.map((w) => store.get(tmdbXrefKey(w.kind, w.tmdbId)).catch(() => null)));
+  const refs = await Promise.all(
+    lookups.map((w) => (registry ? registry.resolve("tmdb", w.tmdbId, w.kind === "movie" ? "movie" : "series").catch(() => null) : null)),
+  );
   out.filmography = out.filmography.map((w, i) => {
     const ref = i < refs.length ? refs[i] : null;
     return ref?.cbx ? { ...w, cbxId: `cbx_${ref.cbx}` } : w;
@@ -155,7 +156,7 @@ async function finalize(store, record, now = new Date()) {
 
 // Returns the person record or null (unknown id). Throws TmdbError when TMDB
 // fails and nothing is stored.
-export async function resolvePerson({ tmdb, store, id, now = new Date() }) {
+export async function resolvePerson({ tmdb, store, registry = null, id, now = new Date() }) {
   const key = personKey(id);
   let record = null;
   try {
@@ -169,5 +170,5 @@ export async function resolvePerson({ tmdb, store, id, now = new Date() }) {
     record = buildPerson(p, now.getTime());
     await store.put(key, record, ENRICH.ttl.person);
   }
-  return finalize(store, record, now);
+  return finalize(registry, record, now);
 }

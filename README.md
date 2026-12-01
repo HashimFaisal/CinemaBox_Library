@@ -63,7 +63,9 @@ https://cinemabox-library.pages.dev/manifest.json
 functions/[[path]].js   نقطة دخول Cloudflare Pages Functions
 src/config.js           هيكل الأقسام: رفوف الرئيسية وكتالوجات الاستكشاف (معرّفات وأعداد تم التحقق منها من API الحقيقي)
 src/catindex.js         فهرس القوائم (ترتيب دقيق حسب السنة، نوافذ الأكثر مشاهدة)
-src/ids.js              المعرّفات العالمية (tt / tmdb: / cbx_) وملكية المعرّف الخارجي
+src/ids.js              المعرّفات العالمية (tt / tmdb: / cbx_) وقاعدة ملكية المعرّف الخارجي
+src/registry.js         سجل الهوية: المصدر الوحيد لمعرّف كل عمل (D1، أو مفاتيح KV بدونه)
+migrations/             مخطط قاعدة سجل الهوية (Cloudflare D1)
 src/cinemabox.js        عميل API (طلب واحد لكل عملية، مهلة 12 ثانية، بديل احتياطي)
 src/mappers.js          تحويل بيانات CinemaBox إلى صيغة Nuvio
 src/catalogs.js         الكتالوجات والتصفح بالإزاحة الدقيقة
@@ -150,6 +152,16 @@ CinemaBox لا يوفّر معرّفات IMDb/TMDB، لذلك يُربط الع�
 - معرّفات `tt` و`tmdb:` يُجاب عنها فقط إذا كان العمل موجوداً وموثّقاً في CinemaBox (وإلا 404 سريع). لتظهر نسخة CinemaBox بدل Cinemeta **ضع CinemaBox Library قبل Cinemeta في ترتيب الإضافات**.
 - صفحات الويب: `/title.html?type=movie&id=cbx_N` و`/person.html?id=TMDB_ID` (رابطها موجود في نهاية وصف العمل).
 
+### سجل الهوية (Identity Registry)
+
+كل مكان ينشر أو يقرأ معرّف عمل (بطاقات الكتالوج، meta، `/_cbx/links`، `/_cbx/xref` لإضافة التشغيل، صفحات الأشخاص، تقارير المواسم) يمر عبر `src/registry.js`. بيانات CinemaBox نفسها (التفاصيل، المواسم، الحلقات، الممثلون) لا تُخزَّن فيه وتبقى تُجلب من CinemaBox كما هي.
+
+- **Cloudflare D1** (الربط `CBX_IDS`): صف واحد لكل عمل (النوع، المعرّف، IMDb، TMDB، الحالة، مدبلج، الدليل) وجدول ملكية فيه مالك واحد لكل معرّف خارجي. نشر الربط **معاملة واحدة**: إما أن يُكتب كله أو لا يُكتب شيء. المعرّف المنشور يُحسب عند القراءة من الجدولين، فلا يمكن أن ينشر عمل معرّفاً لا يملكه، وعندما تأخذ النسخة الأصلية المعرّف من نسخة مدبلجة يتوقف نشره في النسخة المدبلجة في نفس اللحظة.
+- **بدون D1**: تبقى مفاتيح KV المستخدمة منذ 3.0.0 (`xref:*` و`idlink:*`) بنفس السلوك تماماً.
+- **التفعيل:** أضف صلاحية `D1: Edit` إلى `CLOUDFLARE_API_TOKEN`؛ سير النشر ينشئ قاعدة `cinemabox-library-ids` ويطبّق `migrations/` ويربطها تلقائياً (وإذا فشل أي جزء تُنشر الإضافة بدونها). أضف أيضاً GitHub Secret باسم `CBX_ADMIN_TOKEN` (قيمة سرية عشوائية).
+- **استيراد البيانات الحالية:** بعد أول نشر مع D1 شغّل سير العمل اليدوي **Import identity keys into the D1 registry** (Actions). يستورد مفاتيح KV على دفعات ويُصلح الأعمال التي فُقد مفتاح `idlink` الخاص بها. إلى أن ينتهي الاستيراد، الأعمال غير الموجودة في D1 تُقرأ من مفاتيح KV القديمة، وبعده يصبح D1 هو المرجع الوحيد. إعادة تشغيله آمنة.
+- إضافة CinemaBox للتشغيل لا تحتاج أي تغيير: `/_cbx/xref/...` بنفس الصيغة.
+
 ### واجهات JSON
 
 ```
@@ -157,6 +169,8 @@ CinemaBox لا يوفّر معرّفات IMDb/TMDB، لذلك يُربط الع�
 /api/person/{tmdbPersonId}.json        الشخص وأعماله (cbxId للأعمال الموجودة في المكتبة)
 /_cbx/xref/imdb/{tt}.json?type=        IMDb -> عمل CinemaBox ({cbx, id, type} أو 404)
 /_cbx/xref/tmdb/{movie|tv}/{id}.json   TMDB -> عمل CinemaBox
+/_cbx/registry/status.json             ملخص سجل الهوية (نوع التخزين، الأعداد، حالة الاستيراد)
+/_cbx/registry/title/{type}/{id}.json  سجل هوية عمل واحد (D1 فقط)
 ```
 
 > This product uses the TMDB API but is not endorsed or certified by TMDB.
