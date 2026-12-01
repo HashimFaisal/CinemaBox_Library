@@ -59,7 +59,9 @@ test("1. movie on TMDB only: TMDB is the primary source, CinemaBox fills only wh
   assert.match(m.country, /السعودية/);
   assert.equal(m.status, "صدر");
   // TMDB has no poster / overview / genres for this title: CinemaBox fills them.
-  assert.match(m.poster, /^https:\/\/wsrv\.nl\/.*albox\.co/);
+  const poster = new URL(m.poster);
+  assert.equal(poster.pathname, "/poster/movie/tmdb/1100001.svg");
+  assert.match(poster.searchParams.get("fallback"), /^https:\/\/wsrv\.nl\/.*albox\.co/);
   assert.match(story(m), /خالد العزازي/);
   assert.deepEqual(m.genres, ["اثارة"]);
   assert.equal(m.imdb_id, undefined, "no IMDb id is invented");
@@ -84,8 +86,9 @@ test("2. movie on OMDb only: linked on OMDb with the same rules, OMDb data takes
   assert.equal(m.name, "Desert Echoes");
   assert.equal(story(m), "\u202AA sound engineer records the desert and hears a voice from the past.\u202C");
   assert.ok(!m.description.includes("وصف CinemaBox"));
-  assert.equal(new URL(m.poster).searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt7700001.jpg?rs=IM");
-  assert.equal(new URL(m.poster).searchParams.get("default"), "https://m.media-amazon.com/images/M/desert.jpg");
+  const poster = new URL(m.poster);
+  assert.equal(poster.pathname, "/poster/movie/imdb/tt7700001.svg");
+  assert.equal(poster.searchParams.get("fallback"), "https://m.media-amazon.com/images/M/desert.jpg");
   assert.deepEqual(m.genres, ["Drama", "Thriller"]);
   assert.equal(m.imdbRating, "7.1");
   assert.equal(m.imdb_id, "tt7700001");
@@ -155,8 +158,9 @@ test("3b. title TMDB lists under another name: OMDb link, then TMDB through the 
   assert.equal(m.name, "القطار الأخير");
   assert.equal(story(m), "نبذة عربية للقطار");
   assert.equal(m.imdbRating, "6.8");
-  assert.equal(new URL(m.poster).searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt7700002.jpg?rs=IM");
-  assert.equal(new URL(m.poster).searchParams.get("default"), "https://image.tmdb.org/t/p/w500/train.jpg");
+  const poster = new URL(m.poster);
+  assert.equal(poster.pathname, "/poster/movie/tmdb/6301.svg");
+  assert.equal(poster.searchParams.get("fallback"), "https://image.tmdb.org/t/p/w500/train.jpg");
   assert.match(m.description, /الميزانية: \$2,000,000/);
 });
 
@@ -236,8 +240,9 @@ test("6. complete CinemaBox data never blocks the enrichment", async () => {
   // ...and the enrichment still replaces each one it has.
   const m = (await get("/meta/movie/cbx_3413.json")).body.meta;
   assert.notEqual(m.name, plain.name);
-  assert.equal(new URL(m.poster).searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt4154796.jpg?rs=IM");
-  assert.equal(new URL(m.poster).searchParams.get("default"), "https://image.tmdb.org/t/p/w500/endgame.jpg");
+  const poster = new URL(m.poster);
+  assert.equal(poster.pathname, "/poster/movie/tmdb/299534.svg");
+  assert.equal(poster.searchParams.get("fallback"), "https://image.tmdb.org/t/p/w500/endgame.jpg");
   assert.equal(m.background, "https://image.tmdb.org/t/p/w1280/endgame_b.jpg");
   assert.equal(m.logo, "https://image.tmdb.org/t/p/w500/logo_en.png", "PNG logo (the Arabic one is SVG)");
   assert.ok(!m.description.includes("وصف سينمابوكس"));
