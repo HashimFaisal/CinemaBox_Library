@@ -30,6 +30,10 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) 
   const lines = ["— معلومات إضافية —"];
   if (record.titles?.en && record.titles.en !== record.titles?.ar) lines.push(`الاسم بالإنجليزية: ${record.titles.en}`);
   if (record.titles?.original && record.titles.original !== record.titles?.en) lines.push(`الاسم الأصلي: ${record.titles.original}`);
+  if (record.tagline) lines.push(`الشعار: ${record.tagline}`);
+  if (record.overview) lines.push(`نبذة TMDB: ${record.overview}`);
+  if (record.genres?.length) lines.push(`الأنواع حسب TMDB: ${list(record.genres, 12)}`);
+  if (record.runtime) lines.push(`مدة العمل حسب TMDB: ${record.runtime} دقيقة`);
   lines.push(`الحالة: ${record.statusAr || UNAVAILABLE}`);
   lines.push(`تاريخ الإصدار: ${record.released || UNAVAILABLE}`);
   if (record.type === "series") {
@@ -110,10 +114,11 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   if (record.originalLanguage) meta.language = record.originalLanguage;
   if (record.statusAr) meta.status = record.statusAr;
   if (record.awards) meta.awards = record.awards;
+  const mergeNames = (existing, added) => [...new Set([...(Array.isArray(existing) ? existing : existing ? [existing] : []), ...(added || [])].filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim()))];
   const directors = (record.directors || []).map((p) => p.name);
   const writers = (record.writers || []).map((p) => p.name);
-  if (directors.length) meta.director = directors;
-  if (writers.length) meta.writer = writers;
+  if (directors.length) meta.director = mergeNames(meta.director, directors);
+  if (writers.length) meta.writer = mergeNames(meta.writer, writers);
   if (!meta.released && record.released) {
     const d = new Date(`${record.released}T00:00:00Z`);
     if (!Number.isNaN(d.getTime())) {
@@ -128,17 +133,44 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   }
   if (!meta.runtime && record.runtime) meta.runtime = `${record.runtime} min`;
   if (record.ratings?.imdb?.value) meta.imdbRating = String(record.ratings.imdb.value);
-  if (!meta.genres?.length && record.genres?.length) meta.genres = record.genres;
+  if (record.genres?.length) meta.genres = mergeNames(meta.genres, record.genres);
 
   const extras = meta.app_extras || {};
   if (record.cast?.length) {
-    extras.cast = record.cast.map((c) => ({
-      name: c.name,
-      ...(c.character ? { character: c.character } : {}),
-      ...(c.photo ? { photo: c.photo } : {}),
-      tmdbId: c.id,
+    // Keep every CinemaBox actor while enriching matched people with verified
+    // TMDB ids. TMDB credits come first so the app can open their person pages;
+    // CinemaBox-only names/photos are retained instead of being discarded.
+    const normalizePersonName = (value) => String(value || "")
+      .normalize("NFD")
+      .replace(/[\\u0300-\\u036f\\u064B-\\u065F\\u0670]/g, "")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ى/g, "ي")
+      .toLocaleLowerCase("ar")
+      .replace(/[^\\p{L}\\p{N}]+/gu, "");
+    const enrichedCast = record.cast.map((person) => ({
+      name: person.name,
+      ...(person.character ? { character: person.character } : {}),
+      ...(person.photo ? { photo: person.photo } : {}),
+      tmdbId: person.id,
     }));
-    meta.cast = record.cast.map((c) => c.name);
+    const cinemaBoxCast = Array.isArray(extras.cast)
+      ? extras.cast
+      : (Array.isArray(meta.cast) ? meta.cast.map((name) => ({ name })) : []);
+    const mergedCast = [...enrichedCast];
+    for (const person of cinemaBoxCast) {
+      const name = typeof person === "string" ? person : person?.name;
+      if (!name) continue;
+      const key = normalizePersonName(name);
+      const match = mergedCast.find((item) => (person?.tmdbId && item.tmdbId === person.tmdbId) || (key && normalizePersonName(item.name) === key));
+      if (match) {
+        if (!match.photo && person?.photo) match.photo = person.photo;
+        if (!match.character && person?.character) match.character = person.character;
+      } else {
+        mergedCast.push({ name, ...(person?.photo ? { photo: person.photo } : {}), ...(person?.character ? { character: person.character } : {}), ...(person?.tmdbId ? { tmdbId: person.tmdbId } : {}) });
+      }
+    }
+    extras.cast = mergedCast;
+    meta.cast = mergedCast.map((person) => person.name);
   }
   if (record.directors?.length) extras.directors = record.directors.map((p) => ({ name: p.name, ...(p.photo ? { photo: p.photo } : {}), tmdbId: p.id }));
   if (record.writers?.length) extras.writers = record.writers.map((p) => ({ name: p.name, ...(p.photo ? { photo: p.photo } : {}), tmdbId: p.id }));
