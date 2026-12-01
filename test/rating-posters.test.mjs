@@ -5,7 +5,7 @@ import { applyImdbPoster } from "../src/mappers.js";
 const ORIGINAL = "https://image.tmdb.org/t/p/w500/original-poster.jpg";
 
 test("verified IMDb id selects BTTTR and preserves the existing poster as fallback", () => {
-  const meta = { poster: ORIGINAL, posterShape: "poster" };
+  const meta = { type: "movie", poster: ORIGINAL, posterShape: "poster" };
   applyImdbPoster(meta, "tt1234567");
 
   const result = new URL(meta.poster);
@@ -27,7 +27,7 @@ test("missing or malformed IMDb ids leave the existing poster unchanged", () => 
 });
 
 test("a verified IMDb id can provide a BTTTR poster when no original poster exists", () => {
-  const meta = {};
+  const meta = { type: "movie" };
   applyImdbPoster(meta, "tt7654321");
   const result = new URL(meta.poster);
   const btttrUrl = "https://btttr.cc/poster-qa/imdb/poster-default/tt7654321.jpg?rs=IM";
