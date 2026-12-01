@@ -18,6 +18,55 @@ ENRICH.omdbTimeoutMs = 250;
 
 import { fakeCinemaBox, fakeSources, OMDB } from "./enrich-fakes.mjs";
 
+test("enrichment stays visible alongside CinemaBox metadata and keeps both cast lists", async () => {
+  const { applyEnrichment } = await import("../src/enrich-meta.js");
+  const meta = {
+    type: "movie",
+    description: "وصف CinemaBox",
+    genres: ["دراما"],
+    director: ["مخرج CinemaBox"],
+    writer: ["كاتب CinemaBox"],
+    imdbRating: "7.1",
+    cast: ["ممثل CinemaBox"],
+    app_extras: { cast: [{ name: "ممثل CinemaBox", photo: "https://example.test/cbx.jpg" }, { name: "ممثل حصري" }] },
+  };
+  const record = {
+    type: "movie",
+    tagline: "شعار TMDB",
+    overview: "نبذة TMDB",
+    genres: ["دراما", "أكشن"],
+    runtime: 120,
+    statusAr: "صدر",
+    released: "2020-01-02",
+    money: { budget: 100, revenue: 200, domestic: null, profit: 100 },
+    ratings: { imdb: { value: 8.1, votes: 20 }, tmdb: { value: 7.8, votes: 10 } },
+    directors: [{ id: 10, name: "مخرج TMDB" }],
+    writers: [{ id: 11, name: "كاتب TMDB" }],
+    cast: [
+      { id: 100, name: "ممثل CinemaBox", character: "دور" },
+      { id: 101, name: "ممثل TMDB فقط" },
+    ],
+    sources: { omdb: false },
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  applyEnrichment(meta, record);
+
+  assert.match(meta.description, /وصف CinemaBox/);
+  assert.match(meta.description, /نبذة TMDB/);
+  assert.match(meta.description, /الأنواع حسب TMDB: دراما، أكشن/);
+  assert.match(meta.description, /مدة العمل حسب TMDB: 120 دقيقة/);
+  assert.deepEqual(meta.genres, ["دراما", "أكشن"]);
+  assert.deepEqual(meta.director, ["مخرج CinemaBox", "مخرج TMDB"]);
+  assert.deepEqual(meta.writer, ["كاتب CinemaBox", "كاتب TMDB"]);
+  assert.ok(meta.app_extras.cast.some((p) => p.name === "ممثل حصري"), "CinemaBox-only actor remains");
+  assert.ok(meta.app_extras.cast.some((p) => p.name === "ممثل TMDB فقط" && p.tmdbId === 101));
+  const matched = meta.app_extras.cast.find((p) => p.name === "ممثل CinemaBox");
+  assert.equal(matched.tmdbId, 100, "matched CinemaBox actor receives verified TMDB id");
+  assert.equal(matched.photo, "https://example.test/cbx.jpg", "CinemaBox photo is retained");
+  assert.ok(meta.cast.includes("ممثل حصري") && meta.cast.includes("ممثل TMDB فقط"));
+});
+
 const ENV = { TMDB_API_KEY: "test-key", OMDB_API_KEY: "omdb-key" };
 
 function setup({ fail = null, env = ENV, store = memoryStore() } = {}) {
