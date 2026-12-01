@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { runBackfill } from "../scripts/backfill-scheduler.mjs";
+
+function response(count = 20, extra = {}) {
+  return { linked: count, none: 0, error: 0, scanned: count, from: 0, count: 10000, pending: 1, wrapped: false, titles: [], ...extra };
+}
+
+test("recent mode gives both series and movies a turn", async () => {
+  const calls = [];
+  await runBackfill({
+    modes: ["recent"], budget: 400, deadline: Infinity,
+    step: async (type, mode, limit) => { calls.push({ type, mode, limit }); return response(1, { pending: 0 }); },
+  });
+  assert.deepEqual(calls.map((x) => x.type), ["series", "movie"]);
+});
+
+test("popular and full alternate types instead of starving movies", async () => {
+  const calls = [];
+  await runBackfill({
+    modes: ["popular", "full"], budget: 240, deadline: Infinity,
+    step: async (type, mode) => {
+      calls.push(`${mode}/${type}`);
+      const turnsForType = calls.filter((x) => x === `${mode}/${type}`).length;
+      return response(20, { wrapped: turnsForType >= 3 });
+    },
+  });
+  assert.deepEqual(calls.slice(0, 6), [
+    "popular/series", "popular/movie", "popular/series",
+    "popular/movie", "popular/series", "popular/movie",
+  ]);
+  assert.ok(calls.includes("full/series"), "full mode must also process series");
+  assert.ok(calls.includes("full/movie"), "full mode must also process movies");
+});
+
+test("the final batch is capped so the configured budget is never exceeded", async () => {
+  const limits = [];
+  const total = await runBackfill({
+    modes: ["popular"], budget: 25, deadline: Infinity,
+    step: async (type, mode, limit) => { limits.push(limit); return response(limit); },
+  });
+  assert.deepEqual(limits, [20, 5]);
+  assert.equal(total.linked, 25);
+  assert.equal(total.linked + total.none + total.error, 25);
+});
+
+test("one type failing twice does not block the other type", async () => {
+  const calls = [];
+  const total = await runBackfill({
+    modes: ["popular"], budget: 100, deadline: Infinity,
+    step: async (type) => {
+      calls.push(type);
+      if (type === "series") return response(1, { linked: 0, error: 1 });
+      if (calls.filter((x) => x === "series").length >= 2) return response(20, { wrapped: true });
+      return response(1);
+    },
+  });
+  assert.ok(calls.includes("movie"));
+  assert.equal(total.error, 2);
+});
