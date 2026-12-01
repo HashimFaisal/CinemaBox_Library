@@ -49,7 +49,10 @@ test("movie with budget, revenue and crew: verified link and full metadata", asy
   assert.equal(m.awards, OMDB.tt4154796.Awards);
   assert.equal(m.status, "صدر");
   assert.deepEqual(m.app_extras.cast[0], { name: "Robert Downey Jr.", character: "Tony Stark / Iron Man", photo: "https://image.tmdb.org/t/p/w185/p3223.jpg", tmdbId: 3223 });
-  assert.ok(m.description.startsWith("وصف سينمابوكس"), "CinemaBox description kept");
+  assert.ok(m.description.startsWith("نبذة"), "enrichment overview first");
+  assert.ok(!m.description.includes("وصف سينمابوكس"), "CinemaBox description is only a fallback");
+  assert.equal(m.name, "المنتقمون: نهاية اللعبة", "enrichment title");
+  assert.equal(m.poster, "https://image.tmdb.org/t/p/w500/endgame.jpg", "enrichment poster");
   assert.match(m.description, /الميزانية: \$356,000,000/);
   assert.match(m.description, /الإيرادات العالمية \(الإجمالي\): \$2,799,439,100/);
   assert.match(m.description, /الإيرادات المحلية \(الولايات المتحدة وكندا\): \$858,373,000/);
@@ -87,7 +90,7 @@ test("movie without budget or revenue shows them as unavailable", async () => {
 });
 
 // 3 ------------------------------------------------------------------------
-test("multi-season series: seasons, episodes and credits; mismatched season left untouched", async () => {
+test("multi-season series: seasons, episodes and credits; partially uploaded season enriched", async () => {
   const { get, store } = setup();
   const { body } = await get("/meta/series/cbx_21315.json");
   assert.deepEqual(validateMetaResponse(body, "series", "cbx_21315"), []);
@@ -106,10 +109,12 @@ test("multi-season series: seasons, episodes and credits; mismatched season left
   assert.equal(s1[0].title, "S1 Title 1");
   assert.equal(s1[0].released, "2008-02-01T00:00:00.000Z");
   assert.equal(s1[0].id, "cbx_21315:1:1", "video ids unchanged");
-  // Season 2: CinemaBox has 10 of 13 episodes -> numbering not trusted, untouched.
+  // Season 2: CinemaBox has episodes 1-10 of 13 -> same numbering, enriched;
+  // no episode is added (only what CinemaBox can play).
   const s2 = m.videos.filter((v) => v.season === 2);
   assert.equal(s2.length, 10);
-  assert.equal(s2[0].title, "الحلقة 1");
+  assert.equal(s2[0].title, "S2 Title 1");
+  assert.equal(s2[9].id, "cbx_21315:2:10");
   assert.match(m.description, /عدد المواسم: 5 — عدد الحلقات: 62/);
   assert.match(m.description, /القنوات \/ المنصات: AMC/);
   const record = await store.get("x1:series:21315");

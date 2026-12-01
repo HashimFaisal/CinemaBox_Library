@@ -1,8 +1,20 @@
-// Merges an enrichment record into a CinemaBox meta (Nuvio / Stremio fields).
-// CinemaBox values (id, name, poster, background, description, videos ids...)
-// are kept; enrichment only adds fields or fills fields CinemaBox lacks.
-// Video ids are never changed, so the CinemaBox plugin (streams) sees exactly
-// the same ids as before.
+// Applies an enrichment record (enrich.js: TMDB + OMDb) to a CinemaBox meta
+// (Nuvio / Stremio fields).
+//
+// Priority: when the title was found on either enrichment source, the
+// enrichment is the primary source of every field it has (name, overview,
+// poster, background, logo, year, release date, runtime, genres, rating,
+// cast, crew, countries, language, status, age rating, episode titles,
+// overviews and stills). A CinemaBox value is kept only for a field neither
+// source has. When the title was found on neither source, the CinemaBox meta
+// is returned exactly as it is.
+//
+// Never changed: meta.id, behaviorHints.defaultVideoId and every video id
+// ({metaId}:{season}:{episode}) and the list of episodes itself (an episode
+// exists in Nuvio only when CinemaBox has it, so playback, subtitles and the
+// other sources keep working). Trailers stay CinemaBox's.
+
+import { isDubbed } from "./ids.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -11,25 +23,26 @@ const money = (n) => (Number.isFinite(n) ? `$${nf.format(n)}` : UNAVAILABLE);
 const list = (items, max = 6) => (items && items.length ? items.slice(0, max).join("، ") : UNAVAILABLE);
 const names = (people, max = 6) => list((people || []).map((p) => p.name).filter(Boolean), max);
 const rating = (r) => (r && r.value ? `${r.value}/10${r.votes ? ` (${nf.format(r.votes)} صوت)` : ""}` : UNAVAILABLE);
+const isTmdbId = (id) => Number.isInteger(id) && id > 0;
 
 function dateAr(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? UNAVAILABLE : d.toISOString().slice(0, 10);
 }
 
+const hasTmdb = (record) => Boolean(record?.ids?.tmdb) || (record?.sources?.primary !== "omdb" && Boolean(record?.sources?.tmdb));
+
+// "— معلومات إضافية —" block appended to the overview: the facts Nuvio has
+// no field for (budget, revenue, profit, companies, every rating...).
 export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) {
-  if (!record) return "";
-  if (record.none) {
-    return [
-      "— معلومات إضافية —",
-      "لم يُعثر على تطابق موثّق لهذا العمل في TMDB، لذلك لا تُعرض معلومات إضافية (الميزانية، الإيرادات، طاقم العمل...) تجنباً لعرض بيانات عمل آخر.",
-      `آخر محاولة: ${dateAr(record.updatedAt)}`,
-    ].join("\n");
-  }
+  if (!record || record.none) return "";
   const m = record.money || {};
+  const tmdb = hasTmdb(record);
   const lines = ["— معلومات إضافية —"];
-  if (record.titles?.en && record.titles.en !== record.titles?.ar) lines.push(`الاسم بالإنجليزية: ${record.titles.en}`);
-  if (record.titles?.original && record.titles.original !== record.titles?.en) lines.push(`الاسم الأصلي: ${record.titles.original}`);
+  const shown = record.titles?.ar || record.titles?.en;
+  if (record.titles?.en && record.titles.en !== shown) lines.push(`الاسم بالإنجليزية: ${record.titles.en}`);
+  if (record.titles?.original && record.titles.original !== record.titles?.en && record.titles.original !== shown) lines.push(`الاسم الأصلي: ${record.titles.original}`);
+  if (record.tagline) lines.push(`الشعار: ${record.tagline}`);
   lines.push(`الحالة: ${record.statusAr || UNAVAILABLE}`);
   lines.push(`تاريخ الإصدار: ${record.released || UNAVAILABLE}`);
   if (record.type === "series") {
@@ -54,6 +67,9 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) 
       : `تقييم IMDb: ${cbxRating}/10 (حسب CinemaBox؛ عدد المصوّتين غير متاح)`,
   );
   lines.push(`تقييم TMDB: ${rating(record.ratings?.tmdb)}`);
+  if (record.ratings?.rottenTomatoes) lines.push(`تقييم Rotten Tomatoes: ${record.ratings.rottenTomatoes}`);
+  if (record.ratings?.metacritic) lines.push(`تقييم Metacritic: ${record.ratings.metacritic}/100`);
+  if (record.certification) lines.push(`التصنيف العمري: ${record.certification}`);
   if (record.type === "series" && record.writers?.some((w) => w.job === "Creator")) {
     lines.push(`صنّاع العمل: ${names(record.writers.filter((w) => w.job === "Creator"))}`);
   }
@@ -65,16 +81,25 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) 
   lines.push(`شركات التوزيع: ${UNAVAILABLE}`);
   lines.push(`الجوائز والترشيحات: ${record.awards || UNAVAILABLE}`);
   if (titleUrl) lines.push(`صفحة التفاصيل والممثلين: ${titleUrl}`);
-  const sources = ["TMDB", record.sources?.omdb ? "OMDb (IMDb)" : null].filter(Boolean).join("، ");
+  const sources = [tmdb ? "TMDB" : null, record.sources?.omdb ? "OMDb (IMDb)" : null].filter(Boolean).join("، ");
   lines.push(`آخر تحديث: ${dateAr(record.updatedAt)} — المصادر: ${sources}`);
-  lines.push("يستخدم هذا المنتج واجهة TMDB البرمجية لكنه غير معتمد أو مصدّق من TMDB.");
+  if (tmdb) lines.push("يستخدم هذا المنتج واجهة TMDB البرمجية لكنه غير معتمد أو مصدّق من TMDB.");
   return lines.join("\n");
 }
 
-const GENERIC = /^الحلقة \d+$/;
+const GENERIC = /^(?:الحلقة|episode|ep\.?)\s*#?\s*[\d.]+$/i;
+const goodName = (v) => (typeof v === "string" && v.trim() && !GENERIC.test(v.trim()) ? v.trim() : null);
 
-// Episode names / air dates from TMDB, only when the season has exactly the
-// same number of regular episodes on both sides (otherwise numbering may differ).
+function isoDate(day) {
+  const d = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+// Episode details of the enrichment, by season and episode number. Applied
+// to a season only when every CinemaBox episode number of that season exists
+// in the enrichment season (CinemaBox may have fewer episodes uploaded, never
+// a different numbering); otherwise the season keeps its CinemaBox details.
+// Episodes are never added or removed and their ids never change.
 function applyEpisodes(videos, episodes) {
   if (!Array.isArray(videos) || !episodes) return;
   const bySeason = new Map();
@@ -85,66 +110,105 @@ function applyEpisodes(videos, episodes) {
   }
   for (const [season, vids] of bySeason) {
     const eps = episodes[season];
-    if (!Array.isArray(eps) || eps.length !== vids.length) continue;
+    if (!Array.isArray(eps) || !eps.length || vids.length > eps.length) continue;
     const byNumber = new Map(eps.map((e) => [e.e, e]));
     if (!vids.every((v) => byNumber.has(v.episode))) continue;
     for (const v of vids) {
       const e = byNumber.get(v.episode);
-      if (e.name && GENERIC.test(v.title)) v.title = e.name;
-      if (e.airDate && !v.released) {
-        const d = new Date(`${e.airDate}T00:00:00Z`);
-        if (!Number.isNaN(d.getTime())) v.released = d.toISOString();
-      }
+      const name = goodName(e.name);
+      if (name) v.title = name;
+      if (e.overview) v.overview = e.overview;
+      if (e.still) v.thumbnail = e.still;
+      if (Number.isInteger(e.runtime) && e.runtime > 0) v.runtime = e.runtime;
+      const released = e.airDate ? isoDate(e.airDate) : null;
+      if (released) v.released = released;
     }
   }
 }
 
+// Name shown for the title: the enrichment title (Arabic, then English, then
+// original). A dubbed CinemaBox copy keeps the mark so it is not confused
+// with the original in Nuvio.
+function titleName(record, cbxName) {
+  const name = record.titles?.ar || record.titles?.en || record.titles?.original || null;
+  if (!name) return cbxName;
+  return isDubbed(cbxName) && !isDubbed(name) ? `${name} (مدبلج)` : name;
+}
+
+const people = (list) =>
+  list.map((p) => ({
+    name: p.name,
+    ...(p.character ? { character: p.character } : {}),
+    ...(p.photo ? { photo: p.photo } : {}),
+    ...(isTmdbId(p.id) ? { tmdbId: p.id } : {}),
+  }));
+
 export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
-  if (!meta || !record) return meta;
-  const block = enrichmentBlock(record, { titleUrl, cbxRating: meta.imdbRating || "" });
-  if (block) meta.description = meta.description ? `${meta.description}\n\n${block}` : block;
-  if (record.none) return meta;
+  // Not found on either enrichment source: the CinemaBox meta, unchanged.
+  if (!meta || !record || record.none) return meta;
+
+  const cbxRating = meta.imdbRating || "";
+  meta.name = titleName(record, meta.name);
+  if (record.poster) {
+    meta.poster = record.poster;
+    meta.posterShape = "poster";
+  }
+  if (record.backdrop) meta.background = record.backdrop;
+  if (record.logo) meta.logo = record.logo;
+
+  const block = enrichmentBlock(record, { titleUrl, cbxRating });
+  const story = record.overview || meta.description || "";
+  meta.description = [story, block].filter(Boolean).join("\n\n");
 
   if (record.ids?.imdb) meta.imdb_id = record.ids.imdb;
   if (record.countries?.length) meta.country = record.countries.join("، ");
   if (record.originalLanguage) meta.language = record.originalLanguage;
   if (record.statusAr) meta.status = record.statusAr;
   if (record.awards) meta.awards = record.awards;
-  const directors = (record.directors || []).map((p) => p.name);
-  const writers = (record.writers || []).map((p) => p.name);
-  if (directors.length) meta.director = directors;
-  if (writers.length) meta.writer = writers;
-  if (!meta.released && record.released) {
-    const d = new Date(`${record.released}T00:00:00Z`);
-    if (!Number.isNaN(d.getTime())) {
-      meta.released = d.toISOString();
-      meta.releaseInfo = String(d.getUTCFullYear());
-    }
+  if (record.genres?.length) meta.genres = [...new Set(record.genres)];
+  const directors = (record.directors || []).map((p) => p.name).filter(Boolean);
+  const writers = (record.writers || []).map((p) => p.name).filter(Boolean);
+  if (directors.length) meta.director = [...new Set(directors)];
+  if (writers.length) meta.writer = [...new Set(writers)];
+
+  const released = record.released ? isoDate(record.released) : null;
+  if (released) {
+    meta.released = released;
+    meta.releaseInfo = released.slice(0, 4);
+  } else if (record.year) {
+    meta.releaseInfo = String(record.year);
   }
-  if (record.type === "series" && record.released) {
-    const first = record.released.slice(0, 4);
-    const last = record.lastAirDate ? record.lastAirDate.slice(0, 4) : "";
+  if (record.type === "series" && (record.released || record.year)) {
+    const first = record.released ? record.released.slice(0, 4) : String(record.year);
+    const last = record.lastAirDate ? record.lastAirDate.slice(0, 4) : record.yearEnd ? String(record.yearEnd) : "";
     meta.releaseInfo = record.status === "Returning Series" ? `${first}-` : last && last !== first ? `${first}-${last}` : first;
   }
-  if (!meta.runtime && record.runtime) meta.runtime = `${record.runtime} min`;
+  if (record.runtime) meta.runtime = `${record.runtime} min`;
+  // imdbRating is an IMDb rating (OMDb). Without it the CinemaBox value (also
+  // IMDb's, per CinemaBox) stays; TMDB's rating is listed in the block.
   if (record.ratings?.imdb?.value) meta.imdbRating = String(record.ratings.imdb.value);
-  if (!meta.genres?.length && record.genres?.length) meta.genres = record.genres;
+  if (record.lastAirDate) meta.lastAirDate = record.lastAirDate;
 
   const extras = meta.app_extras || {};
   if (record.cast?.length) {
-    extras.cast = record.cast.map((c) => ({
-      name: c.name,
-      ...(c.character ? { character: c.character } : {}),
-      ...(c.photo ? { photo: c.photo } : {}),
-      tmdbId: c.id,
-    }));
-    meta.cast = record.cast.map((c) => c.name);
+    extras.cast = people(record.cast);
+    meta.cast = [...new Set(record.cast.map((c) => c.name).filter(Boolean))];
   }
-  if (record.directors?.length) extras.directors = record.directors.map((p) => ({ name: p.name, ...(p.photo ? { photo: p.photo } : {}), tmdbId: p.id }));
-  if (record.writers?.length) extras.writers = record.writers.map((p) => ({ name: p.name, ...(p.photo ? { photo: p.photo } : {}), tmdbId: p.id }));
+  if (record.directors?.length) extras.directors = people(record.directors.map(({ character, ...p }) => p));
+  if (record.writers?.length) extras.writers = people(record.writers.map(({ character, ...p }) => p));
+  if (record.certification) extras.certification = record.certification;
   if (record.lastAirDate) extras.lastAirDate = record.lastAirDate;
+  if (meta.type === "series" && Array.isArray(record.seasons)) {
+    const posters = { ...(extras.seasonPosters || {}) };
+    for (const s of record.seasons) if (Number.isInteger(s.number) && s.number >= 0 && s.poster) posters[String(s.number)] = s.poster;
+    if (Object.keys(posters).length) extras.seasonPosters = posters;
+  }
   meta.app_extras = extras;
 
-  if (meta.type === "series") applyEpisodes(meta.videos, record.episodes);
+  if (meta.type === "series") {
+    applyEpisodes(meta.videos, record.episodes);
+    const posters = extras.seasonPosters || {};
+    for (const v of meta.videos || []) if (posters[String(v.season)]) v.seasonPoster = posters[String(v.season)];
+  }
   return meta;
 }
