@@ -1,6 +1,6 @@
 import { CACHE } from "./config.js";
 import { NotFoundError } from "./cinemabox.js";
-import { buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
+import { applyImdbPoster, buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
 import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
 import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
@@ -77,6 +77,8 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     meta.behaviorHints = { ...(meta.behaviorHints || {}), defaultVideoId: publicId };
     const { record, pending } = extra ? await extra : { record: null, pending: false };
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
+    const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
+    applyImdbPoster(meta, imdbId);
     return { meta, complete: !pending };
   }
 
@@ -101,5 +103,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   meta.id = publicId;
   const { record, pending } = extra ? await extra : { record: null, pending: false };
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
+  const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
+  applyImdbPoster(meta, imdbId);
   return { meta, complete: discovery.complete && episodesComplete && !pending };
 }

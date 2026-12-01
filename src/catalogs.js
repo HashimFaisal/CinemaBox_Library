@@ -20,7 +20,7 @@ import {
 import { cardsBatch, loadCards } from "./cards.js";
 import { addHoles, indexedEntries, mixedEntries, reportGone } from "./catindex.js";
 import { canonicalId } from "./ids.js";
-import { addonType, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
+import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -361,8 +361,10 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   for (const m of metas) {
     const n = parseContentId(m.id);
     if (!n) continue;
-    const link = links.get(`${m.type}:${n}`);
-    if (!link || stale.has(`${m.type}:${n}`)) missing.push([m.type, n]);
+    const key = `${m.type}:${n}`;
+    const link = links.get(key);
+    if (!link || stale.has(key)) missing.push([m.type, n]);
+    else applyImdbPoster(m, link.imdb);
     const id = canonicalId(n, link);
     // One card per id (a stale link could repeat an id on the same page).
     m.id = seen.has(id) ? `cbx_${n}` : id;
