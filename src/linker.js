@@ -236,3 +236,112 @@ export async function linkTitle(tmdb, facts) {
     evidence: { castOverlap: best.overlap, yearDiff: best.yearDiff, cbxCast: facts.cast.length, candidates: titled.length, matched: best.matched, linker: LINKER_VERSION },
   };
 }
+
+// ---- OMDb (second enrichment source) -----------------------------------------
+//
+// Used when TMDB has no verified match (and to find the IMDb id of a TMDB
+// link without one). OMDb holds IMDb titles in Latin script, so only the Latin
+// searches of the title plan are sent. A candidate must pass the same rules as
+// a TMDB candidate (title, type, year, cast, runtime; exactly one may pass).
+// OMDb lists only the top-billed actors, so the cast rule compares those.
+
+const omdbYear = (y) => {
+  const m = /^(\d{4})(?:\s*[–-]\s*(\d{4})?)?/.exec(String(y || ""));
+  return m ? { first: Number(m[1]), last: m[2] ? Number(m[2]) : /[–-]/.test(String(y)) ? 9999 : Number(m[1]) } : { first: null, last: null };
+};
+const omdbActors = (record) =>
+  String(record?.Actors || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s && !/^N\/A$/i.test(s));
+const omdbMinutes = (record) => {
+  const m = /(\d+)\s*min/i.exec(String(record?.Runtime || ""));
+  return m ? Number(m[1]) : null;
+};
+
+// Returns { imdbId, record, method, evidence } or { none: true, reason }.
+// `record` is the full OMDb record of the linked title.
+export async function linkOmdb(omdb, facts) {
+  if (!omdb) return { none: true, reason: "omdb_disabled" };
+  const kind = facts.type === "movie" ? "movie" : "series";
+  const plan = titlePlan(facts.title);
+  if (plan.empty) return { none: true, reason: "no_title" };
+  const queries = [...new Set(plan.searches.filter((s) => s.lang === "en-US" && hasLatin(s.q)).map((s) => s.q))].slice(0, 3);
+  if (!queries.length) return { none: true, reason: "omdb_no_latin_title" };
+
+  const byId = new Map();
+  const collect = (list) => {
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!/^tt\d+$/.test(String(r?.imdbID || "")) || (r.Type && r.Type !== kind)) continue;
+      const entry = byId.get(r.imdbID) || { id: r.imdbID, names: new Set(), years: omdbYear(r.Year) };
+      for (const v of titleVariants(r.Title)) entry.names.add(v);
+      byId.set(r.imdbID, entry);
+    }
+  };
+  // The year narrows common titles; without a hit the search runs without it
+  // (one year apart is accepted with shared cast, and series run for years).
+  for (const q of queries) {
+    if (facts.year) collect(await omdb.search(q, kind, facts.year));
+    if (![...byId.values()].some((c) => plan.match(c.names))) collect(await omdb.search(q, kind));
+  }
+  const titled = [...byId.values()].map((c) => ({ ...c, matched: plan.match(c.names) })).filter((c) => c.matched);
+  if (!titled.length) return { none: true, reason: "omdb_no_title_match" };
+
+  const scored = titled
+    .map((c) => ({ ...c, yearDiff: facts.year && c.years.first ? Math.abs(c.years.first - facts.year) : null }))
+    .filter((c) => kind === "series" || c.yearDiff === null || c.yearDiff <= 1)
+    .sort((a, b) => (a.yearDiff ?? 99) - (b.yearDiff ?? 99))
+    .slice(0, ENRICH.maxCandidates);
+  if (!scored.length) return { none: true, reason: "omdb_year_mismatch" };
+
+  const latin = isLatinCast(facts.cast);
+  const records = await Promise.all(scored.map((c) => omdb.byImdb(c.id)));
+  const accepted = [];
+  scored.forEach((c, i) => {
+    const record = records[i];
+    if (!record) return;
+    const overlap = facts.cast.length ? castOverlap(facts.cast, omdbActors(record)) : 0;
+    const strong = overlap >= 2 || (overlap >= 1 && facts.cast.length <= 2);
+    const castOk = !latin || overlap >= 1;
+    let method = "";
+    if (kind === "movie") {
+      const runtime = omdbMinutes(record);
+      const runtimeOk = !facts.runtime || !runtime || Math.abs(facts.runtime - runtime) <= 15 || overlap >= 2;
+      if (c.yearDiff === 0 && castOk && runtimeOk) method = "title+year";
+      else if (c.yearDiff === 1 && strong && runtimeOk) method = "title+year±1+cast";
+      else if (c.yearDiff === null && strong && runtimeOk) method = "title+cast";
+    } else {
+      const { first, last } = omdbYear(record.Year);
+      const inRun = facts.year && first && facts.year >= first && facts.year <= last;
+      if (c.yearDiff === 0 && castOk) method = "title+year";
+      else if (inRun && strong) method = "title+run+cast";
+      else if (!facts.year && strong) method = "title+cast";
+    }
+    if (method) accepted.push({ imdbId: c.id, record, method: `omdb:${c.matched === "title" ? method : `${c.matched}-${method}`}`, overlap, yearDiff: c.yearDiff, matched: c.matched });
+  });
+  if (!accepted.length) return { none: true, reason: latin ? "omdb_cast_or_year_mismatch" : "omdb_year_mismatch" };
+  accepted.sort((a, b) => b.overlap - a.overlap);
+  if (accepted.length > 1 && accepted[0].overlap === accepted[1].overlap) return { none: true, reason: "omdb_ambiguous" };
+  const best = accepted[0];
+  return {
+    imdbId: best.imdbId,
+    record: best.record,
+    method: best.method,
+    evidence: { castOverlap: best.overlap, yearDiff: best.yearDiff, cbxCast: facts.cast.length, candidates: titled.length, matched: best.matched, linker: LINKER_VERSION, source: "omdb" },
+  };
+}
+
+// An OMDb record and a TMDB title are the same work: same type, same first
+// year and one of the TMDB titles equals the OMDb title (IMDb id missing on
+// TMDB, found on OMDb).
+export function sameWork(omdbRecord, tmdbDetails, kind) {
+  if (!omdbRecord || !tmdbDetails) return false;
+  if ((kind === "movie" ? "movie" : "series") !== omdbRecord.Type) return false;
+  const year = omdbYear(omdbRecord.Year).first;
+  const tmdbYear = yearOf(tmdbDetails.release_date || tmdbDetails.first_air_date);
+  if (!year || !tmdbYear || year !== tmdbYear) return false;
+  const names = new Set();
+  for (const t of [tmdbDetails.title, tmdbDetails.name, tmdbDetails.original_title, tmdbDetails.original_name]) for (const v of titleVariants(t)) names.add(v);
+  for (const tr of tmdbDetails?.translations?.translations || []) if (tr?.iso_639_1 === "en") for (const v of titleVariants(tr.data?.title || tr.data?.name)) names.add(v);
+  return titleVariants(omdbRecord.Title).some((v) => names.has(v));
+}

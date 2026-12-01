@@ -47,8 +47,9 @@ export function ownedIds({ imdb = null, tmdb = null, ownsImdb = false, ownsTmdb 
 }
 
 // Link summary of an enrichment record (enrich.js), as stored in the registry.
+// A record linked on OMDb only (no TMDB id) is linked by its IMDb id.
 export function linkOf(record) {
-  if (!record || record.none || !validTmdb(record.ids?.tmdb)) {
+  if (!record || record.none || (!validTmdb(record.ids?.tmdb) && !validImdb(record.ids?.imdb))) {
     return { status: "none", imdb: null, tmdb: null, method: null, reason: record?.reason || null, evidence: null, linker: Number(record?.linker) || 1 };
   }
   return {
@@ -95,7 +96,7 @@ export function storeRegistry(store) {
       const r = rank ?? rankOf(dubbed);
       const xref = { cbx, type, ...(r ? { dubbed: r } : {}) };
       const [ownsTmdb, ownsImdb] = await Promise.all([
-        claimXref(store, tmdbXrefKey(tmdbKind(type), link.tmdb), xref),
+        link.tmdb ? claimXref(store, tmdbXrefKey(tmdbKind(type), link.tmdb), xref) : false,
         link.imdb ? claimXref(store, imdbXrefKey(link.imdb), xref) : false,
       ]);
       const owned = ownedIds({ imdb: link.imdb, tmdb: link.tmdb, ownsImdb, ownsTmdb });

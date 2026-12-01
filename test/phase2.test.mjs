@@ -102,7 +102,9 @@ d1test("Turkish series: the three CinemaBox copies link to one work, the origina
   // Meta of the work under tt (what Nuvio asks) is the original, with tt:S:E episodes.
   const meta = (await (await get(addon, "/meta/series/tt48685065.json")).json()).meta;
   assert.equal(meta.id, "tt48685065");
-  assert.match(meta.name, /Çiçekçi Kız/);
+  // The name is the enrichment title now (3.1.0); the copy is told by its cbx id.
+  assert.match(meta.description, /title\.html\?type=series&id=cbx_43276/);
+  assert.equal(meta.name, "بائعة الزهور");
 });
 
 d1test("Phase 1 rows: an Arabic-only copy that owns tt gives it to the original after republish", async () => {
