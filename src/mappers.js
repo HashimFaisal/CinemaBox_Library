@@ -168,7 +168,7 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
 // registry or the enrichment record. Keep the current poster as wsrv's fallback.
 export function applyImdbPoster(meta, imdbId) {
   const id = typeof imdbId === "string" ? imdbId.trim() : "";
-  if (!meta || !/^tt\\d{5,}$/.test(id)) return meta;
+  if (!meta || !/^tt[0-9]{5,}$/.test(id)) return meta;
   const url = `https://btttr.cc/poster-a/imdb/poster-default/${id}.jpg`;
   const fallback = cleanUrl(meta.poster) || url;
   const width = IMAGE_WIDTH.poster;
