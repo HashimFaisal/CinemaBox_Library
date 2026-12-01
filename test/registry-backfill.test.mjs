@@ -18,10 +18,11 @@ test("recent mode gives both series and movies a turn", async () => {
 test("popular and full alternate types instead of starving movies", async () => {
   const calls = [];
   await runBackfill({
-    modes: ["popular", "full"], budget: 100, deadline: Infinity,
+    modes: ["popular", "full"], budget: 240, deadline: Infinity,
     step: async (type, mode) => {
       calls.push(`${mode}/${type}`);
-      return response(20, { wrapped: calls.length >= 6 });
+      const turnsForType = calls.filter((x) => x === `${mode}/${type}`).length;
+      return response(20, { wrapped: turnsForType >= 3 });
     },
   });
   assert.deepEqual(calls.slice(0, 6), [
