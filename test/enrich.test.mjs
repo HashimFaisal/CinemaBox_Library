@@ -52,7 +52,7 @@ test("movie with budget, revenue and crew: verified link and full metadata", asy
   assert.ok(m.description.startsWith("نبذة"), "enrichment overview first");
   assert.ok(!m.description.includes("وصف سينمابوكس"), "CinemaBox description is only a fallback");
   assert.equal(m.name, "المنتقمون: نهاية اللعبة", "enrichment title");
-  assert.equal(new URL(m.poster).searchParams.get("url"), "https://btttr.cc/poster-a/imdb/poster-default/tt4154796.jpg", "BTTTR poster from verified IMDb id");
+  assert.equal(new URL(m.poster).searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt4154796.jpg?rs=IM", "BTTTR poster from verified IMDb id");
   assert.equal(new URL(m.poster).searchParams.get("default"), "https://image.tmdb.org/t/p/w500/endgame.jpg", "enrichment poster remains the fallback");
   assert.match(m.description, /الميزانية: \$356,000,000/);
   assert.match(m.description, /الإيرادات العالمية \(الإجمالي\): \$2,799,439,100/);
