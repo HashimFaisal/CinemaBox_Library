@@ -1,4 +1,5 @@
 import { tmdbImage } from "./tmdb.js";
+import { Resvg } from "@cf-wasm/resvg";
 
 const IMAGE_TIMEOUT_MS = 6000;
 const MAX_IMAGE_BYTES = 2_000_000;
@@ -126,10 +127,12 @@ export async function renderPosterImage({ tmdb, type, scheme, id, fallbackUrl = 
     rating: Number.isFinite(tmdbRating) && tmdbRating > 0 ? tmdbRating : safeRating,
     votes: Number(details.vote_count),
   });
-  return new Response(svg, {
+  const renderer = await Resvg.async(svg, { fitTo: { mode: "width", value: 342 } });
+  const png = renderer.render().asPng();
+  return new Response(png, {
     status: 200,
     headers: {
-      "Content-Type": "image/svg+xml; charset=utf-8",
+      "Content-Type": "image/png",
       "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
       "X-Content-Type-Options": "nosniff",
     },
