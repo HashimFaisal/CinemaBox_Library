@@ -10,9 +10,11 @@ test("verified IMDb id selects BTTTR and preserves the existing poster as fallba
 
   const result = new URL(meta.poster);
   assert.equal(result.origin, "https://wsrv.nl");
-  assert.equal(result.searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt1234567.jpg");
+  const btttr = new URL(result.searchParams.get("url"));
+  assert.equal(btttr.origin, "https://btttr.cc");
+  assert.equal(btttr.pathname, "/poster-qa/imdb/poster-default/tt1234567.jpg");
+  assert.equal(btttr.searchParams.get("rs"), "IM");
   assert.equal(result.searchParams.get("default"), ORIGINAL);
-  assert.equal(result.searchParams.get("rs"), "IM");
   assert.equal(meta.posterShape, "poster");
 });
 
@@ -28,6 +30,7 @@ test("a verified IMDb id can provide a BTTTR poster when no original poster exis
   const meta = {};
   applyImdbPoster(meta, "tt7654321");
   const result = new URL(meta.poster);
-  assert.equal(result.searchParams.get("url"), "https://btttr.cc/poster-qa/imdb/poster-default/tt7654321.jpg");
-  assert.equal(result.searchParams.get("default"), "https://btttr.cc/poster-qa/imdb/poster-default/tt7654321.jpg");
+  const btttrUrl = "https://btttr.cc/poster-qa/imdb/poster-default/tt7654321.jpg?rs=IM";
+  assert.equal(result.searchParams.get("url"), btttrUrl);
+  assert.equal(result.searchParams.get("default"), btttrUrl);
 });
