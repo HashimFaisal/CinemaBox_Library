@@ -169,7 +169,7 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
 export function applyImdbPoster(meta, imdbId) {
   const id = typeof imdbId === "string" ? imdbId.trim() : "";
   if (!meta || !/^tt[0-9]{5,}$/.test(id)) return meta;
-  const url = `https://btttr.cc/poster-a/imdb/poster-default/${id}.jpg`;
+  const url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
   const fallback = cleanUrl(meta.poster) || url;
   const width = IMAGE_WIDTH.poster;
   meta.poster = proxied(url, `w=${width}&we`, fallback, imageQuality("poster"));
