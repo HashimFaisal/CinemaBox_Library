@@ -2,7 +2,7 @@
 // Rules follow the Nuvio Enhanced parsers: scalar fields are always strings
 // (or omitted), genres is an array of strings, episodes have integer season/episode.
 
-import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH, imageQuality } from "./config.js";
+import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH, IMDB_POSTER_TEMPLATE, imageQuality } from "./config.js";
 import { ltr } from "./text.js";
 
 const TYPE_MAP = { MOVIE: "movie", SERIES: "series" };
@@ -164,25 +164,24 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
   return url;
 }
 
-// Use BTTTR's IMDb poster when a verified IMDb id is available. If the
-// registry has only a verified TMDB id, use BetterPosters' native TMDB route
-// (movie-N / series-N) instead of guessing an IMDb id. Keep CinemaBox's image
-// as wsrv's fallback in both cases.
-export function applyImdbPoster(meta, imdbId, tmdbId = null) {
-  if (!meta) return meta;
+const IMDB_ID = /^tt[0-9]{5,}$/;
+
+// Poster URL of a verified IMDb id, or "" (never guessed: malformed ids give "").
+export function imdbPosterUrl(imdbId) {
   const id = typeof imdbId === "string" ? imdbId.trim() : "";
-  let url = "";
-  if (/^tt[0-9]{5,}$/.test(id)) {
-    url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
-  } else {
-    const numericTmdb = typeof tmdbId === "string" && tmdbId.trim() ? Number(tmdbId) : tmdbId;
-    const kind = meta.type === "movie" ? "movie" : meta.type === "series" ? "series" : "";
-    if (!kind || !Number.isSafeInteger(numericTmdb) || numericTmdb <= 0) return meta;
-    url = `https://btttr.cc/poster-qa/tmdb/poster-default/${kind}-${numericTmdb}.jpg?rs=IM`;
-  }
-  const fallback = cleanUrl(meta.poster) || url;
-  const width = IMAGE_WIDTH.poster;
-  meta.poster = proxied(url, `w=${width}&we`, fallback, imageQuality("poster"));
+  return IMDB_ID.test(id) ? IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id) : "";
+}
+
+// Central poster source for every catalog card (catalogs.js) and every title
+// page (meta.js). A verified IMDb id selects IMDB_POSTER_TEMPLATE, published
+// directly (see config.js). Without one nothing is guessed: the title keeps
+// its existing poster chain (CinemaBox list/details image, enrichment poster,
+// background crop through wsrv). Only poster / posterShape are touched.
+export function applyImdbPoster(meta, imdbId) {
+  if (!meta) return meta;
+  const url = imdbPosterUrl(imdbId);
+  if (!url) return meta;
+  meta.poster = url;
   meta.posterShape = "poster";
   return meta;
 }

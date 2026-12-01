@@ -78,8 +78,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     const { record, pending } = extra ? await extra : { record: null, pending: false };
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
-    const tmdbId = record?.ids?.tmdb || (/^tmdb:(\d+)$/.exec(publicId)?.[1] || null);
-    applyImdbPoster(meta, imdbId, tmdbId);
+    applyImdbPoster(meta, imdbId);
     return { meta, complete: !pending };
   }
 
@@ -105,7 +104,6 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   const { record, pending } = extra ? await extra : { record: null, pending: false };
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
-  const tmdbId = record?.ids?.tmdb || (/^tmdb:(\d+)$/.exec(publicId)?.[1] || null);
-  applyImdbPoster(meta, imdbId, tmdbId);
+  applyImdbPoster(meta, imdbId);
   return { meta, complete: discovery.complete && episodesComplete && !pending };
 }

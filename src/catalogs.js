@@ -364,7 +364,7 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
     const key = `${m.type}:${n}`;
     const link = links.get(key);
     if (!link || stale.has(key)) missing.push([m.type, n]);
-    else applyImdbPoster(m, link.imdb, link.tmdb);
+    else applyImdbPoster(m, link.imdb);
     const id = canonicalId(n, link);
     // One card per id (a stale link could repeat an id on the same page).
     m.id = seen.has(id) ? `cbx_${n}` : id;

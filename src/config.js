@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.1.1";
+export const ADDON_VERSION = "3.2.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -112,6 +112,13 @@ export const IMAGE_WIDTH = {
   photo: 240,
 };
 export const IMAGE_QUALITY = { poster: 75 };
+// IMDb poster source: the single place used by every catalog card and every
+// title page (applyImdbPoster in mappers.js). {imdb_id} is replaced with a
+// verified IMDb id (tt...). The URL is published as is, not through
+// IMAGE_PROXY: wsrv.nl rejects btttr.cc ("Domain or TLD blocked by policy"),
+// so a proxied BTTTR poster would never reach Nuvio. Titles without a
+// verified IMDb id keep the library's own poster chain (CinemaBox / TMDB).
+export const IMDB_POSTER_TEMPLATE = "https://btttr.cc/poster-q/imdb/poster-default/{imdb_id}.jpg";
 export const DEFAULT_IMAGE_QUALITY = 80;
 export const imageQuality = (kind) => IMAGE_QUALITY[kind] || DEFAULT_IMAGE_QUALITY;
 
