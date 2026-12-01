@@ -371,8 +371,13 @@ async function sourceMatches(client, store, source, q, ctx) {
     return { items: found.items.filter((r) => ids.has(Number(r.id))), complete: found.complete };
   }
   const params = source.params || {};
-  const found = await searchCandidates(client, store, source.type, q, searchFilters(params));
-  if (!isRanked(params) && !params.pages && !params.years && !params.strict) return found;
+  // Genre rows: CinemaBox's genre filter misses the recently added titles (see
+  // GENRE_GAP), so the search is not filtered by genre and the row's own
+  // titles (its index, completed from the details) are kept.
+  const filters = searchFilters(params);
+  if (params.genre) delete filters.genre;
+  const found = await searchCandidates(client, store, source.type, q, filters);
+  if (!params.genre && !isRanked(params) && !params.pages && !params.years && !params.strict) return found;
   // Ranked rows hold only part of the filtered list, strict rows leave some of
   // its titles out: keep the row's titles.
   const members = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: source.type, params });

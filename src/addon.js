@@ -233,7 +233,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const type = parts[2];
     const ids = stripJson(parts[3]).split(",").map(Number);
     if ((type !== "movie" && type !== "series") || !ids.length || ids.length > 1000 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    return json(await indexYears(client, fanout, ids), 200, 0);
+    return json(await indexYears(client, fanout, ids, { withInfo: searchParams.get("info") === "1" }), 200, 0);
   }
   if (parts[1] === "enrich" && parts.length === 4) {
     const type = parts[2];

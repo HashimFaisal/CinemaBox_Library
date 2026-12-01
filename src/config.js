@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.3.0";
+export const ADDON_VERSION = "3.4.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -51,6 +51,24 @@ export const LINK_ENRICH_PER_PAGE = 4;
 // release year newest first (unknown years last) and stored in segments. Pages
 // are then served from the index: exact offsets, no duplicates between pages,
 // no short pages, and the year on the card is the year used for the order.
+// CinemaBox's genre filter (/search?genre=) stopped tagging the titles added
+// after about id 39430 (checked for Horror, Action, Comedy, Drama, Thriller,
+// movies and series: from that id down the genre list matches the details
+// genres exactly; above it almost no title is listed although the details carry
+// the genre). Every genre list is therefore completed with the recently added
+// titles above fromId whose details genres include the genre.
+export const GENRE_GAP = {
+  // Recently added titles with an id above this are checked (margin below 39430).
+  fromId: 39000,
+  // Upstream pages (INDEX.pageSize) of the recently added list read per round,
+  // and the hard stop.
+  pagesPerRound: 30,
+  maxPages: 150,
+  // Ranked / current-year blocks re-sorted with the added titles: maximum ids
+  // whose details are read for that.
+  maxResortIds: 3000,
+};
+
 export const INDEX = {
   // Upstream page size used while reading a list.
   pageSize: 100,

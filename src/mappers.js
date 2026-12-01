@@ -110,7 +110,12 @@ export function cardFromDetails(details) {
   const title = cleanText(info.title);
   if (title) card.title = title;
   const released = parseReleaseDate(info.release_date);
-  if (released) card.year = released.getUTCFullYear();
+  if (released) {
+    card.year = released.getUTCFullYear();
+    card.released = released.getTime();
+  }
+  const views = Number(info.views);
+  if (Number.isFinite(views) && views > 0) card.views = views;
   for (const [key, field] of [["image", "image"], ["background", "background_image"], ["logo", "logo"]]) {
     const url = cleanUrl(info[field]);
     if (url) card[key] = url;

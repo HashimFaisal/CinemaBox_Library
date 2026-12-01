@@ -17,7 +17,7 @@
 //   /_cbx/ixyears/{type}/{id,id,...}.json         years / gone flags from the details
 //   /_cbx/ixinfo/{type}/{key}.json               header only (audit)
 
-import { CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, INDEX, PAGE_SIZE } from "./config.js";
+import { CARD_BATCH, cardHasGenre, DISCOVER_CATALOGS, DISCOVER_OPTIONS, GENRE_GAP, HOME_CATALOGS, INDEX, PAGE_SIZE } from "./config.js";
 import { cardsBatch } from "./cards.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
@@ -66,8 +66,15 @@ function indexableLists() {
     for (const o of DISCOVER_OPTIONS[c.id] || []) if (o.kind === "list") add(c.type, o.params);
   }
   for (const type of ["movie", "series"]) add(type, {});
+  // Recently added list read by every genre list (see genreGap).
+  for (const { type, params } of [...out.values()]) if (params.genre) add(type, gapParams(params));
   return out;
 }
+// Recently added list of the same type (and category) as a genre list.
+export const gapParams = (params) => ({
+  ...(params.categoryId !== undefined && params.categoryId !== null ? { categoryId: params.categoryId } : {}),
+  sort: "created_at",
+});
 const LISTS = indexableLists();
 
 export function lookupList(type, key) {
@@ -151,15 +158,20 @@ export async function indexPages(client, type, params, from, to) {
 
 // Years (0 = unknown) and gone flags of titles, from their details records.
 // Uses the cached card batches (/_cbx/cards) when fanout is available.
-export async function indexYears(client, fanout, ids) {
+// withInfo: also returns info { id: { g: genres, v: views, r: released ms } }.
+export async function indexYears(client, fanout, ids, { withInfo = false } = {}) {
   const years = {};
   const gone = [];
+  const info = {};
   let complete = true;
   const take = (cards) => {
     for (const [id, card] of Object.entries(cards || {})) {
       if (!card || typeof card !== "object") continue;
       if (card.gone) gone.push(Number(id));
-      else years[id] = listYear(card.year);
+      else {
+        years[id] = listYear(card.year);
+        if (withInfo) info[id] = { g: Array.isArray(card.genres) ? card.genres : [], v: Number(card.views) || 0, r: Number(card.released) || 0 };
+      }
     }
   };
   const batches = [];
@@ -188,7 +200,7 @@ export async function indexYears(client, fanout, ids) {
     }
   }
   for (const id of sorted) if (!(String(id) in years) && !gone.includes(id)) complete = false;
-  return { years, gone, complete };
+  return withInfo ? { years, gone, info, complete } : { years, gone, complete };
 }
 
 // ---- ordering -----------------------------------------------------------------
@@ -276,6 +288,133 @@ export function newestFirst(entries) {
     .map((e, i) => [e, i])
     .sort((a, b) => (b[0][1] || 0) - (a[0][1] || 0) || a[1] - b[1])
     .map(([e]) => e);
+}
+
+// ---- genre gap ----------------------------------------------------------------
+
+// Recently added titles (same type and category as the genre list) with an id
+// above GENRE_GAP.fromId, read in rounds until the list goes below that id.
+// Returns { ids, years, complete }.
+async function gapRecent(client, fanout, type, params) {
+  const rp = gapParams(params);
+  const rkey = indexKey(rp);
+  const ids = [];
+  const years = [];
+  let complete = true;
+  let reached = false;
+  for (let from = 1; from <= GENRE_GAP.maxPages && !reached; from += GENRE_GAP.pagesPerRound) {
+    const to = Math.min(from + GENRE_GAP.pagesPerRound - 1, GENRE_GAP.maxPages);
+    let part = null;
+    if (!fanout) part = await indexPages(client, type, rp, from, to);
+    else {
+      try {
+        const res = await fanout(`/_cbx/ixpages/${type}/${rkey}/${from}-${to}.json`);
+        const body = res && res.ok ? await res.json() : null;
+        if (body && Array.isArray(body.ids)) part = body;
+      } catch {
+        part = null;
+      }
+    }
+    if (!part) return { ids, years, complete: false };
+    for (let i = 0; i < part.ids.length; i++) {
+      if (part.ids[i] > GENRE_GAP.fromId) {
+        ids.push(part.ids[i]);
+        years.push(part.years[i] || 0);
+      } else reached = true;
+    }
+    if (!part.complete) return { ids, years, complete: false };
+    if (part.end) reached = true;
+  }
+  return { ids, years, complete: complete && reached };
+}
+
+// Details records (years, gone, genres, views, release date) of ids, through
+// the /_cbx/ixyears children. Ids are sorted ascending so the chunks (and the
+// cached card batches inside them) stay the same while new titles are added.
+async function gapInfo(client, fanout, type, ids) {
+  const sorted = [...new Set(ids)].sort((a, b) => a - b);
+  const chunks = [];
+  for (let i = 0; i < sorted.length; i += INDEX.idsPerYearChild) chunks.push(sorted.slice(i, i + INDEX.idsPerYearChild));
+  const results = await mapLimit(chunks, INDEX.childConcurrency, async (chunk) => {
+    if (!fanout) return indexYears(client, null, chunk, { withInfo: true });
+    try {
+      const res = await fanout(`/_cbx/ixyears/${type}/${chunk.join(",")}.json?info=1`);
+      const body = res && res.ok ? await res.json() : null;
+      return body && body.info ? body : { years: {}, gone: [], info: {}, complete: false };
+    } catch {
+      return { years: {}, gone: [], info: {}, complete: false };
+    }
+  });
+  const out = { years: {}, gone: new Set(), info: {}, complete: true };
+  for (const r of results) {
+    if (!r.complete) out.complete = false;
+    Object.assign(out.years, r.years);
+    Object.assign(out.info, r.info);
+    for (const id of r.gone || []) out.gone.add(Number(id));
+  }
+  return out;
+}
+
+// Completes a genre list with the recently added titles CinemaBox's genre
+// filter does not list (GENRE_GAP): every title above fromId whose details
+// genres include the list's genre is added (newest added first). The release
+// years touched by added titles are re-sorted afterwards (resortBlocks): by
+// views for most-viewed lists, by release date for the other lists (current
+// and previous year only: those are the blocks users look at first).
+async function genreGap({ client, fanout, type, params, entries, goneSet, year }) {
+  const recent = await gapRecent(client, fanout, type, params);
+  const listed = new Set(entries.map((e) => e[0]));
+  const ids = recent.ids.filter((id) => !goneSet.has(id));
+  const info = ids.length ? await gapInfo(client, fanout, type, ids) : { years: {}, gone: new Set(), info: {}, complete: true };
+  let complete = recent.complete && info.complete;
+  const listYearOf = new Map(recent.ids.map((id, i) => [id, recent.years[i]]));
+  const added = [];
+  for (const id of [...new Set(ids)].sort((a, b) => b - a)) {
+    if (listed.has(id) || info.gone.has(id)) continue;
+    const rec = info.info[id];
+    if (!rec || !cardHasGenre({ genres: rec.g }, params.genre)) continue;
+    added.push([id, info.years[id] || listYearOf.get(id) || 0]);
+  }
+  const out = { entries: entries.concat(added), added: added.length, complete, resort: null };
+  const byViews = params.sort === "views";
+  if (!added.length || (isRanked(params) && !(byViews && params.newest))) return out;
+  const yearsTouched = new Set(added.map((e) => e[1]).filter((y) => y && (byViews || y >= year - 1)));
+  if (!yearsTouched.size) return out;
+  const keyOf = (rec) => (byViews ? rec.v : rec.r) || 0;
+  const key = new Map();
+  for (const [id] of added) key.set(id, keyOf(info.info[id]));
+  const need = entries.filter((e) => yearsTouched.has(e[1]) && !info.info[e[0]]).map((e) => e[0]);
+  for (const e of entries) if (yearsTouched.has(e[1]) && info.info[e[0]]) key.set(e[0], keyOf(info.info[e[0]]));
+  if (need.length > GENRE_GAP.maxResortIds) return out;
+  if (need.length) {
+    const more = await gapInfo(client, fanout, type, need);
+    if (!more.complete) {
+      out.complete = false;
+      return out;
+    }
+    for (const id of need) if (more.info[id]) key.set(id, keyOf(more.info[id]));
+  }
+  out.resort = { years: yearsTouched, key };
+  return out;
+}
+
+// Re-sorts the (contiguous) blocks of the given release years by key,
+// descending; ties keep their order.
+export function resortBlocks(entries, years, key) {
+  const out = entries.slice();
+  let i = 0;
+  while (i < out.length) {
+    const y = out[i][1];
+    let j = i;
+    while (j < out.length && out[j][1] === y) j++;
+    if (y && years.has(y)) {
+      const block = out.slice(i, j).map((e, n) => [e, n]);
+      block.sort((a, b) => (key.get(b[0][0]) || 0) - (key.get(a[0][0]) || 0) || a[1] - b[1]);
+      for (let n = 0; n < block.length; n++) out[i + n] = block[n][0];
+    }
+    i = j;
+  }
+  return out;
 }
 
 // ---- build ----------------------------------------------------------------------
@@ -389,12 +528,24 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
   entries = entries.filter((e) => !goneSet.has(e[0]));
   const gone = before - entries.length;
 
+  // Genre lists: add the recent titles CinemaBox's genre filter misses.
+  let gapAdded = 0;
+  let resort = null;
+  if (params.genre) {
+    const gap = await genreGap({ client, fanout, type, params, entries, goneSet, year });
+    if (!gap.complete) complete = false;
+    entries = gap.entries;
+    gapAdded = gap.added;
+    resort = gap.resort;
+  }
+
   if (Number(params.years) > 0) {
     const from = year - Number(params.years) + 1;
     entries = entries.filter((e) => e[1] >= from && e[1] <= year + 1);
   }
   if (!ranked) entries = orderEntries(entries);
   else if (params.newest) entries = newestFirst(entries);
+  if (resort) entries = resortBlocks(entries, resort.years, resort.key);
   const head = {
     v: V,
     type,
@@ -410,6 +561,7 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     duplicates,
     gone,
     verified,
+    gapAdded,
     unknownYear: entries.filter((e) => !e[1]).length,
     segSize: INDEX.segmentSize,
     segments: Math.ceil(entries.length / INDEX.segmentSize),

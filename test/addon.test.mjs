@@ -716,7 +716,8 @@ test("genre browsing lists the genre newest first and pages with skip", async ()
     assert.equal(res.status, 200);
     assert.equal(body.metas.length, 50);
     assert.equal(body.metas[0].id, type === "series" ? "cbx_6051" : "cbx_5051");
-    assert.ok(seen.length > 0 && seen.every((q) => q.genre === "Horror" && q.sort === "release_date"));
+    const listed = seen.filter((q) => q.sort !== "created_at"); // recently added: genre gap check
+    assert.ok(listed.length > 0 && listed.every((q) => q.genre === "Horror" && q.sort === "release_date"));
     const last = await get(addon, `/catalog/${type}/${id}/genre=${horror}&skip=100.json`);
     assert.equal(last.body.metas.length, 30);
   }

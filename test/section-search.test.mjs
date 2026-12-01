@@ -40,7 +40,7 @@ function upstream(lists, details, collections = {}) {
       const m = /^shows\/shows\/dynamic\/(\d+)$/.exec(path);
       const d = m && details[m[1]];
       if (!d || d.gone) return new Response(JSON.stringify({ message: "show not exist" }), { status: 400 });
-      body = { post_info: { id: Number(m[1]), type: d.type, title: d.title || `T${m[1]}`, release_date: d.year ? ms(d.year) : "0", ...(d.genres ? { genres: d.genres } : {}) }, sections: [] };
+      body = { post_info: { id: Number(m[1]), type: d.type, title: d.title || `T${m[1]}`, release_date: d.year ? ms(d.year) : "0", ...(d.genres ? { genres: d.genres } : {}), ...(d.views ? { views: d.views } : {}) }, sections: [] };
     }
     return new Response(JSON.stringify(body), { status: 200 });
   };
@@ -150,7 +150,7 @@ test("search in a ranked row keeps only the titles of that row (window of years 
   const B = item(2, "MOVIE", "Old Love", 2010);
   const C = item(3, "MOVIE", "Love Unranked", 2024);
   const D = item(4, "MOVIE", "Scream", 2025);
-  const up = upstream({ "MOVIE|gHorror": [A, B, C, D], "MOVIE|gHorror|views": [A, B, D] }, details);
+  const up = upstream({ "MOVIE|all": [A, B, C, D], "MOVIE|gHorror": [A, B, C, D], "MOVIE|gHorror|views": [A, B, D] }, details);
   const addon = addonFor(up);
   const found = await page(addon, "movie", "cbx-popular-horror", "search=love");
   assert.deepEqual(found.map((m) => m.id), ["cbx_1"]);
@@ -212,7 +212,7 @@ test("horror series row: CinemaBox genre Horror, series only, newest release yea
   }
   list.push(item(999, "MOVIE", "Horror movie", 2026));
   details[999] = { type: "MOVIE", year: 2026 };
-  const up = upstream({ "SERIES|gHorror": list, "SERIES|all": [] }, details);
+  const up = upstream({ "SERIES|gHorror": list, "SERIES|all": list }, details);
   const addon = addonFor(up);
   const metas = await allPages(addon, "series", "cbx-series-horror");
   assert.equal(metas.length, 138, "every horror series, more than one page");
@@ -230,7 +230,8 @@ test("horror series row: CinemaBox genre Horror, series only, newest release yea
   const years = metas.map((m) => Number(m.releaseInfo));
   for (let i = 1; i < years.length; i++) assert.ok(years[i] <= years[i - 1], `order broken at ${i}`);
   assert.ok(metas.every((m) => m.name && /^\d{4}$/.test(m.releaseInfo)));
-  const calls = up.calls.filter((c) => c.startsWith("search?") && c.includes("type=SERIES"));
+  // (the recently added list is read too, for titles the genre filter misses)
+  const calls = up.calls.filter((c) => c.startsWith("search?") && c.includes("type=SERIES") && !c.includes("sort=created_at"));
   assert.ok(calls.length && calls.every((c) => new URLSearchParams(c.slice(7)).get("genre") === "Horror"));
   // search inside the horror row
   const found = await page(addon, "series", "cbx-series-horror", "search=H12");
@@ -240,4 +241,42 @@ test("horror series row: CinemaBox genre Horror, series only, newest release yea
   // the plain genre option of the browse catalog is unchanged (strict only here)
   const browse = await allPages(addon, "series", "cbx-browse-series-genre", `genre=${encodeURIComponent("رعب")}`);
   assert.equal(browse.length, 140);
+});
+
+// CinemaBox's genre filter misses the titles added after about id 39430
+// (GENRE_GAP); their details still carry the genre.
+test("genre rows include recently added titles that only their details tag with the genre", async () => {
+  const details = {
+    100: { type: "MOVIE", year: 2025, genres: ["رعب"], views: 500 },
+    101: { type: "MOVIE", year: 2026, genres: ["رعب"], views: 50 },
+    39500: { type: "MOVIE", year: 2026, genres: ["غموض", "رعب"], views: 1000 },
+    39501: { type: "MOVIE", year: 2026, genres: [" Horror"], views: 10 },
+    39502: { type: "MOVIE", year: 2026, genres: ["دراما"], views: 9000 },
+    39503: { type: "MOVIE", year: 2025, genres: ["رعب"], views: 100 },
+    39504: { type: "MOVIE", gone: true },
+    38000: { type: "MOVIE", year: 2026, genres: ["رعب"], views: 99999 },
+  };
+  const A = item(100, "MOVIE", "Old Horror", 2025);
+  const B = item(101, "MOVIE", "Listed Horror", 2026);
+  const recent = [39504, 39503, 39502, 39501, 39500].map((id) => item(id, "MOVIE", `New ${id}`, details[id].year || 2026));
+  recent.push(item(38000, "MOVIE", "Below cutoff", 2026), B, A);
+  const up = upstream({
+    "MOVIE|gHorror": [B, A],
+    "MOVIE|gHorror|views": [A, B],
+    "MOVIE|created_at": recent,
+    "MOVIE|all": [...recent],
+  }, details);
+  const addon = addonFor(up);
+  // most viewed horror row: newest year first, by views inside a year
+  const popular = await page(addon, "movie", "cbx-popular-horror");
+  assert.deepEqual(popular.map((m) => m.id), ["cbx_39500", "cbx_101", "cbx_39501", "cbx_100", "cbx_39503"]);
+  // browse genre option: the added titles too, no other genre, no gone title,
+  // nothing below the cutoff that the genre list does not have
+  const browse = await page(addon, "movie", "cbx-browse-movies-genre", `genre=${encodeURIComponent("رعب")}`);
+  assert.deepEqual(new Set(browse.map((m) => m.id)), new Set(["cbx_39500", "cbx_39501", "cbx_101", "cbx_100", "cbx_39503"]));
+  const years = browse.map((m) => Number(m.releaseInfo));
+  for (let i = 1; i < years.length; i++) assert.ok(years[i] <= years[i - 1], `order broken at ${i}`);
+  // search inside the row finds an added title
+  const found = await page(addon, "movie", "cbx-popular-horror", "search=new");
+  assert.deepEqual(new Set(found.map((m) => m.id)), new Set(["cbx_39500", "cbx_39501", "cbx_39503"]));
 });
