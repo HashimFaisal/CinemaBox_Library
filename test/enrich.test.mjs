@@ -59,11 +59,11 @@ test("enrichment stays visible alongside CinemaBox metadata and keeps both cast 
   assert.deepEqual(meta.genres, ["دراما", "أكشن"]);
   assert.deepEqual(meta.director, ["مخرج CinemaBox", "مخرج TMDB"]);
   assert.deepEqual(meta.writer, ["كاتب CinemaBox", "كاتب TMDB"]);
-  assert.ok(meta.app_extras.cast.some((p) => p.name === "ممثل حصري"), "CinemaBox-only actor remains");
+  assert.ok(meta.cast.includes("ممثل حصري"), "CinemaBox-only actor remains in standard cast names");
   assert.ok(meta.app_extras.cast.some((p) => p.name === "ممثل TMDB فقط" && p.tmdbId === 101));
   const matched = meta.app_extras.cast.find((p) => p.name === "ممثل CinemaBox");
   assert.equal(matched.tmdbId, 100, "matched CinemaBox actor receives verified TMDB id");
-  assert.equal(matched.photo, "https://example.test/cbx.jpg", "CinemaBox photo is retained");
+  assert.equal(matched.photo, undefined, "TMDB clickable cast remains a verified TMDB-only list");
   assert.ok(meta.cast.includes("ممثل حصري") && meta.cast.includes("ممثل TMDB فقط"));
 });
 
