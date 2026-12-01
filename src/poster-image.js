@@ -110,11 +110,12 @@ export async function renderPosterImage({ tmdb, type, scheme, id, fallbackUrl = 
   const companies = Array.isArray(details.production_companies) ? details.production_companies : [];
   const company = companies.find((item) => item?.name) || null;
   const logoUrl = company?.logo_path ? tmdbImage(company.logo_path, "w185") : null;
-  const posterUrl = details.poster_path ? tmdbImage(details.poster_path, "w500") : safeFallback;
-  const [poster, logo] = await Promise.all([
+  const posterUrl = details.poster_path ? tmdbImage(details.poster_path, "w500") : null;
+  const [tmdbPoster, logo] = await Promise.all([
     imageData(posterUrl, fetchImpl),
     imageData(logoUrl, fetchImpl),
   ]);
+  const poster = tmdbPoster || await imageData(safeFallback, fetchImpl);
   if (!poster) return null;
 
   const tmdbRating = Number(details.vote_average);
