@@ -72,6 +72,14 @@ export function memoryStore() {
   };
 }
 
+const stamp = (v) => (v && typeof v === "object" && typeof v.updatedAt === "string" ? Date.parse(v.updatedAt) : NaN);
+// a is newer than b (only when both carry an updatedAt).
+export function newer(a, b) {
+  const ta = stamp(a);
+  const tb = stamp(b);
+  return Number.isFinite(ta) && Number.isFinite(tb) && ta > tb;
+}
+
 // KV (global) and the edge cache together: KV keeps data across data centers,
 // the edge cache keeps it when KV write limits (free plan: 1000/day) are reached.
 function layeredStore(kv, cache) {
@@ -79,8 +87,15 @@ function layeredStore(kv, cache) {
     kind: "kv+cache",
     kv,
     edge: cache,
+    // Both layers are read together. Records written to the edge only (the
+    // backfill, or KV write limits reached) can be newer than the KV copy:
+    // the one with the later updatedAt wins, so an old KV record does not
+    // hide the current one (and trigger a new enrichment on every open).
     async get(key) {
-      return (await kv.get(key)) ?? (await cache.get(key));
+      const [fromKv, fromEdge] = await Promise.all([kv.get(key), cache.get(key)]);
+      if (fromKv == null) return fromEdge ?? null;
+      if (fromEdge == null) return fromKv;
+      return newer(fromEdge, fromKv) ? fromEdge : fromKv;
     },
     async put(key, value, ttl) {
       await Promise.all([kv.put(key, value, ttl), cache.put(key, value, ttl)]);

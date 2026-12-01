@@ -421,6 +421,8 @@ export const ENRICH = {
   // Season pages (episode names / air dates) fetched per enrichment.
   maxSeasons: 15,
   castLimit: 30,
+  // TMDB trailers kept per title (used when CinemaBox has none).
+  trailerLimit: 4,
   // People pages: credits looked up in the CinemaBox cross-reference.
   personCreditLookup: 150,
   ttl: {

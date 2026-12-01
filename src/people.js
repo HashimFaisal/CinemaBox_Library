@@ -143,9 +143,13 @@ export function buildPerson(p, now = Date.now()) {
 async function finalize(registry, record, now = new Date()) {
   const out = { ...record, age: ageAt(record.birthday, record.deathday, now) };
   const lookups = out.filmography.slice(0, ENRICH.personCreditLookup);
-  const refs = await Promise.all(
-    lookups.map((w) => (registry ? registry.resolve("tmdb", w.tmdbId, w.kind === "movie" ? "movie" : "series").catch(() => null) : null)),
-  );
+  const items = lookups.map((w) => ({ scheme: "tmdb", ext: w.tmdbId, type: w.kind === "movie" ? "movie" : "series" }));
+  let refs = [];
+  if (registry && items.length) {
+    refs = registry.resolveMany
+      ? await registry.resolveMany(items).catch(() => [])
+      : await Promise.all(items.map((it) => registry.resolve(it.scheme, it.ext, it.type).catch(() => null)));
+  }
   out.filmography = out.filmography.map((w, i) => {
     const ref = i < refs.length ? refs[i] : null;
     return ref?.cbx ? { ...w, cbxId: `cbx_${ref.cbx}` } : w;

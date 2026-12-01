@@ -627,7 +627,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
       }
     } catch (err) {
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
-      if (err instanceof UpstreamError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+      if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
       return json({ error: "internal_error" }, 500);
     }
 

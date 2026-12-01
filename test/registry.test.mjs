@@ -239,3 +239,43 @@ test("store backend: registry status and links keep the 3.0.0 response shape", a
   assert.equal(stale.size, 0);
   assert.deepEqual(await reg.status(), { backend: "store", migrated: false });
 });
+
+d1test("resolveMany: one D1 query per scheme, same answers as resolve", async () => {
+  const db = fakeD1();
+  const reg = d1Registry(db, { log: quiet });
+  await reg.publish("movie", 1, linked("tt0000001", 11));
+  await reg.publish("series", 2, linked("tt0000002", 22));
+  await reg.publish("movie", 3, linked("tt0000003", 33));
+  let queries = 0;
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    queries++;
+    return prepare(sql);
+  };
+  const items = [
+    { scheme: "tmdb", ext: 11, type: "movie" },
+    { scheme: "tmdb", ext: 22, type: "series" },
+    { scheme: "tmdb", ext: 33, type: "movie" },
+    { scheme: "tmdb", ext: 22, type: "movie" },
+    { scheme: "tmdb", ext: 99, type: "movie" },
+    { scheme: "imdb", ext: "tt0000002" },
+    { scheme: "imdb", ext: "tt0000001", type: "series" },
+  ];
+  const out = await reg.resolveMany(items);
+  assert.ok(queries <= 4, `queries: ${queries}`);
+  db.prepare = prepare;
+  const one = [];
+  for (const it of items) one.push(await reg.resolve(it.scheme, it.ext, it.type));
+  assert.deepEqual(out, one);
+  assert.deepEqual(out.slice(0, 3), [{ cbx: 1, type: "movie" }, { cbx: 2, type: "series" }, { cbx: 3, type: "movie" }]);
+  assert.deepEqual(out.slice(3), [null, null, { cbx: 2, type: "series" }, null]);
+});
+
+test("resolveMany on the store backend matches resolve", async () => {
+  const reg = storeRegistry(memoryStore());
+  await reg.publish("movie", 1, linked("tt0000001", 11));
+  assert.deepEqual(await reg.resolveMany([{ scheme: "tmdb", ext: 11, type: "movie" }, { scheme: "imdb", ext: "tt0000009" }]), [
+    { cbx: 1, type: "movie" },
+    null,
+  ]);
+});

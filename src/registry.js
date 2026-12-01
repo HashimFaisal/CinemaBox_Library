@@ -7,6 +7,7 @@
 // here; it keeps coming from CinemaBox. The registry only answers:
 //   owned(type, cbx)      -> ids the title publishes ({ imdb?, tmdb? }, {} = none)
 //   resolve(scheme, ext)  -> CinemaBox title that owns an external id
+//   resolveMany(items)    -> resolve() of several ids in one round trip
 //   publish(...)          -> records the verified link of a title (atomic)
 //
 // Backends:
@@ -88,6 +89,10 @@ export function storeRegistry(store) {
       if (!ref?.cbx || !TYPES.has(ref.type) || (type && ref.type !== type)) return null;
       return { cbx: ref.cbx, type: ref.type };
     },
+    // resolve() of several external ids: [{ scheme, ext, type }] -> results in order.
+    async resolveMany(items) {
+      return Promise.all(items.map(({ scheme, ext, type = null }) => reg.resolve(scheme, ext, type).catch(() => null)));
+    },
     async publish(type, cbx, link, { dubbed = false, rank = null } = {}) {
       if (link.status !== "linked") {
         await store.put(linkKey(type, cbx), {}, ENRICH.ttl.none);
@@ -113,6 +118,8 @@ export function storeRegistry(store) {
 // ---- D1 backend ---------------------------------------------------------------
 
 // Owned ids of the rows (type, cbx in json array), derived from both tables.
+const RESOLVE_MANY_SQL = "SELECT ext, type, cbx FROM claims WHERE scheme = ?1 AND ext IN (SELECT value FROM json_each(?2))";
+
 const OWNED_SQL = `
 SELECT t.type AS type, t.cbx AS cbx, t.status AS status, t.imdb AS imdb, t.tmdb AS tmdb, t.updated_at AS updated_at,
   EXISTS (SELECT 1 FROM claims c WHERE c.scheme = 'imdb' AND c.ext = t.imdb AND c.type = t.type AND c.cbx = t.cbx) AS owns_imdb,
@@ -237,6 +244,41 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
         return fallback ? fallback.resolve(scheme, ext, type) : null;
       }
       return fallback && !(await isMigrated()) ? fallback.resolve(scheme, ext, type) : null;
+    },
+    // resolve() of several external ids in one query per scheme (a person page
+    // looks up to ENRICH.personCreditLookup works; one query each would go
+    // past the D1 queries-per-invocation limit).
+    async resolveMany(items) {
+      const out = items.map(() => null);
+      const byScheme = new Map();
+      items.forEach(({ scheme, ext, type = null }, i) => {
+        const s = scheme === "imdb" ? "imdb" : tmdbScheme(type);
+        if (!byScheme.has(s)) byScheme.set(s, []);
+        byScheme.get(s).push(i);
+      });
+      try {
+        for (const [s, idx] of byScheme) {
+          const exts = [...new Set(idx.map((i) => String(items[i].ext)))];
+          const { results } = await db.prepare(RESOLVE_MANY_SQL).bind(s, JSON.stringify(exts)).all();
+          const rows = new Map((results || []).map((r) => [String(r.ext), r]));
+          for (const i of idx) {
+            const row = rows.get(String(items[i].ext));
+            const type = items[i].type || null;
+            if (row && !(type && row.type !== type)) out[i] = { cbx: row.cbx, type: row.type };
+          }
+        }
+      } catch (err) {
+        log?.error?.("registry.resolveMany", err?.message || err);
+        return fallback ? fallback.resolveMany(items) : out;
+      }
+      if (fallback && !(await isMigrated())) {
+        const missing = items.map((_, i) => i).filter((i) => !out[i]);
+        if (missing.length) {
+          const found = await fallback.resolveMany(missing.map((i) => items[i]));
+          missing.forEach((i, j) => (out[i] = found[j]));
+        }
+      }
+      return out;
     },
     // One D1 transaction: title row, release of ids no longer linked, claims,
     // then the owned ids read back inside the same transaction.
