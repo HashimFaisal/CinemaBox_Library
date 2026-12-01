@@ -179,9 +179,9 @@ export function applyImdbPoster(meta, imdbId, tmdbId = null, posterBaseUrl = "")
   // Without it, retain the previous BetterPosters behaviour for compatibility.
   let url = "";
   if (posterBaseUrl && Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
-    url = `${posterBaseUrl.replace(/\\/$/, "")}/poster/${kind}/tmdb/${numericTmdb}.svg`;
+    url = `${(posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl)}/poster/${kind}/tmdb/${numericTmdb}.svg`;
   } else if (posterBaseUrl && /^tt[0-9]{5,}$/.test(id)) {
-    url = `${posterBaseUrl.replace(/\\/$/, "")}/poster/${kind}/imdb/${id}.svg`;
+    url = `${(posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl)}/poster/${kind}/imdb/${id}.svg`;
   } else if (/^tt[0-9]{5,}$/.test(id)) {
     url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
   } else if (Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
