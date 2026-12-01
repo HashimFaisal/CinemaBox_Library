@@ -426,7 +426,7 @@ export const ENRICH = {
   // People pages: credits looked up in the CinemaBox cross-reference.
   personCreditLookup: 150,
   ttl: {
-    linked: 7 * 24 * 3600,
+    linked: 40 * 24 * 3600,
     none: 3 * 24 * 3600,
     xref: 60 * 24 * 3600,
     person: 7 * 24 * 3600,
