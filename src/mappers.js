@@ -184,7 +184,7 @@ export function applyImdbPoster(meta, imdbId, tmdbId = null, posterBaseUrl = "")
     const rating = ratingString(meta.imdbRating);
     if (rating) params.set("rating", rating);
     const query = params.toString();
-    url = `${base}/poster/${kind}/tmdb/${numericTmdb}.svg${query ? `?${query}` : ""}`;
+    url = `${base}/poster/${kind}/tmdb/${numericTmdb}.png${query ? `?${query}` : ""}`;
   } else if (posterBaseUrl && /^tt[0-9]{5,}$/.test(id)) {
     const base = posterBaseUrl.endsWith("/") ? posterBaseUrl.slice(0, -1) : posterBaseUrl;
     const params = new URLSearchParams();
@@ -193,7 +193,7 @@ export function applyImdbPoster(meta, imdbId, tmdbId = null, posterBaseUrl = "")
     const rating = ratingString(meta.imdbRating);
     if (rating) params.set("rating", rating);
     const query = params.toString();
-    url = `${base}/poster/${kind}/imdb/${id}.svg${query ? `?${query}` : ""}`;
+    url = `${base}/poster/${kind}/imdb/${id}.png${query ? `?${query}` : ""}`;
   } else if (/^tt[0-9]{5,}$/.test(id)) {
     url = `https://btttr.cc/poster-qa/imdb/poster-default/${id}.jpg?rs=IM`;
   } else if (Number.isSafeInteger(numericTmdb) && numericTmdb > 0) {
