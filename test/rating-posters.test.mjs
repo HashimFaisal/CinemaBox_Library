@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applyImdbPoster } from "../src/mappers.js";
+
+const ORIGINAL = "https://image.tmdb.org/t/p/w500/original-poster.jpg";
+
+test("verified IMDb id selects BTTTR and preserves the existing poster as fallback", () => {
+  const meta = { poster: ORIGINAL, posterShape: "poster" };
+  applyImdbPoster(meta, "tt1234567");
+
+  const result = new URL(meta.poster);
+  assert.equal(result.origin, "https://wsrv.nl");
+  assert.equal(result.searchParams.get("url"), "https://btttr.cc/poster-a/imdb/poster-default/tt1234567.jpg");
+  assert.equal(result.searchParams.get("default"), ORIGINAL);
+  assert.equal(meta.posterShape, "poster");
+});
+
+test("missing or malformed IMDb ids leave the existing poster unchanged", () => {
+  for (const id of [null, "", "tmdb:12345", "tt1234", "not-an-imdb-id"]) {
+    const meta = { poster: ORIGINAL };
+    applyImdbPoster(meta, id);
+    assert.equal(meta.poster, ORIGINAL, String(id));
+  }
+});
+
+test("a verified IMDb id can provide a BTTTR poster when no original poster exists", () => {
+  const meta = {};
+  applyImdbPoster(meta, "tt7654321");
+  const result = new URL(meta.poster);
+  assert.equal(result.searchParams.get("url"), "https://btttr.cc/poster-a/imdb/poster-default/tt7654321.jpg");
+  assert.equal(result.searchParams.get("default"), "https://btttr.cc/poster-a/imdb/poster-default/tt7654321.jpg");
+});
