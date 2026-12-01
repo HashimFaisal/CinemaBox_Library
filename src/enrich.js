@@ -16,8 +16,8 @@
 // budget) and only computed when both numbers exist.
 
 import { ENRICH } from "./config.js";
-import { isDubbed } from "./ids.js";
-import { cbxFacts, linkTitle } from "./linker.js";
+import { copyRank } from "./ids.js";
+import { LINKER_VERSION, cbxFacts, linkTitle } from "./linker.js";
 import { omdbFacts } from "./omdb.js";
 import { linkOf } from "./registry.js";
 import { tmdbImage } from "./tmdb.js";
@@ -154,6 +154,7 @@ export function buildRecord({ cbxId, type, link, omdb = null, omdbChecked = fals
     runtime: kind === "movie" ? positive(d.runtime) : positive((d.episode_run_time || [])[0]),
     countries,
     originalLanguage: displayName("language", d.original_language),
+    originalLanguageCode: str(d.original_language),
     languages: spoken.map((l) => displayName("language", l)),
     genres: (d.genres || []).map((g) => g.name).filter(Boolean),
     poster: tmdbImage(d.poster_path, "w500"),
@@ -224,7 +225,7 @@ export async function enrichTitle({ client, tmdb, omdb, store, registry, type, c
   const link = await linkTitle(tmdb, facts);
   const key = enrichKey(type, cbxId);
   if (link.none) {
-    const record = { v: RECORD_VERSION, none: true, reason: link.reason, cbxId, type, updatedAt: new Date().toISOString() };
+    const record = { v: RECORD_VERSION, none: true, reason: link.reason, linker: LINKER_VERSION, cbxId, type, updatedAt: new Date().toISOString() };
     await Promise.all([store.put(key, record, ENRICH.ttl.none), publishLink(registry, type, cbxId, record, details?.post_info?.title)]);
     return { record };
   }
@@ -242,9 +243,11 @@ export async function enrichTitle({ client, tmdb, omdb, store, registry, type, c
 // Publishes the verified link of a record to the identity registry, which
 // claims its external ids and returns the universal ids the title owns. A copy
 // whose IMDb id belongs to another title publishes none (Nuvio turns a TMDB id
-// into the same IMDb id).
+// into the same IMDb id). The copy rank (ids.js copyRank) decides which
+// CinemaBox title of the same work owns its ids: the original title, then an
+// Arabic-only title of a non-Arabic work, then a dubbed copy.
 export async function publishLink(registry, type, cbxId, record, title = "") {
-  return registry.publish(type, cbxId, linkOf(record), { dubbed: isDubbed(title) });
+  return registry.publish(type, cbxId, linkOf(record), { rank: copyRank(title, record?.none ? null : record?.originalLanguageCode) });
 }
 
 function castFromDetails(details) {

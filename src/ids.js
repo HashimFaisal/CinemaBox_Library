@@ -44,12 +44,27 @@ export function canonicalId(cbxId, link = null) {
 
 export const isDubbed = (title) => /مدبلج|dubbed/i.test(String(title || ""));
 
+// Copy rank of a CinemaBox title of a work; lower wins the external ids:
+//   0 original title, 1 Arabic-only title of a non-Arabic work, 2 dubbed copy.
+// originalLanguage: ISO 639-1 code of the work (TMDB), null when unknown
+// (then the title is treated as original, as before Phase 2).
+export const COPY_RANK = { original: 0, arabicOnly: 1, dubbed: 2 };
+export function copyRank(title, originalLanguage = null) {
+  const t = String(title || "");
+  if (isDubbed(t)) return COPY_RANK.dubbed;
+  const lang = typeof originalLanguage === "string" ? originalLanguage.toLowerCase() : "";
+  if (lang && lang !== "ar" && /[\u0600-\u06FF]/.test(t) && !/\p{Script=Latin}/u.test(t)) return COPY_RANK.arabicOnly;
+  return COPY_RANK.original;
+}
+// Rank of a stored owner (3.0.0 / Phase 1 wrote dubbed: true).
+export const rankOf = (v) => (v === true ? COPY_RANK.dubbed : Number.isInteger(Number(v)) && Number(v) > 0 ? Math.min(Number(v), 2) : 0);
+
 // Claims an external id (xref key) for a title. The current owner is kept
-// unless it is the same title, or a dubbed copy while this title is not.
+// unless it is the same title, or a copy of higher rank than this title.
 // Returns true when this title owns the id afterwards.
 export async function claimXref(store, key, xref) {
   const cur = await store.get(key);
-  if (cur?.cbx && cur.type === xref.type && cur.cbx !== xref.cbx && !(cur.dubbed && !xref.dubbed)) return false;
+  if (cur?.cbx && cur.type === xref.type && cur.cbx !== xref.cbx && !(rankOf(cur.dubbed) > rankOf(xref.dubbed))) return false;
   await store.put(key, xref, ENRICH.ttl.xref);
   return true;
 }

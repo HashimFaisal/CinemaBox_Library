@@ -1,6 +1,6 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, LINK_BATCH, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
@@ -9,13 +9,14 @@ import { resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
 import { canonicalId, parseAnyId } from "./ids.js";
 import { createRegistry, migrateStep } from "./registry.js";
-import { titleVariants } from "./linker.js";
+import { LINKER_VERSION, titleVariants } from "./linker.js";
 import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
 import { createOmdb } from "./omdb.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
-import { createStore, memoryStore } from "./store.js";
+import { createStore, memoryStore, storeParts } from "./store.js";
+import { backfillStep } from "./backfill.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -122,6 +123,13 @@ function stripJson(segment) {
 //   /_cbx/registry/migrate.json?phase=&cursor=&limit=
 //                                    imports the KV identity keys into D1 (admin
 //                                    token in the X-CBX-Admin header)
+//   /_cbx/registry/backfill.json?type=&mode=recent|full&scan=&max=
+//                                    links titles before they are opened
+//                                    (backfill.js; admin token, D1 only)
+//   /_cbx/enrich/{type}/{id}.json?refresh=1&omdb=0&edge=1
+//                                    options of the backfill (admin token):
+//                                    link again, without OMDb, record kept in
+//                                    the edge cache only (no KV write)
 async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
@@ -164,6 +172,23 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       const row = await registry.row(type, id);
       return row ? json({ title: row }, 200, 0) : json({ error: "not_found" }, 404);
     }
+    if (what === "backfill" && parts.length === 3) {
+      if (!admin?.token || admin.given !== admin.token) return null;
+      if (registry.kind !== "d1") return json({ error: "registry_not_d1" }, 409);
+      if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 409);
+      const type = searchParams.get("type") || "movie";
+      const mode = searchParams.get("mode") || "recent";
+      const result = await backfillStep({
+        registry,
+        type,
+        mode,
+        scan: Number(searchParams.get("scan")) || undefined,
+        max: Number(searchParams.get("max")) || undefined,
+        readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
+        enrichOne: (t, id, how) => backfillEnrich({ client, store, registry, sources, fanout, admin, type: t, id, ...how }),
+      });
+      return json(result, typeof result.error === "string" ? 400 : 200, 0);
+    }
     if (what === "migrate" && parts.length === 3) {
       // Disabled unless CBX_ADMIN_TOKEN is set and sent in X-CBX-Admin.
       if (!admin?.token || admin.given !== admin.token) return null;
@@ -200,6 +225,13 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(stripJson(parts[3]));
     if ((type !== "movie" && type !== "series") || !Number.isInteger(showId) || showId <= 0) return null;
     if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 404);
+    const opts = enrichOptions(searchParams);
+    if (opts) {
+      // Backfill options: admin only, and never served from the edge cache.
+      if (!admin?.token || admin.given !== admin.token) return json({ error: "forbidden" }, 403);
+      const { record } = await runEnrichment(client, opts.edge ? edgeWrites(store) : store, registry, opts.omdb ? sources : { ...sources, omdb: null }, type, showId, null, { force: opts.refresh, republish: opts.republish });
+      return json({ record: linkSummary(record) }, 200, 0);
+    }
     const { record } = await runEnrichment(client, store, registry, sources, type, showId);
     return json({ record }, 200, record.none ? Math.round(ENRICH.ttl.edge / 2) : ENRICH.ttl.edge);
   }
@@ -250,9 +282,84 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   return null;
 }
 
+// Backfill options of /_cbx/enrich (null when none is given).
+function enrichOptions(searchParams) {
+  const has = ["refresh", "republish", "omdb", "edge"].some((k) => searchParams.has(k));
+  if (!has) return null;
+  return {
+    refresh: searchParams.get("refresh") === "1",
+    republish: searchParams.get("republish") === "1",
+    omdb: searchParams.get("omdb") !== "0",
+    edge: searchParams.get("edge") === "1",
+  };
+}
+
+// The store, with writes kept in the edge cache only (reads still see KV), so
+// the backfill does not use the KV write quota (free plan: 1000/day). The link
+// itself is kept by the identity registry (D1).
+function edgeWrites(store) {
+  const { edge } = storeParts(store);
+  return { kind: "edge-writes", edge, kv: null, get: (k) => store.get(k), put: (k, v, ttl) => edge.put(k, v, ttl) };
+}
+
+// What the backfill needs to know of a record.
+const linkSummary = (record) =>
+  record?.none ? { none: true, reason: record.reason || null } : { ids: record?.ids || null, method: record?.link?.method || null };
+
+// Entries [from, to) of an indexed list: { entries, count, built } or null.
+async function readListRange({ client, fanout, store, type, key, from, to }) {
+  const size = INDEX.segmentSize;
+  const want = [];
+  for (let n = Math.floor(from / size); n <= Math.floor(Math.max(from, to - 1) / size); n++) want.push(n);
+  let body = null;
+  if (fanout) {
+    const res = await fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`).catch(() => null);
+    body = res?.ok ? await res.json().catch(() => null) : null;
+  } else {
+    body = await indexResponse({ client, fanout: null, store, type, key, want });
+  }
+  const head = body?.head;
+  if (!head || !Number.isInteger(head.count)) return null;
+  const entries = [];
+  for (const n of want) {
+    const seg = body.segments?.[n];
+    if (!Array.isArray(seg)) {
+      if (n * (head.segSize || size) < head.count) return null;
+      continue;
+    }
+    const base = n * (head.segSize || size);
+    for (let i = Math.max(from, base); i < Math.min(to, base + seg.length); i++) entries.push(seg[i - base]);
+  }
+  return { entries, count: head.count, built: head.built ?? null };
+}
+
+// One title of the backfill, in its own invocation (own subrequest budget).
+async function backfillEnrich({ client, store, registry, sources, fanout, admin, type, id, force = false, republish = false }) {
+  let record;
+  if (fanout) {
+    const nonce = Date.now().toString(36);
+    const res = await fanout(`/_cbx/enrich/${type}/${id}.json?refresh=${force ? 1 : 0}&republish=${republish ? 1 : 0}&omdb=0&edge=1&n=${nonce}`, { "X-CBX-Admin": admin.token });
+    if (!res?.ok) return { status: "error", error: `http_${res?.status ?? "none"}` };
+    record = (await res.json().catch(() => null))?.record;
+  } else {
+    record = (await runEnrichment(client, edgeWrites(store), registry, { ...sources, omdb: null }, type, id, null, { force, republish })).record;
+  }
+  if (!record) return { status: "error", error: "no_record" };
+  return record.none ? { status: "none" } : { status: "linked", ...(record.ids?.imdb ? { imdb: record.ids.imdb } : {}) };
+}
+
 // Stored record, or link + build now (internal invocation / inline in tests).
-async function runEnrichment(client, store, registry, sources, type, showId, details = null) {
-  const stored = await store.get(enrichKey(type, showId));
+// force: link again even when a current record is stored (backfill).
+// republish: publish the stored link again under the current rules (copy
+// rank of Phase 2); a record without the language of the work is linked again.
+async function runEnrichment(client, store, registry, sources, type, showId, details = null, { force = false, republish = false } = {}) {
+  let stored = force ? null : await store.get(enrichKey(type, showId));
+  if (republish && stored && !stored.none && !stored.originalLanguageCode) stored = null;
+  if (republish && isCurrent(stored, false)) {
+    const title = details?.post_info?.title ?? (await client.details(showId))?.post_info?.title;
+    await publishLink(registry, type, showId, { ...stored, linker: LINKER_VERSION }, title || "");
+    return { record: stored };
+  }
   if (isCurrent(stored, Boolean(sources.omdb))) {
     // A record the identity registry does not know yet (built before the
     // registry, or whose publication was lost): publish the link once.
@@ -372,7 +479,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
     const fanoutFor = () => {
       const doSelfFetch = selfFetch || (fetchImpl ? null : (req) => fetch(req));
       return doSelfFetch
-        ? (path) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json" } }), env)
+        ? (path, headers = {}) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json", ...headers } }), env)
         : null;
     };
 

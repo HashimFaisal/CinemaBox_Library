@@ -22,10 +22,11 @@
 //
 // Ownership rule (both backends): an external id keeps its owner unless the
 // new claimant is the same title, the owner is of another type, or the owner
-// is a dubbed copy and the claimant is not.
+// has a higher copy rank (ids.js copyRank: 0 original, 1 Arabic-only title of
+// a non-Arabic work, 2 dubbed copy) than the claimant.
 
 import { ENRICH } from "./config.js";
-import { claimXref, linkKey, tmdbKind } from "./ids.js";
+import { claimXref, linkKey, rankOf, tmdbKind } from "./ids.js";
 
 export const imdbXrefKey = (imdbId) => `xref:imdb:${imdbId}`;
 export const tmdbXrefKey = (kind, id) => `xref:tmdb:${kind}:${id}`;
@@ -48,7 +49,7 @@ export function ownedIds({ imdb = null, tmdb = null, ownsImdb = false, ownsTmdb 
 // Link summary of an enrichment record (enrich.js), as stored in the registry.
 export function linkOf(record) {
   if (!record || record.none || !validTmdb(record.ids?.tmdb)) {
-    return { status: "none", imdb: null, tmdb: null, method: null, reason: record?.reason || null, evidence: null };
+    return { status: "none", imdb: null, tmdb: null, method: null, reason: record?.reason || null, evidence: null, linker: Number(record?.linker) || 1 };
   }
   return {
     status: "linked",
@@ -57,6 +58,7 @@ export function linkOf(record) {
     method: record.link?.method || null,
     reason: null,
     evidence: record.link?.evidence ?? null,
+    linker: Number(record.linker) || Number(record.link?.evidence?.linker) || 1,
   };
 }
 
@@ -85,12 +87,13 @@ export function storeRegistry(store) {
       if (!ref?.cbx || !TYPES.has(ref.type) || (type && ref.type !== type)) return null;
       return { cbx: ref.cbx, type: ref.type };
     },
-    async publish(type, cbx, link, { dubbed = false } = {}) {
+    async publish(type, cbx, link, { dubbed = false, rank = null } = {}) {
       if (link.status !== "linked") {
         await store.put(linkKey(type, cbx), {}, ENRICH.ttl.none);
         return {};
       }
-      const xref = { cbx, type, ...(dubbed ? { dubbed: true } : {}) };
+      const r = rank ?? rankOf(dubbed);
+      const xref = { cbx, type, ...(r ? { dubbed: r } : {}) };
       const [ownsTmdb, ownsImdb] = await Promise.all([
         claimXref(store, tmdbXrefKey(tmdbKind(type), link.tmdb), xref),
         link.imdb ? claimXref(store, imdbXrefKey(link.imdb), xref) : false,
@@ -122,15 +125,15 @@ const CLAIM_SQL = `
 INSERT INTO claims (scheme, ext, type, cbx, dubbed, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 ON CONFLICT (scheme, ext) DO UPDATE SET
   type = excluded.type, cbx = excluded.cbx, dubbed = excluded.dubbed, updated_at = excluded.updated_at
-WHERE claims.cbx = excluded.cbx OR claims.type <> excluded.type OR (claims.dubbed = 1 AND excluded.dubbed = 0)`;
+WHERE claims.cbx = excluded.cbx OR claims.type <> excluded.type OR claims.dubbed > excluded.dubbed`;
 
 const UPSERT_TITLE_SQL = `
-INSERT INTO titles (type, cbx, status, imdb, tmdb, dubbed, method, reason, evidence, source, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+INSERT INTO titles (type, cbx, status, imdb, tmdb, dubbed, method, reason, evidence, source, updated_at, linker)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
 ON CONFLICT (type, cbx) DO UPDATE SET
   status = excluded.status, imdb = excluded.imdb, tmdb = excluded.tmdb, dubbed = excluded.dubbed,
   method = excluded.method, reason = excluded.reason, evidence = excluded.evidence,
-  source = excluded.source, updated_at = excluded.updated_at`;
+  source = excluded.source, updated_at = excluded.updated_at, linker = excluded.linker`;
 
 // Claims of this title for ids its link no longer points to.
 const RELEASE_SQL = `
@@ -236,17 +239,18 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
     },
     // One D1 transaction: title row, release of ids no longer linked, claims,
     // then the owned ids read back inside the same transaction.
-    async publish(type, cbx, link, { dubbed = false, source = "enrich", now = new Date() } = {}) {
+    async publish(type, cbx, link, { dubbed = false, rank = null, source = "enrich", now = new Date() } = {}) {
       const at = now.toISOString();
       const linked = link.status === "linked";
       const imdb = linked ? link.imdb : null;
       const tmdb = linked ? link.tmdb : null;
       const scheme = tmdbScheme(type);
-      const d = dubbed ? 1 : 0;
+      const d = rank ?? rankOf(dubbed);
       const stmts = [
         db.prepare(UPSERT_TITLE_SQL).bind(
           type, cbx, linked ? "linked" : "none", imdb, tmdb, d,
           link.method || null, link.reason || null, link.evidence == null ? null : JSON.stringify(link.evidence), source, at,
+          Number(link.linker) || 1,
         ),
         db.prepare(RELEASE_SQL).bind(type, cbx, imdb, scheme, tmdb ? String(tmdb) : null),
       ];
@@ -260,7 +264,7 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
       } catch (err) {
         // Nothing was written (the batch is one transaction).
         log?.error?.("registry.publish", err?.message || err);
-        return fallback ? fallback.publish(type, cbx, link, { dubbed }) : {};
+        return fallback ? fallback.publish(type, cbx, link, { rank: d }) : {};
       }
     },
     async status() {
@@ -286,6 +290,53 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
       } catch (err) {
         return { backend: "d1", error: String(err?.message || err) };
       }
+    },
+    // Titles of a list that the backfill should link (in list order):
+    //   unknown to the registry                  -> { force: false } (a stored
+    //     record is published as is; otherwise the title is linked)
+    //   unlinked by older rules (linker)         -> { force: true }
+    //   unlinked for more than noneDays          -> { force: true }
+    //   linked to TMDB only (no IMDb id) for more than tmdbOnlyDays
+    //                                            -> { force: true }
+    //   linked by older rules (copy rank unknown before Phase 2)
+    //                                            -> { force: false, republish: true }
+    //   linked, but its IMDb id is owned by a copy of higher rank (the copy
+    //   was ranked after this title was published)
+    //                                            -> { force: false, republish: true }
+    async needsLink(type, ids, { linker = 1, noneDays = 30, tmdbOnlyDays = 14, now = Date.now() } = {}) {
+      if (!ids.length) return [];
+      const rows = (await db
+        .prepare(
+          `SELECT j.value AS cbx, t.status AS status, t.linker AS linker, t.imdb AS imdb, t.updated_at AS updated_at,
+             (c.cbx IS NOT NULL AND c.type = t.type AND c.cbx <> t.cbx AND c.dubbed > t.dubbed) AS outranked
+           FROM json_each(?2) j
+           LEFT JOIN titles t ON t.type = ?1 AND t.cbx = j.value
+           LEFT JOIN claims c ON c.scheme = 'imdb' AND c.ext = t.imdb
+           ORDER BY j.key`,
+        )
+        .bind(type, JSON.stringify(ids))
+        .all()).results || [];
+      const older = (at, days) => !(Date.parse(at) > now - days * 86400e3);
+      const out = [];
+      for (const r of rows) {
+        if (!r.status) out.push({ cbx: r.cbx, force: false, why: "unknown" });
+        else if (r.status === "none" && (Number(r.linker) || 1) < linker) out.push({ cbx: r.cbx, force: true, why: "old_rules" });
+        else if (r.status === "none" && older(r.updated_at, noneDays)) out.push({ cbx: r.cbx, force: true, why: "none_expired" });
+        else if (r.status === "linked" && !r.imdb && older(r.updated_at, tmdbOnlyDays)) out.push({ cbx: r.cbx, force: true, why: "no_imdb" });
+        else if (r.status === "linked" && (Number(r.linker) || 1) < linker) out.push({ cbx: r.cbx, force: false, republish: true, why: "old_rank" });
+        else if (r.status === "linked" && r.outranked) out.push({ cbx: r.cbx, force: false, republish: true, why: "reclaim" });
+      }
+      return out;
+    },
+    async getState(k) {
+      const v = await db.prepare("SELECT v FROM registry_state WHERE k = ?1").bind(k).first("v");
+      return v == null ? null : safeJson(v);
+    },
+    async setState(k, value) {
+      await db
+        .prepare("INSERT INTO registry_state (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = excluded.v")
+        .bind(k, JSON.stringify(value))
+        .run();
     },
     async row(type, cbx) {
       const row = await db.prepare("SELECT * FROM titles WHERE type = ?1 AND cbx = ?2").bind(type, cbx).first();
@@ -361,7 +412,7 @@ export async function migrateStep({ kv, db, phase = "claims", cursor = null, lim
       stmts.push(
         db
           .prepare("INSERT INTO claims (scheme, ext, type, cbx, dubbed, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (scheme, ext) DO NOTHING")
-          .bind(scheme, ext, v.type, Number(v.cbx), v.dubbed ? 1 : 0, at),
+          .bind(scheme, ext, v.type, Number(v.cbx), rankOf(v.dubbed), at),
       );
       imported++;
       return;
