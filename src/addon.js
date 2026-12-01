@@ -6,8 +6,9 @@ import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { resolveCast, resolveMeta } from "./meta.js";
-import { enrichKey, enrichTitle, imdbXrefKey, isCurrent, loadEnrichment, publishLink, tmdbXrefKey } from "./enrich.js";
-import { canonicalId, linkKey, parseAnyId, readLinks, tmdbKind } from "./ids.js";
+import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
+import { canonicalId, parseAnyId } from "./ids.js";
+import { createRegistry, migrateStep } from "./registry.js";
 import { titleVariants } from "./linker.js";
 import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
 import { createOmdb } from "./omdb.js";
@@ -116,7 +117,12 @@ function stripJson(segment) {
 //   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
 //   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
 //                                    external id -> CinemaBox title (CinemaBox plugin)
-async function handleInternal(client, store, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null) {
+//   /_cbx/registry/status.json               identity registry summary (backend, counts)
+//   /_cbx/registry/title/{type}/{id}.json    registry row of a title (D1 only)
+//   /_cbx/registry/migrate.json?phase=&cursor=&limit=
+//                                    imports the KV identity keys into D1 (admin
+//                                    token in the X-CBX-Admin header)
+async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
@@ -130,26 +136,48 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
   if (parts[1] === "links" && parts.length === 3) {
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
     if (!keys.length || keys.length > LINK_BATCH || keys.some(([t, n]) => !t || !Number.isInteger(n) || n <= 0)) return null;
-    const links = await readLinks(store, keys);
-    return json({ links: Object.fromEntries(links) }, 200, 0);
+    const { links, stale } = await registry.ownedMany(keys);
+    return json({ links: Object.fromEntries(links), stale: [...stale] }, 200, 0);
   }
   if (parts[1] === "xref" && (parts.length === 4 || parts.length === 5)) {
-    let key;
-    let type = null;
+    let ref;
     if (parts[2] === "imdb" && parts.length === 4) {
       const tt = stripJson(parts[3]);
       if (!/^tt\d{5,}$/.test(tt)) return null;
-      key = imdbXrefKey(tt);
-      type = searchParams.get("type") || null;
+      const wanted = searchParams.get("type");
+      ref = await registry.resolve("imdb", tt, wanted === "movie" || wanted === "series" ? wanted : null);
     } else if (parts[2] === "tmdb" && parts.length === 5 && (parts[3] === "movie" || parts[3] === "tv")) {
       const id = Number(stripJson(parts[4]));
       if (!Number.isInteger(id) || id <= 0) return null;
-      key = tmdbXrefKey(parts[3], id);
-      type = parts[3] === "movie" ? "movie" : "series";
+      ref = await registry.resolve("tmdb", id, parts[3] === "movie" ? "movie" : "series");
     } else return null;
-    const ref = await store.get(key);
-    if (!ref?.cbx || (type && ref.type !== type)) return json({ error: "not_found" }, 404);
+    if (!ref?.cbx) return json({ error: "not_found" }, 404);
     return json({ cbx: ref.cbx, id: `${ID_PREFIX}${ref.cbx}`, type: ref.type }, 200, 0);
+  }
+  if (parts[1] === "registry") {
+    const what = stripJson(parts[2] || "");
+    if (what === "status" && parts.length === 3) return json(await registry.status(), 200, 0);
+    if (what === "title" && parts.length === 5 && registry.row) {
+      const type = parts[3];
+      const id = Number(stripJson(parts[4]));
+      if ((type !== "movie" && type !== "series") || !Number.isInteger(id) || id <= 0) return null;
+      const row = await registry.row(type, id);
+      return row ? json({ title: row }, 200, 0) : json({ error: "not_found" }, 404);
+    }
+    if (what === "migrate" && parts.length === 3) {
+      // Disabled unless CBX_ADMIN_TOKEN is set and sent in X-CBX-Admin.
+      if (!admin?.token || admin.given !== admin.token) return null;
+      if (registry.kind !== "d1" || !admin.kv?.list) return json({ error: "registry_not_d1" }, 409);
+      const result = await migrateStep({
+        kv: admin.kv,
+        db: registry.db,
+        phase: searchParams.get("phase") || "claims",
+        cursor: searchParams.get("cursor") || null,
+        limit: Number(searchParams.get("limit")) || 200,
+      });
+      return json(result, 200, 0);
+    }
+    return null;
   }
   if (parts[1] === "ixpages" && parts.length === 5) {
     const type = parts[2];
@@ -172,7 +200,7 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     const showId = Number(stripJson(parts[3]));
     if ((type !== "movie" && type !== "series") || !Number.isInteger(showId) || showId <= 0) return null;
     if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 404);
-    const { record } = await runEnrichment(client, store, sources, type, showId);
+    const { record } = await runEnrichment(client, store, registry, sources, type, showId);
     return json({ record }, 200, record.none ? Math.round(ENRICH.ttl.edge / 2) : ENRICH.ttl.edge);
   }
   if (parts[1] === "report" && parts.length === 4) {
@@ -182,7 +210,7 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
     const result = await reportSeasons(client, store, showId, ids);
     if (result.added > 0 && typeof caches !== "undefined" && caches?.default) {
       // Drop this data center's cached meta so the next open shows every season.
-      const link = await store.get(linkKey("series", showId)).catch(() => null);
+      const link = await registry.owned("series", showId).catch(() => null);
       const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
       for (const id of ids) {
         try {
@@ -223,13 +251,14 @@ async function handleInternal(client, store, parts, origin, searchParams = new U
 }
 
 // Stored record, or link + build now (internal invocation / inline in tests).
-async function runEnrichment(client, store, sources, type, showId, details = null) {
+async function runEnrichment(client, store, registry, sources, type, showId, details = null) {
   const stored = await store.get(enrichKey(type, showId));
   if (isCurrent(stored, Boolean(sources.omdb))) {
-    // Records built before universal ids existed: publish the link once.
-    if (!(await store.get(linkKey(type, showId)))) {
+    // A record the identity registry does not know yet (built before the
+    // registry, or whose publication was lost): publish the link once.
+    if (!(await registry.owned(type, showId))) {
       const title = details?.post_info?.title ?? (stored.none ? "" : (await client.details(showId).catch(() => null))?.post_info?.title);
-      await publishLink(store, type, showId, stored, title || "");
+      await publishLink(registry, type, showId, stored, title || "");
     }
     return { record: stored };
   }
@@ -237,7 +266,7 @@ async function runEnrichment(client, store, sources, type, showId, details = nul
   if (!d?.post_info) throw new NotFoundError();
   if (addonType(d.post_info.type) !== type) throw new NotFoundError("type_mismatch");
   const cast = await resolveCast(client, store, showId, d);
-  return enrichTitle({ client, tmdb: sources.tmdb, omdb: sources.omdb, store, type, cbxId: showId, details: d, castNames: cast.map((c) => c.name) });
+  return enrichTitle({ client, tmdb: sources.tmdb, omdb: sources.omdb, store, registry, type, cbxId: showId, details: d, castNames: cast.map((c) => c.name) });
 }
 
 const sameTitle = (a, b) => {
@@ -245,14 +274,18 @@ const sameTitle = (a, b) => {
   return titleVariants(b).some((v) => wanted.has(v));
 };
 
-// IMDb id -> CinemaBox id. Verified cross-reference first; otherwise TMDB
-// find + CinemaBox search + the same forward verification as enrichment.
+// IMDb ids without a CinemaBox title (negative cache; the identity registry
+// is always read first, so a title linked later is found at once).
+const imdbMissKey = (imdbId) => `xmiss:imdb:${imdbId}`;
+
+// IMDb id -> CinemaBox id. Identity registry first; otherwise TMDB find +
+// CinemaBox search + the same forward verification as enrichment.
 // Returns the show id or null. Negative results are remembered.
-async function resolveImdb(client, store, sources, type, imdbId) {
-  const key = imdbXrefKey(imdbId);
-  const ref = await store.get(key);
-  if (ref?.cbx && ref.type === type) return ref.cbx;
-  if (ref?.none || ref?.cbx) return null;
+async function resolveImdb(client, store, registry, sources, type, imdbId) {
+  const owner = await registry.resolve("imdb", imdbId);
+  if (owner?.cbx) return owner.type === type ? owner.cbx : null;
+  const key = imdbMissKey(imdbId);
+  if ((await store.get(key))?.none) return null;
   if (!sources.tmdb) return null;
   const found = await sources.tmdb.findImdb(imdbId, "en-US");
   const hit = (type === "movie" ? found?.movie_results : found?.tv_results)?.[0];
@@ -274,7 +307,7 @@ async function resolveImdb(client, store, sources, type, imdbId) {
   for (const id of [...candidates.keys()].slice(0, 3)) {
     const card = cardFromDetails(await client.details(id).catch(() => null));
     if (year && card?.year && Math.abs(card.year - year) > 1) continue;
-    const { record } = await runEnrichment(client, store, sources, type, id).catch(() => ({ record: null }));
+    const { record } = await runEnrichment(client, store, registry, sources, type, id).catch(() => ({ record: null }));
     if (record?.ids?.imdb === imdbId) return id;
   }
   await store.put(key, { none: true }, ENRICH.ttl.none);
@@ -283,13 +316,13 @@ async function resolveImdb(client, store, sources, type, imdbId) {
 
 // Universal id -> CinemaBox id (stored cross-reference first). TMDB ids
 // without a stored cross-reference are turned into their IMDb id.
-async function resolveExternal(client, store, sources, type, parsed) {
-  if (parsed.kind === "imdb") return resolveImdb(client, store, sources, type, parsed.value);
-  const ref = await store.get(tmdbXrefKey(tmdbKind(type), parsed.value));
-  if (ref?.cbx && ref.type === type) return ref.cbx;
+async function resolveExternal(client, store, registry, sources, type, parsed) {
+  if (parsed.kind === "imdb") return resolveImdb(client, store, registry, sources, type, parsed.value);
+  const ref = await registry.resolve("tmdb", parsed.value, type);
+  if (ref?.cbx) return ref.cbx;
   const details = await (type === "movie" ? sources.tmdb.movie(parsed.value, "en-US") : sources.tmdb.tv(parsed.value, "en-US")).catch(() => null);
   const imdb = details?.external_ids?.imdb_id || details?.imdb_id;
-  return imdb ? resolveImdb(client, store, sources, type, imdb) : null;
+  return imdb ? resolveImdb(client, store, registry, sources, type, imdb) : null;
 }
 
 function withDeadline(promise, ms) {
@@ -300,7 +333,8 @@ function withDeadline(promise, ms) {
 // options.fetchImpl: upstream fetch (tests). options.selfFetch: how internal
 // endpoints of this addon are called (defaults to global fetch of the same origin).
 // options.sourceFetch: fetch used for TMDB / OMDb (tests).
-export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedStore } = {}) {
+// options.d1: identity registry database (tests); in production env.CBX_IDS.
+export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedStore, d1: fixedD1 } = {}) {
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
   let memory = null;
@@ -317,6 +351,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
     const store = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
+    const registry = createRegistry({ d1: fixedD1 || env?.CBX_IDS || null, store });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
@@ -328,7 +363,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
       return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb) }), 200, CACHE.manifest);
     }
     if (parts.length === 1 && parts[0] === "health") {
-      return json({ ok: true, version: ADDON_VERSION, enrichment: { tmdb: Boolean(sources.tmdb), omdb: Boolean(sources.omdb) } }, 200, 0);
+      return json({ ok: true, version: ADDON_VERSION, enrichment: { tmdb: Boolean(sources.tmdb), omdb: Boolean(sources.omdb) }, registry: registry.kind }, 200, 0);
     }
 
     // Calls this addon's internal endpoints as separate invocations (own
@@ -343,7 +378,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
 
     if (parts[0] === "_cbx") {
       try {
-        const res = await handleInternal(client, store, parts, url.origin, url.searchParams, sources, fanoutFor());
+        const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null };
+        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin);
         if (res) return res;
       } catch (err) {
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
@@ -368,7 +404,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
               waitMs,
               background,
               fanout,
-              inline: fanout ? null : () => runEnrichment(client, store, sources, type, showId, details),
+              inline: fanout ? null : () => runEnrichment(client, store, registry, sources, type, showId, details),
             });
           }
         : null;
@@ -391,7 +427,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         const id = Number(stripJson(p[2]));
         if (!Number.isInteger(id) || id <= 0) return json({ error: "not_found" }, 404);
         if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 503);
-        const person = await resolvePerson({ tmdb: sources.tmdb, store, id });
+        const person = await resolvePerson({ tmdb: sources.tmdb, store, registry, id });
         if (!person) return json({ error: "not_found" }, 404);
         return json({ person }, 200, 6 * 3600, 3600);
       }
@@ -430,7 +466,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb) });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const maxAge = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         return json({ metas: result.metas }, 200, maxAge);
@@ -445,7 +481,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
           // Universal id (from this library's catalogs, or from another source
           // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
           if (!sources.tmdb) return json({ error: "not_found" }, 404);
-          const lookup = resolveExternal(client, store, sources, type, parsed).catch(() => null);
+          const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
           background(lookup);
           showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
           if (!showId) return json({ error: "not_found" }, 404, showId === undefined ? 0 : 600);

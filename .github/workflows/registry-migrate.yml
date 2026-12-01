@@ -1,0 +1,27 @@
+name: Import identity keys into the D1 registry
+
+# Manual, one-off: copies the identity state of 3.0.0 (KV keys xref:*, x1:*)
+# into the D1 identity registry of the deployed addon, in bounded steps.
+# Safe to run again: rows already in D1 are kept. Requires the CBX_ADMIN_TOKEN
+# secret (also set on the Pages project by the deploy workflow).
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Addon URL
+        default: https://cinemabox-library.pages.dev
+        required: true
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Import
+        env:
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
+          CBX_BASE: ${{ inputs.base }}
+        run: node scripts/migrate-registry.mjs

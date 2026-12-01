@@ -45,6 +45,33 @@ jobs:
           else
             echo "KV namespace not available; using edge cache"
           fi
+      - name: Bind identity registry D1 (optional)
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
+          CI: "true"
+        run: |
+          # Identity registry (src/registry.js): one transactional row per title
+          # with its verified IMDb/TMDB link. Needs "D1: Edit" on the API token.
+          # Without it the addon keeps the KV identity keys (unchanged behavior).
+          find_db() {
+            npx wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const n=a.find(x=>x.name==="cinemabox-library-ids");process.stdout.write(n?(n.uuid||n.id||""):"")}catch{}})'
+          }
+          DB=$(find_db)
+          if [ -z "$DB" ]; then npx wrangler d1 create cinemabox-library-ids || true; DB=$(find_db); fi
+          if [ -z "$DB" ]; then echo "D1 not available; identity stays in KV"; exit 0; fi
+          cp wrangler.toml /tmp/wrangler.before-d1.toml
+          printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\nmigrations_dir = "migrations"\n' "$DB" >> wrangler.toml
+          if npx wrangler d1 migrations apply cinemabox-library-ids --remote; then
+            echo "D1 identity registry bound"
+            if [ -n "$CBX_ADMIN_TOKEN" ]; then printf '%s' "$CBX_ADMIN_TOKEN" | npx wrangler pages secret put CBX_ADMIN_TOKEN --project-name cinemabox-library; fi
+          else
+            # Never bind a database whose schema is not in place.
+            cp /tmp/wrangler.before-d1.toml wrangler.toml
+            echo "D1 migrations failed; identity stays in KV"
+          fi
       - name: Metadata keys (optional)
         continue-on-error: true
         env:

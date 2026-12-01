@@ -1,0 +1,403 @@
+// Identity registry: the single source of the universal id of every CinemaBox
+// title (tt..., tmdb:..., or cbx_...). Every place that publishes or resolves
+// an id (catalog cards, meta, /_cbx/links, /_cbx/xref for the CinemaBox
+// plugin, people pages, season reports) goes through this module.
+//
+// The CinemaBox data itself (details, seasons, episodes, cast) is not stored
+// here; it keeps coming from CinemaBox. The registry only answers:
+//   owned(type, cbx)      -> ids the title publishes ({ imdb?, tmdb? }, {} = none)
+//   resolve(scheme, ext)  -> CinemaBox title that owns an external id
+//   publish(...)          -> records the verified link of a title (atomic)
+//
+// Backends:
+//   D1 (binding CBX_IDS, migrations/0001_identity_registry.sql)
+//     One transaction per publish (D1 batch). The published ids are derived on
+//     read from the title row and the ownership table, so a title can never
+//     publish an id it does not own, and an original that takes an id over
+//     from a dubbed copy removes it from the copy in the same transaction.
+//     Until the KV data is imported (registry_state.migrated = 1) titles the
+//     registry does not know yet are read from the legacy store keys.
+//   store (no D1 binding: tests, local runs, or before D1 is set up)
+//     The store keys used since 3.0.0 (xref:*, idlink:*), unchanged behavior.
+//
+// Ownership rule (both backends): an external id keeps its owner unless the
+// new claimant is the same title, the owner is of another type, or the owner
+// is a dubbed copy and the claimant is not.
+
+import { ENRICH } from "./config.js";
+import { claimXref, linkKey, tmdbKind } from "./ids.js";
+
+export const imdbXrefKey = (imdbId) => `xref:imdb:${imdbId}`;
+export const tmdbXrefKey = (kind, id) => `xref:tmdb:${kind}:${id}`;
+
+const TYPES = new Set(["movie", "series"]);
+const keyOf = (type, cbx) => `${type}:${cbx}`;
+const tmdbScheme = (type) => `tmdb:${tmdbKind(type)}`;
+const validImdb = (v) => (typeof v === "string" && /^tt\d{5,}$/.test(v) ? v : null);
+const validTmdb = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+// Ids a title publishes, from the ids of its link and the ids it owns.
+// Same rule as 3.0.0: with an IMDb id the title publishes only when it owns
+// it (a dubbed copy whose IMDb id belongs to the original publishes nothing,
+// Nuvio would turn its TMDB id into the same IMDb id).
+export function ownedIds({ imdb = null, tmdb = null, ownsImdb = false, ownsTmdb = false }) {
+  if (imdb) return ownsImdb ? { imdb, ...(ownsTmdb && tmdb ? { tmdb } : {}) } : {};
+  return ownsTmdb && tmdb ? { tmdb } : {};
+}
+
+// Link summary of an enrichment record (enrich.js), as stored in the registry.
+export function linkOf(record) {
+  if (!record || record.none || !validTmdb(record.ids?.tmdb)) {
+    return { status: "none", imdb: null, tmdb: null, method: null, reason: record?.reason || null, evidence: null };
+  }
+  return {
+    status: "linked",
+    imdb: validImdb(record.ids.imdb),
+    tmdb: validTmdb(record.ids.tmdb),
+    method: record.link?.method || null,
+    reason: null,
+    evidence: record.link?.evidence ?? null,
+  };
+}
+
+// ---- legacy store backend ---------------------------------------------------
+
+export function storeRegistry(store) {
+  const reg = {
+    kind: "store",
+    async owned(type, cbx) {
+      const link = await store.get(linkKey(type, cbx)).catch(() => null);
+      return link && typeof link === "object" ? link : null;
+    },
+    async ownedMany(keys) {
+      const links = new Map();
+      await Promise.all(
+        keys.map(async ([type, cbx]) => {
+          const link = await reg.owned(type, cbx);
+          if (link) links.set(keyOf(type, cbx), link);
+        }),
+      );
+      return { links, stale: new Set() };
+    },
+    async resolve(scheme, ext, type = null) {
+      const key = scheme === "imdb" ? imdbXrefKey(ext) : tmdbXrefKey(tmdbKind(type), ext);
+      const ref = await store.get(key).catch(() => null);
+      if (!ref?.cbx || !TYPES.has(ref.type) || (type && ref.type !== type)) return null;
+      return { cbx: ref.cbx, type: ref.type };
+    },
+    async publish(type, cbx, link, { dubbed = false } = {}) {
+      if (link.status !== "linked") {
+        await store.put(linkKey(type, cbx), {}, ENRICH.ttl.none);
+        return {};
+      }
+      const xref = { cbx, type, ...(dubbed ? { dubbed: true } : {}) };
+      const [ownsTmdb, ownsImdb] = await Promise.all([
+        claimXref(store, tmdbXrefKey(tmdbKind(type), link.tmdb), xref),
+        link.imdb ? claimXref(store, imdbXrefKey(link.imdb), xref) : false,
+      ]);
+      const owned = ownedIds({ imdb: link.imdb, tmdb: link.tmdb, ownsImdb, ownsTmdb });
+      await store.put(linkKey(type, cbx), owned, ENRICH.ttl.xref);
+      return owned;
+    },
+    async status() {
+      return { backend: "store", migrated: false };
+    },
+  };
+  return reg;
+}
+
+// ---- D1 backend ---------------------------------------------------------------
+
+// Owned ids of the rows (type, cbx in json array), derived from both tables.
+const OWNED_SQL = `
+SELECT t.type AS type, t.cbx AS cbx, t.status AS status, t.imdb AS imdb, t.tmdb AS tmdb, t.updated_at AS updated_at,
+  EXISTS (SELECT 1 FROM claims c WHERE c.scheme = 'imdb' AND c.ext = t.imdb AND c.type = t.type AND c.cbx = t.cbx) AS owns_imdb,
+  EXISTS (SELECT 1 FROM claims c WHERE c.scheme = CASE t.type WHEN 'movie' THEN 'tmdb:movie' ELSE 'tmdb:tv' END
+          AND c.ext = CAST(t.tmdb AS TEXT) AND c.type = t.type AND c.cbx = t.cbx) AS owns_tmdb
+FROM titles t
+WHERE t.type = ?1 AND t.cbx IN (SELECT value FROM json_each(?2))`;
+
+// Claim an external id: insert, or take it over under the ownership rule.
+const CLAIM_SQL = `
+INSERT INTO claims (scheme, ext, type, cbx, dubbed, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT (scheme, ext) DO UPDATE SET
+  type = excluded.type, cbx = excluded.cbx, dubbed = excluded.dubbed, updated_at = excluded.updated_at
+WHERE claims.cbx = excluded.cbx OR claims.type <> excluded.type OR (claims.dubbed = 1 AND excluded.dubbed = 0)`;
+
+const UPSERT_TITLE_SQL = `
+INSERT INTO titles (type, cbx, status, imdb, tmdb, dubbed, method, reason, evidence, source, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+ON CONFLICT (type, cbx) DO UPDATE SET
+  status = excluded.status, imdb = excluded.imdb, tmdb = excluded.tmdb, dubbed = excluded.dubbed,
+  method = excluded.method, reason = excluded.reason, evidence = excluded.evidence,
+  source = excluded.source, updated_at = excluded.updated_at`;
+
+// Claims of this title for ids its link no longer points to.
+const RELEASE_SQL = `
+DELETE FROM claims WHERE type = ?1 AND cbx = ?2
+  AND NOT (scheme = 'imdb' AND ext IS ?3)
+  AND NOT (scheme = ?4 AND ext IS ?5)`;
+
+function rowOwned(row) {
+  return ownedIds({
+    imdb: row.status === "linked" ? row.imdb : null,
+    tmdb: row.status === "linked" ? row.tmdb : null,
+    ownsImdb: Boolean(row.owns_imdb),
+    ownsTmdb: Boolean(row.owns_tmdb),
+  });
+}
+
+// Rows older than the store TTLs of 3.0.0 are reported stale, so catalogs
+// keep re-checking them in the background exactly as before.
+function isStale(row, now = Date.now()) {
+  const age = (now - Date.parse(row.updated_at)) / 1000;
+  if (!Number.isFinite(age)) return true;
+  return age > (row.status === "none" ? ENRICH.ttl.none : ENRICH.ttl.linked);
+}
+
+const STATE_TTL_MS = 60 * 1000;
+
+// Migration state per database binding, kept for the life of the isolate
+// (re-read every STATE_TTL_MS) instead of once per request.
+const migratedCache = new WeakMap();
+
+export function d1Registry(db, { legacy = null, log = console } = {}) {
+  const fallback = legacy ? storeRegistry(legacy) : null;
+
+  async function isMigrated() {
+    const hit = migratedCache.get(db);
+    if (hit && Date.now() - hit.at < STATE_TTL_MS) return hit.value;
+    let value = false;
+    try {
+      const row = await db.prepare("SELECT v FROM registry_state WHERE k = 'migrated'").first();
+      value = row?.v === "1";
+    } catch {
+      value = false;
+    }
+    // Once migrated, always migrated; before that, re-check after the TTL.
+    migratedCache.set(db, { value, at: value ? Infinity : Date.now() });
+    return value;
+  }
+
+  async function ownedRows(type, ids) {
+    const { results } = await db.prepare(OWNED_SQL).bind(type, JSON.stringify(ids)).all();
+    return results || [];
+  }
+
+  const reg = {
+    kind: "d1",
+    async owned(type, cbx) {
+      try {
+        const [row] = await ownedRows(type, [cbx]);
+        if (row) return rowOwned(row);
+      } catch (err) {
+        log?.error?.("registry.owned", err?.message || err);
+        return fallback ? fallback.owned(type, cbx) : null;
+      }
+      return fallback && !(await isMigrated()) ? fallback.owned(type, cbx) : null;
+    },
+    async ownedMany(keys) {
+      const links = new Map();
+      const stale = new Set();
+      const byType = new Map();
+      for (const [type, cbx] of keys) {
+        if (!TYPES.has(type)) continue;
+        if (!byType.has(type)) byType.set(type, []);
+        byType.get(type).push(cbx);
+      }
+      try {
+        for (const [type, ids] of byType) {
+          for (const row of await ownedRows(type, ids)) {
+            const k = keyOf(row.type, row.cbx);
+            links.set(k, rowOwned(row));
+            if (isStale(row)) stale.add(k);
+          }
+        }
+      } catch (err) {
+        log?.error?.("registry.ownedMany", err?.message || err);
+        return fallback ? fallback.ownedMany(keys) : { links, stale };
+      }
+      if (fallback && !(await isMigrated())) {
+        const missing = keys.filter(([t, n]) => !links.has(keyOf(t, n)));
+        if (missing.length) for (const [k, v] of (await fallback.ownedMany(missing)).links) links.set(k, v);
+      }
+      return { links, stale };
+    },
+    async resolve(scheme, ext, type = null) {
+      const s = scheme === "imdb" ? "imdb" : tmdbScheme(type);
+      try {
+        const row = await db.prepare("SELECT type, cbx FROM claims WHERE scheme = ?1 AND ext = ?2").bind(s, String(ext)).first();
+        if (row) return type && row.type !== type ? null : { cbx: row.cbx, type: row.type };
+      } catch (err) {
+        log?.error?.("registry.resolve", err?.message || err);
+        return fallback ? fallback.resolve(scheme, ext, type) : null;
+      }
+      return fallback && !(await isMigrated()) ? fallback.resolve(scheme, ext, type) : null;
+    },
+    // One D1 transaction: title row, release of ids no longer linked, claims,
+    // then the owned ids read back inside the same transaction.
+    async publish(type, cbx, link, { dubbed = false, source = "enrich", now = new Date() } = {}) {
+      const at = now.toISOString();
+      const linked = link.status === "linked";
+      const imdb = linked ? link.imdb : null;
+      const tmdb = linked ? link.tmdb : null;
+      const scheme = tmdbScheme(type);
+      const d = dubbed ? 1 : 0;
+      const stmts = [
+        db.prepare(UPSERT_TITLE_SQL).bind(
+          type, cbx, linked ? "linked" : "none", imdb, tmdb, d,
+          link.method || null, link.reason || null, link.evidence == null ? null : JSON.stringify(link.evidence), source, at,
+        ),
+        db.prepare(RELEASE_SQL).bind(type, cbx, imdb, scheme, tmdb ? String(tmdb) : null),
+      ];
+      if (tmdb) stmts.push(db.prepare(CLAIM_SQL).bind(scheme, String(tmdb), type, cbx, d, at));
+      if (imdb) stmts.push(db.prepare(CLAIM_SQL).bind("imdb", imdb, type, cbx, d, at));
+      stmts.push(db.prepare(OWNED_SQL).bind(type, JSON.stringify([cbx])));
+      try {
+        const results = await db.batch(stmts);
+        const row = results[results.length - 1]?.results?.[0];
+        return row ? rowOwned(row) : {};
+      } catch (err) {
+        // Nothing was written (the batch is one transaction).
+        log?.error?.("registry.publish", err?.message || err);
+        return fallback ? fallback.publish(type, cbx, link, { dubbed }) : {};
+      }
+    },
+    async status() {
+      try {
+        const rows = (await db.prepare("SELECT type, status, COUNT(*) AS n FROM titles GROUP BY type, status").all()).results || [];
+        const claims = (await db.prepare("SELECT scheme, COUNT(*) AS n FROM claims GROUP BY scheme").all()).results || [];
+        const published = (await db
+          .prepare(
+            `SELECT t.type AS type,
+               SUM(EXISTS (SELECT 1 FROM claims c WHERE c.scheme = 'imdb' AND c.ext = t.imdb AND c.type = t.type AND c.cbx = t.cbx)) AS imdb
+             FROM titles t WHERE t.status = 'linked' GROUP BY t.type`,
+          )
+          .all()).results || [];
+        const state = (await db.prepare("SELECT k, v FROM registry_state").all()).results || [];
+        return {
+          backend: "d1",
+          migrated: state.some((s) => s.k === "migrated" && s.v === "1"),
+          state: Object.fromEntries(state.map((s) => [s.k, s.v])),
+          titles: rows,
+          claims,
+          publishedImdb: published,
+        };
+      } catch (err) {
+        return { backend: "d1", error: String(err?.message || err) };
+      }
+    },
+    async row(type, cbx) {
+      const row = await db.prepare("SELECT * FROM titles WHERE type = ?1 AND cbx = ?2").bind(type, cbx).first();
+      if (!row) return null;
+      const [o] = await ownedRows(type, [cbx]);
+      const claims = (await db.prepare("SELECT scheme, ext, dubbed, updated_at FROM claims WHERE type = ?1 AND cbx = ?2").bind(type, cbx).all()).results || [];
+      return { ...row, evidence: row.evidence ? safeJson(row.evidence) : null, owned: o ? rowOwned(o) : {}, claims };
+    },
+    db,
+    isMigrated,
+  };
+  return reg;
+}
+
+function safeJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+// D1 when bound (env.CBX_IDS), the legacy store keys otherwise.
+export function createRegistry({ d1 = null, store }) {
+  if (d1 && typeof d1.prepare === "function" && typeof d1.batch === "function") return d1Registry(d1, { legacy: store });
+  return storeRegistry(store);
+}
+
+// ---- migration from the KV store keys -----------------------------------------
+// Imports the state of 3.0.0 into D1 in bounded steps (one call per step):
+//   phase "claims": xref:imdb:* and xref:tmdb:* -> claims (existing owners kept)
+//   phase "titles": x1:* enrichment records -> titles, and their still free ids
+//                   are claimed (this repairs titles whose idlink key was lost)
+// Rows written by the live addon since D1 was bound are newer and are kept.
+// When the last step of "titles" is done, registry_state.migrated = 1 and the
+// legacy keys are no longer read.
+
+const MIGRATE_PHASES = ["claims", "titles"];
+
+export async function migrateStep({ kv, db, phase = "claims", cursor = null, limit = 200, now = new Date() }) {
+  if (!MIGRATE_PHASES.includes(phase)) throw new Error("invalid_phase");
+  const at = now.toISOString();
+  const lim = Math.max(1, Math.min(500, Number(limit) || 200));
+  const listing = [];
+  let next = null;
+  if (phase === "claims") {
+    // Both prefixes share the cursor: "imdb|<cursor>" then "tmdb|<cursor>".
+    const [which, inner] = cursor ? String(cursor).split("|", 2) : ["imdb", ""];
+    const prefix = which === "tmdb" ? "xref:tmdb:" : "xref:imdb:";
+    const page = await kv.list({ prefix, limit: lim, ...(inner ? { cursor: inner } : {}) });
+    listing.push(...page.keys.map((k) => k.name));
+    next = !page.list_complete && page.cursor ? `${which}|${page.cursor}` : which === "imdb" ? "tmdb|" : null;
+  } else {
+    const page = await kv.list({ prefix: "x1:", limit: lim, ...(cursor ? { cursor } : {}) });
+    listing.push(...page.keys.map((k) => k.name));
+    next = !page.list_complete && page.cursor ? page.cursor : null;
+  }
+
+  const values = await Promise.all(listing.map((name) => kv.get(name, { type: "json" }).catch(() => null)));
+  const stmts = [];
+  let imported = 0;
+  listing.forEach((name, i) => {
+    const v = values[i];
+    if (phase === "claims") {
+      if (!v?.cbx || !TYPES.has(v.type)) return;
+      let scheme;
+      let ext;
+      let m = /^xref:imdb:(tt\d{5,})$/.exec(name);
+      if (m) [scheme, ext] = ["imdb", m[1]];
+      m = /^xref:tmdb:(movie|tv):(\d+)$/.exec(name);
+      if (m) [scheme, ext] = [`tmdb:${m[1]}`, m[2]];
+      if (!scheme) return;
+      stmts.push(
+        db
+          .prepare("INSERT INTO claims (scheme, ext, type, cbx, dubbed, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (scheme, ext) DO NOTHING")
+          .bind(scheme, ext, v.type, Number(v.cbx), v.dubbed ? 1 : 0, at),
+      );
+      imported++;
+      return;
+    }
+    const m = /^x1:(movie|series):(\d+)$/.exec(name);
+    if (!m || !v || typeof v !== "object") return;
+    const type = m[1];
+    const cbx = Number(m[2]);
+    const link = linkOf(v);
+    const updated = typeof v.updatedAt === "string" && !Number.isNaN(Date.parse(v.updatedAt)) ? v.updatedAt : at;
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO titles (type, cbx, status, imdb, tmdb, dubbed, method, reason, evidence, source, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, 'kv-migration', ?9) ON CONFLICT (type, cbx) DO NOTHING`,
+        )
+        .bind(type, cbx, link.status, link.imdb, link.tmdb, link.method, link.reason, link.evidence == null ? null : JSON.stringify(link.evidence), updated),
+    );
+    // Free ids of the record are claimed (never taken from another owner here).
+    const claim = "INSERT INTO claims (scheme, ext, type, cbx, dubbed, updated_at) VALUES (?1, ?2, ?3, ?4, 0, ?5) ON CONFLICT (scheme, ext) DO NOTHING";
+    if (link.tmdb) stmts.push(db.prepare(claim).bind(tmdbScheme(type), String(link.tmdb), type, cbx, at));
+    if (link.imdb) stmts.push(db.prepare(claim).bind("imdb", link.imdb, type, cbx, at));
+    imported++;
+  });
+
+  let nextPhase = phase;
+  let nextCursor = next;
+  if (phase === "claims" && next === null) [nextPhase, nextCursor] = ["titles", null];
+  const done = phase === "titles" && next === null;
+  stmts.push(
+    db
+      .prepare("INSERT INTO registry_state (k, v) VALUES ('migration', ?1) ON CONFLICT (k) DO UPDATE SET v = excluded.v")
+      .bind(JSON.stringify({ phase: done ? "done" : nextPhase, cursor: done ? null : nextCursor, at })),
+  );
+  if (done) stmts.push(db.prepare("INSERT INTO registry_state (k, v) VALUES ('migrated', '1') ON CONFLICT (k) DO UPDATE SET v = '1'"));
+  await db.batch(stmts);
+  if (done) migratedCache.set(db, { value: true, at: Infinity });
+  return { phase, read: listing.length, imported, next: done ? null : { phase: nextPhase, cursor: nextCursor }, done };
+}
