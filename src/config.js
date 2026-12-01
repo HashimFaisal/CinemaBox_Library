@@ -35,6 +35,9 @@ export const MAX_COLLECTION_PAGES = 6;
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
+// Search waits at most this long for the cards (details) of its results; after
+// that it answers with what CinemaBox search returned (title, poster, year).
+export const SEARCH_CARDS_WAIT_MS = 1000;
 // Catalog titles whose universal ids (ids.js) are read by one internal
 // /_cbx/links invocation (one store read each).
 export const LINK_BATCH = 25;
@@ -378,6 +381,10 @@ export const CACHE = {
   catalogPartial: 120,
   // Card batches (details of up to CARD_BATCH titles).
   cards: 24 * 3600,
+  // Movie details read by a card batch, kept at the edge (same data center) so a
+  // movie opened from a row is answered without waiting for CinemaBox. Same
+  // lifetime as the card batch that read them.
+  movieDetails: 24 * 3600,
   // Persistent store (KV or edge cache) TTLs, seconds.
   seasons: 6 * 3600,
   // Seasons reported by the plugin are verified; keep them longer.

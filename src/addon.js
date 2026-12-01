@@ -5,7 +5,7 @@ import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
 import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
-import { resolveCast, resolveMeta } from "./meta.js";
+import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
 import { canonicalId, parseAnyId } from "./ids.js";
 import { createRegistry, migrateStep } from "./registry.js";
@@ -131,7 +131,7 @@ function stripJson(segment) {
 //                                    options of the backfill (admin token):
 //                                    link again, without OMDb, record kept in
 //                                    the edge cache only (no KV write)
-async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null) {
+async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null, background = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
@@ -281,7 +281,17 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "cards" && parts.length === 3) {
     const ids = stripJson(parts[2]).split(",").map(Number);
     if (!ids.length || ids.length > CARD_BATCH || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const result = await cardsBatch(client, ids);
+    const { edge } = storeParts(store);
+    const kept = [];
+    // Edge cache only: never one KV write per card.
+    const keep = edge.kind === "kv" ? null : (id, details) => {
+      if (addonType(details?.post_info?.type) === "movie") kept.push(edge.put(movieDetailsKey(id), details, CACHE.movieDetails));
+    };
+    const result = await cardsBatch(client, ids, { keep });
+    // Saved after the answer when possible (the batch does not wait for it).
+    const saving = Promise.all(kept).catch(() => {});
+    if (background) background(saving);
+    else await saving;
     return json(result, 200, result.complete ? CACHE.cards : 0);
   }
   if (parts[1] === "episodes" && parts.length === 3) {
@@ -497,7 +507,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
     if (parts[0] === "_cbx") {
       try {
         const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null };
-        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin);
+        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background);
         if (res) return res;
       } catch (err) {
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);

@@ -13,6 +13,7 @@ import {
   LINK_BATCH,
   LINK_ENRICH_PER_PAGE,
   PAGE_SIZE,
+  SEARCH_CARDS_WAIT_MS,
   SEARCH_CATALOGS,
   YEAR_SEARCH_MAX_PAGE,
 } from "./config.js";
@@ -291,6 +292,11 @@ async function discoverCatalog(client, store, def, genre, skip, ctx) {
   return listSlice(client, store, def.type, option.params, skip, ctx);
 }
 
+function withDeadline(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
+}
+
 async function searchCatalog(client, def, query, skip) {
   const q = String(query || "").trim();
   if (!q) return [];
@@ -308,13 +314,8 @@ async function searchCatalog(client, def, query, skip) {
 // (LINK_BATCH titles each); titles the registry does not know yet (or knows
 // from an old check) get their enrichment started in the background, bounded
 // per request, and use the universal id from the next catalog refresh on.
-async function applyLinks(metas, store, ctx) {
-  const keys = [];
-  for (const m of metas) {
-    const n = parseContentId(m.id);
-    if (n) keys.push([m.type, n]);
-  }
-  if (!keys.length) return;
+// keys: [[type, cbxId], ...] -> { links: Map, stale: Set }. Never rejects.
+async function loadLinks(keys, ctx) {
   const links = new Map();
   const stale = new Set();
   if (ctx.fanout) {
@@ -337,6 +338,23 @@ async function applyLinks(metas, store, ctx) {
     for (const [k, v] of got.links) links.set(k, v);
     for (const k of got.stale) stale.add(k);
   }
+  return { links, stale };
+}
+
+const linkKeys = (metas) => {
+  const keys = [];
+  for (const m of metas) {
+    const n = parseContentId(m.id);
+    if (n) keys.push([m.type, n]);
+  }
+  return keys;
+};
+
+// preloaded: loadLinks result started earlier (search: in parallel with the cards).
+async function applyLinks(metas, store, ctx, preloaded = null) {
+  const keys = linkKeys(metas);
+  if (!keys.length) return;
+  const { links, stale } = preloaded ? await preloaded : await loadLinks(keys, ctx).catch(() => ({ links: new Map(), stale: new Set() }));
   const missing = [];
   const seen = new Set();
   const out = [];
@@ -371,13 +389,31 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   let raw;
   let cards;
   let complete;
+  let links = null;
   if (Array.isArray(result)) {
     raw = dedupe(result).slice(0, PAGE_SIZE);
-    ({ cards, complete } = await loadCards(client, raw, ctx));
+    // Ids are known: the universal ids are read in parallel with the cards.
+    if (linking) {
+      const keys = raw.map((it) => [addonType(it?.type), Number(it?.id)]).filter(([t, n]) => t && Number.isInteger(n) && n > 0);
+      links = loadLinks(keys, ctx).catch(() => ({ links: new Map(), stale: new Set() }));
+    }
+    const loading = loadCards(client, raw, ctx);
+    if (kind === "search" && ctx.fanout) {
+      // Search answers fast: CinemaBox search results already carry the title,
+      // poster and year. Cards that take longer finish in the background (their
+      // batches are cached) and complete the next answer (short cache).
+      const got = await withDeadline(loading.catch(() => null), SEARCH_CARDS_WAIT_MS);
+      if (got) ({ cards, complete } = got);
+      else {
+        if (ctx.background) ctx.background(loading.catch(() => null));
+        cards = new Map();
+        complete = false;
+      }
+    } else ({ cards, complete } = await loading);
   } else {
     ({ raw, cards, complete } = result);
   }
   const metas = toCatalogItems(raw, cards);
-  if (linking) await applyLinks(metas, store, ctx);
+  if (linking) await applyLinks(metas, store, ctx, links);
   return { kind, metas, complete };
 }

@@ -2,21 +2,24 @@ import { CACHE } from "./config.js";
 import { NotFoundError } from "./cinemabox.js";
 import { buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
 import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
+import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
 
 // CinemaBox includes the cast section only in uncached responses. Cast seen once is
 // remembered per show; when it is missing one uncached request is made. Shows
 // without any cast on CinemaBox are remembered too (no repeated requests).
-export async function resolveCast(client, store, showId, details, harvested = []) {
+// prefetched: optional result of prefetchCast (started with the details request).
+export async function resolveCast(client, store, showId, details, harvested = [], prefetched = null) {
   const key = `cast:${showId}`;
   const live = extractCast(details);
   let cast = live.length ? live : harvested;
   if (!cast.length) {
-    const stored = await store.get(key);
+    const early = prefetched ? await prefetched : null;
+    const stored = early ? early.stored : await store.get(key);
     if (Array.isArray(stored)) return stored;
     if (stored?.none) return [];
     try {
-      cast = extractCast(await client.detailsUncached(showId));
+      cast = extractCast(early?.uncached ? await early.uncached : await client.detailsUncached(showId));
     } catch {
       return [];
     }
@@ -27,6 +30,26 @@ export async function resolveCast(client, store, showId, details, harvested = []
   }
   await store.put(key, cast, CACHE.cast);
   return cast;
+}
+
+// Movies: the stored cast, or (not stored) the uncached CinemaBox request that
+// carries it, started together with the details request instead of after it.
+// Resolves to { stored, uncached: Promise | null }; never rejects.
+export async function prefetchCast(client, store, showId) {
+  const stored = await store.get(`cast:${showId}`).catch(() => null);
+  if (Array.isArray(stored) || stored?.none) return { stored, uncached: null };
+  const uncached = client.detailsUncached(showId);
+  uncached.catch(() => {});
+  return { stored: null, uncached };
+}
+
+// Movie details kept at the edge by the card batches (addon.js /_cbx/cards).
+export const movieDetailsKey = (showId) => `dt:movie:${showId}`;
+
+async function movieDetails(client, store, showId) {
+  const kept = await storeParts(store).edge.get(movieDetailsKey(showId)).catch(() => null);
+  if (kept?.post_info) return kept;
+  return client.details(showId);
 }
 
 // Returns { meta, complete } or throws NotFoundError / UpstreamError.
@@ -41,13 +64,14 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   if (!showId) throw new NotFoundError("invalid_id");
   const publicId = metaId || id;
 
-  const details = await client.details(showId);
-  if (!details?.post_info) throw new NotFoundError();
-
   if (type === "movie") {
+    // Details and cast in parallel (the cached details never carry the cast).
+    const castEarly = prefetchCast(client, store, showId);
+    const details = await movieDetails(client, store, showId);
+    if (!details?.post_info) throw new NotFoundError();
     if (!toMeta(details, "movie")) throw new NotFoundError("type_mismatch");
     const extra = enrichment ? enrichment(showId, "movie", details) : null;
-    const cast = await resolveCast(client, store, showId, details);
+    const cast = await resolveCast(client, store, showId, details, [], castEarly);
     const meta = toMeta(details, "movie", null, [], cast);
     meta.id = publicId;
     meta.behaviorHints = { ...(meta.behaviorHints || {}), defaultVideoId: publicId };
@@ -56,6 +80,8 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     return { meta, complete: !pending };
   }
 
+  const details = await client.details(showId);
+  if (!details?.post_info) throw new NotFoundError();
   if (!toMeta(details, "series", [])) throw new NotFoundError("type_mismatch");
 
   const extra = enrichment ? enrichment(showId, "series", details) : null;
