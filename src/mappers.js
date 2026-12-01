@@ -164,6 +164,19 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
   return url;
 }
 
+// Use BTTTR's IMDb poster only when the IMDb id is verified by the identity
+// registry or the enrichment record. Keep the current poster as wsrv's fallback.
+export function applyImdbPoster(meta, imdbId) {
+  const id = typeof imdbId === "string" ? imdbId.trim() : "";
+  if (!meta || !/^tt\\d{5,}$/.test(id)) return meta;
+  const url = `https://btttr.cc/poster-a/imdb/poster-default/${id}.jpg`;
+  const fallback = cleanUrl(meta.poster) || url;
+  const width = IMAGE_WIDTH.poster;
+  meta.poster = proxied(url, `w=${width}&we`, fallback, imageQuality("poster"));
+  meta.posterShape = "poster";
+  return meta;
+}
+
 // Catalog card (home section items, search results, collection results).
 // `card` is the optional details record (cardFromDetails) of the same title.
 export function toCatalogItem(item, card = null) {
