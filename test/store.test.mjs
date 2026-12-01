@@ -9,7 +9,7 @@ function withCaches(cache, fn) {
     value: cache ? { default: cache } : undefined,
   });
   return Promise.resolve()
-    .then(fn)
+    .then(() => fn(cache))
     .finally(() => {
       if (descriptor) Object.defineProperty(globalThis, "caches", descriptor);
       else delete globalThis.caches;
