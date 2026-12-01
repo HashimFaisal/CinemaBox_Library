@@ -14,6 +14,7 @@ import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from
 import { createOmdb } from "./omdb.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
+import { renderPosterImage } from "./poster-image.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
 import { backfillStep } from "./backfill.js";
@@ -493,6 +494,23 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
     if (parts.length === 1 && parts[0] === "health") {
       return json({ ok: true, version: ADDON_VERSION, enrichment: { tmdb: Boolean(sources.tmdb), omdb: Boolean(sources.omdb) }, registry: registry.kind }, 200, 0);
     }
+    if (parts[0] === "poster" && parts.length === 4) {
+      const posterType = safeDecode(parts[1] || "");
+      const scheme = safeDecode(parts[2] || "");
+      const id = safeDecode(parts[3] || "").replace(/\\.svg$/i, "");
+      if (!["movie", "series"].includes(posterType) || !["tmdb", "imdb"].includes(scheme)) {
+        return new Response("not_found", { status: 404 });
+      }
+      try {
+        const response = await renderPosterImage({ tmdb: sources.tmdb, type: posterType, scheme, id, fetchImpl: extFetch });
+        if (!response) return new Response("poster_unavailable", { status: 404 });
+        if (request.method === "HEAD") return new Response(null, { status: response.status, headers: response.headers });
+        return response;
+      } catch (err) {
+        if (err instanceof TmdbError) return new Response("poster_metadata_unavailable", { status: 502 });
+        return new Response("poster_render_failed", { status: 502 });
+      }
+    }
 
     // Calls this addon's internal endpoints as separate invocations (own
     // subrequest budget). A custom upstream (tests) without selfFetch runs
@@ -594,7 +612,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterBaseUrl: url.origin });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         const maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
@@ -622,6 +640,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, store: fixedSto
           fanout: fanoutFor(),
           enrichment: enrichmentFor(),
           titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
+          posterBaseUrl: url.origin,
         });
         return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }
