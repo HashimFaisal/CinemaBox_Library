@@ -140,37 +140,24 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
     // Keep every CinemaBox actor while enriching matched people with verified
     // TMDB ids. TMDB credits come first so the app can open their person pages;
     // CinemaBox-only names/photos are retained instead of being discarded.
-    const normalizePersonName = (value) => String(value || "")
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .replace(/[أإآ]/g, "ا")
-      .replace(/ى/g, "ي")
-      .toLocaleLowerCase("ar")
-      .replace(/[^\p{L}\p{N}]+/gu, "");
+    const cinemaBoxCast = Array.isArray(extras.cast)
+      ? extras.cast
+      : (Array.isArray(meta.cast) ? meta.cast.map((name) => ({ name })) : []);
     const enrichedCast = record.cast.map((person) => ({
       name: person.name,
       ...(person.character ? { character: person.character } : {}),
       ...(person.photo ? { photo: person.photo } : {}),
       tmdbId: person.id,
     }));
-    const cinemaBoxCast = Array.isArray(extras.cast)
-      ? extras.cast
-      : (Array.isArray(meta.cast) ? meta.cast.map((name) => ({ name })) : []);
-    const mergedCast = [...enrichedCast];
+    // Keep the standard Stremio cast-name list inclusive, but keep app_extras.cast
+    // as the verified TMDB-person list so every clickable entry has a real TMDB id.
+    const mergedNames = [...enrichedCast.map((person) => person.name)];
     for (const person of cinemaBoxCast) {
       const name = typeof person === "string" ? person : person?.name;
-      if (!name) continue;
-      const key = normalizePersonName(name);
-      const match = mergedCast.find((item) => (person?.tmdbId && item.tmdbId === person.tmdbId) || (key && normalizePersonName(item.name) === key));
-      if (match) {
-        if (!match.photo && person?.photo) match.photo = person.photo;
-        if (!match.character && person?.character) match.character = person.character;
-      } else {
-        mergedCast.push({ name, ...(person?.photo ? { photo: person.photo } : {}), ...(person?.character ? { character: person.character } : {}), ...(person?.tmdbId ? { tmdbId: person.tmdbId } : {}) });
-      }
+      if (name && !mergedNames.includes(name)) mergedNames.push(name);
     }
-    extras.cast = mergedCast;
-    meta.cast = mergedCast.map((person) => person.name);
+    extras.cast = enrichedCast;
+    meta.cast = mergedNames;
   }
   if (record.directors?.length) extras.directors = record.directors.map((p) => ({ name: p.name, ...(p.photo ? { photo: p.photo } : {}), tmdbId: p.id }));
   if (record.writers?.length) extras.writers = record.writers.map((p) => ({ name: p.name, ...(p.photo ? { photo: p.photo } : {}), tmdbId: p.id }));
