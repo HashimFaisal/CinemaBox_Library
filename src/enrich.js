@@ -228,6 +228,9 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     statusAr: d ? STATUS_AR[d.status] || str(d.status) : null,
     released: (d ? str(d.release_date) || str(d.first_air_date) : null) || o?.released || null,
     lastAirDate: kind === "tv" && d ? str(d.last_air_date) : null,
+    // Next episode on TMDB: the stored page of the series is refreshed once it
+    // has aired (metastore.js, as AIOMetadata's air window).
+    nextAirDate: kind === "tv" && d ? str(d.next_episode_to_air?.air_date) : null,
     year: null,
     yearEnd: kind === "tv" ? (o?.yearEnd ?? null) : null,
     runtime: tmdbRuntime || o?.runtime || null,

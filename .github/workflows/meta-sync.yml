@@ -8,7 +8,9 @@ name: Fill the global meta store
 # Does nothing until D1 is bound and CBX_ADMIN_TOKEN is set.
 on:
   schedule:
-    - cron: "47 * * * *"
+    # Twice an hour until the whole library is stored (titles not reached yet
+    # open slowly the first time: CinemaBox answers in 3 to 10 seconds).
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       base:
@@ -17,7 +19,7 @@ on:
         required: true
       budget:
         description: Pages built in this run
-        default: "600"
+        default: "1000"
         required: true
       modes:
         description: recent,home,popular,full (any of them, in order)
@@ -41,6 +43,7 @@ jobs:
         env:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
-          CBX_META_BUDGET: ${{ inputs.budget || '600' }}
+          CBX_META_BUDGET: ${{ inputs.budget || '1000' }}
           CBX_META_MODES: ${{ inputs.modes || 'recent,home,popular,full' }}
+          CBX_META_MINUTES: "25"
         run: node scripts/meta-sync.mjs

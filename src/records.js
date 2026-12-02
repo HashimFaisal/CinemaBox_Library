@@ -15,6 +15,7 @@
 // the edge cache and D1 (not KV). Every other key goes to the store unchanged.
 // Without D1 (tests, KV-only deployments) the store is returned as it is.
 
+import { lz4Compress, lz4Decompress } from "./lz4.js";
 import { storeParts } from "./store.js";
 
 const RECORD_KEY = /^x1:(movie|series):(\d+)$/;
@@ -34,14 +35,30 @@ async function streamBytes(bytes, transform) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-export async function packRecord(record) {
-  const json = new TextEncoder().encode(JSON.stringify(record));
-  return `g:${toBase64(await streamBytes(json, new CompressionStream("gzip")))}`;
+// Stored payloads, self-describing (every format stays readable, no
+// migration): as AIOMetadata's cacheCodec.ts, JSON under 2 KB is stored as it
+// is and larger JSON lz4-compressed ("l:{bytes}:{base64}"). "gzip" (the catalog
+// index segments, large lists where the ratio matters more) gives "g:{base64}".
+export const COMPRESSION_MIN_BYTES = 2 * 1024;
+
+export async function packRecord(record, codec = "lz4") {
+  const text = JSON.stringify(record);
+  const json = new TextEncoder().encode(text);
+  if (codec === "gzip") return `g:${toBase64(await streamBytes(json, new CompressionStream("gzip")))}`;
+  if (json.length < COMPRESSION_MIN_BYTES) return text;
+  // D1 keeps text: base64 adds a third, so a payload lz4 barely shrinks (short
+  // Arabic text) is kept plain when that is smaller.
+  const packed = `l:${json.length}:${toBase64(lz4Compress(json))}`;
+  return packed.length < text.length ? packed : text;
 }
 
 export async function unpackRecord(text) {
   if (typeof text !== "string") return null;
   try {
+    if (text.startsWith("l:")) {
+      const sep = text.indexOf(":", 2);
+      return JSON.parse(new TextDecoder().decode(lz4Decompress(fromBase64(text.slice(sep + 1)), Number(text.slice(2, sep)))));
+    }
     if (text.startsWith("g:")) return JSON.parse(new TextDecoder().decode(await streamBytes(fromBase64(text.slice(2)), new DecompressionStream("gzip"))));
     return JSON.parse(text);
   } catch {

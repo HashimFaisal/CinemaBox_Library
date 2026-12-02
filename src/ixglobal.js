@@ -41,8 +41,8 @@ export async function writeGlobal(store, head, segs) {
     const put = "INSERT INTO catalog_index (k, list, built, data, expires_at) VALUES (?, ?, ?, ?, ?) " +
       "ON CONFLICT (k) DO UPDATE SET list = excluded.list, built = excluded.built, data = excluded.data, expires_at = excluded.expires_at";
     const statements = [];
-    for (let n = 0; n < segs.length; n++) statements.push(db.prepare(put).bind(`${list}:seg:${n}`, list, head.built, await packRecord(segs[n]), exp));
-    statements.push(db.prepare(put).bind(`${list}:head`, list, head.built, await packRecord(head), exp));
+    for (let n = 0; n < segs.length; n++) statements.push(db.prepare(put).bind(`${list}:seg:${n}`, list, head.built, await packRecord(segs[n], "gzip"), exp));
+    statements.push(db.prepare(put).bind(`${list}:head`, list, head.built, await packRecord(head, "gzip"), exp));
     statements.push(db.prepare("DELETE FROM catalog_index WHERE list = ? AND built <> ?").bind(list, head.built));
     await db.batch(statements);
     return true;
