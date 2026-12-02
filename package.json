@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "for f in src/*.js scripts/*.mjs \"functions/[[path]].js\"; do node --check \"$f\" || exit 1; done",
+    "check": "for f in src/*.js scripts/*.mjs functions/*.js; do node --check \"$f\" || exit 1; done",
     "test": "node --test",
     "audit:live": "node scripts/live-audit.mjs",
-    "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main"
+    "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
+    "smoke:live": "node scripts/smoke-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
