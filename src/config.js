@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.4.2";
+export const ADDON_VERSION = "3.4.3";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -215,10 +215,41 @@ const GENRE_AR = {
   "Martial Arts": "فنون قتالية",
 };
 
-// A card of a strict list (params.strict) carries the list genre in its
-// details genres (English value or Arabic label, as CinemaBox writes either).
+// Names CinemaBox writes in the details genres (post_info.genres) for each
+// genre filter value. Verified on the titles where the genre list and the
+// details still agree (ids 35857-39398): for every genre the label below is
+// carried by 97-100% of the list's titles and almost only by them. They are
+// not the display labels (GENRE_AR): CinemaBox writes "اثارة" for Action and
+// "ترقب" for Thriller. The English value is written by some titles too.
+// Musical, Film-Noir, Magic, Martial Arts: no verified label (English only).
+const GENRE_DETAILS = {
+  Action: ["اثارة"],
+  Comedy: ["كوميدي"],
+  Drama: ["دراما"],
+  Thriller: ["ترقب"],
+  Horror: ["رعب"],
+  Romance: ["رومانسي"],
+  Crime: ["جريمة"],
+  Mystery: ["غموض"],
+  Adventure: ["مغامرة"],
+  "Sci-Fi": ["خيال علمي", "Science Fiction"],
+  Fantasy: ["خيالي"],
+  Animation: ["انيميشن"],
+  Family: ["عائلي"],
+  Biography: ["سيرة ذاتية"],
+  History: ["تاريخي"],
+  War: ["حرب"],
+  Documentary: ["وثائقي"],
+  Music: ["موسيقى"],
+  Sport: ["رياضة"],
+  Western: ["غربي"],
+  Suspense: ["تشويق"],
+};
+
+// A card carries the genre in its details genres (English value or the
+// verified CinemaBox label above). Used by strict lists and by the genre gap.
 export function cardHasGenre(card, genre) {
-  const names = new Set([String(genre).toLowerCase(), GENRE_AR[genre]].filter(Boolean));
+  const names = new Set([String(genre), ...(GENRE_DETAILS[genre] || [])].map((n) => n.toLowerCase()));
   return Array.isArray(card?.genres) && card.genres.some((g) => names.has(String(g).trim().toLowerCase()));
 }
 

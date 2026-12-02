@@ -280,3 +280,14 @@ test("genre rows include recently added titles that only their details tag with 
   const found = await page(addon, "movie", "cbx-popular-horror", "search=new");
   assert.deepEqual(new Set(found.map((m) => m.id)), new Set(["cbx_39500", "cbx_39501", "cbx_39503"]));
 });
+
+test("genre names of the details: verified CinemaBox labels, not the display labels", async () => {
+  const { cardHasGenre } = await import("../src/config.js");
+  const has = (genres, g) => cardHasGenre({ genres }, g);
+  assert.ok(has(["كوميدي"], "Comedy") && has([" Comedy"], "Comedy"));
+  assert.ok(has(["اثارة"], "Action") && !has(["اثارة"], "Thriller"));
+  assert.ok(has(["ترقب"], "Thriller") && !has(["ترقب"], "Action"));
+  assert.ok(has(["رعب"], "Horror") && has([" Horror"], "Horror") && !has(["غموض"], "Horror"));
+  assert.ok(has(["Science Fiction"], "Sci-Fi") && has(["خيال علمي"], "Sci-Fi"));
+  assert.ok(!has(["دراما"], "Comedy") && !has([], "Comedy") && !has(undefined, "Comedy"));
+});

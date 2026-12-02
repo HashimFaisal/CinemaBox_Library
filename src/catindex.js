@@ -23,7 +23,8 @@ import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
 
 // ix4 (3.4.0): genre lists completed with the recently added titles (GENRE_GAP).
-const V = "ix4";
+// ix5 (3.4.3): verified CinemaBox genre names in the details (GENRE_DETAILS).
+const V = "ix5";
 
 // ---- keys ---------------------------------------------------------------------
 
