@@ -32,6 +32,46 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler pages project create cinemabox-library --production-branch main || true
+      - name: Check and disable Pages fail-open fallback
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/cinemabox-library"
+          get_settings() {
+            curl --fail-with-body -sS "$API" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json"
+          }
+          get_settings > /tmp/cbx-pages-settings.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const data = JSON.parse(fs.readFileSync('/tmp/cbx-pages-settings.json', 'utf8'));
+          if (!data.success || !data.result) throw new Error('Cloudflare Pages settings read failed');
+          const configs = data.result.deployment_configs || {};
+          const prod = configs.production?.fail_open;
+          const preview = configs.preview?.fail_open;
+          console.log('Cloudflare Pages fail_open: production=' + String(prod) + ', preview=' + String(preview));
+          fs.writeFileSync('/tmp/cbx-fail-open.json', JSON.stringify({ production: prod === true, preview: preview === true }));
+          NODE
+          if node -e 'const x=require("/tmp/cbx-fail-open.json");process.exit(x.production||x.preview?0:1)'; then
+            echo "Fail-open is enabled; disabling it for production and preview."
+            curl --fail-with-body -sS -X PATCH "$API" \\
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+              -H "Content-Type: application/json" \\
+              --data '{"deployment_configs":{"production":{"fail_open":false},"preview":{"fail_open":false}}}' > /tmp/cbx-pages-patch.json
+            get_settings > /tmp/cbx-pages-settings-verified.json
+            node --input-type=module <<'NODE'
+            import fs from 'node:fs';
+            const data = JSON.parse(fs.readFileSync('/tmp/cbx-pages-settings-verified.json', 'utf8'));
+            if (!data.success) throw new Error('Could not verify Cloudflare settings after update');
+            const c = data.result.deployment_configs || {};
+            console.log('Verified Cloudflare Pages fail_open: production=' + String(c.production?.fail_open) + ', preview=' + String(c.preview?.fail_open));
+            if (c.production?.fail_open === true || c.preview?.fail_open === true) throw new Error('Fail-open remains enabled');
+            NODE
+          else
+            echo "Fail-open is already disabled in production and preview."
+          fi
       - name: Bind KV store (optional)
         continue-on-error: true
         env:
