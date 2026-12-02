@@ -14,6 +14,8 @@ import {
   LINK_BATCH,
   LINK_ENRICH_PER_PAGE,
   PAGE_SIZE,
+  rowGenre,
+  rowHasGenreFilter,
   SEARCH_CARDS_WAIT_MS,
   SEARCH_CATALOGS,
   SECTION_SEARCH,
@@ -293,7 +295,29 @@ async function listSlice(client, store, type, params, skip, ctx) {
   return (await indexedSlice(client, store, type, params, skip, ctx)) || provisional(await liveSlice(client, type, params, skip), ctx);
 }
 
-function homeCatalog(client, store, def, skip, ctx) {
+// Optional genre filter of a home row: the row's titles (its index, in its
+// order) that are also in the genre's list (its complete index). Without
+// indexes (tests): CinemaBox's own list with both filters.
+async function rowGenreSlice(client, store, def, genre, skip, ctx) {
+  const params = { ...def.params, genre };
+  if (ctx.fanout) {
+    const [rowIds, genreIds] = await Promise.all([
+      indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: def.type, params: def.params }),
+      indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: def.type, params: { genre } }),
+    ]);
+    if (rowIds && genreIds) {
+      const up = upstreamType(def.type);
+      const raw = [...rowIds.ids].filter((id) => genreIds.ids.has(id)).slice(skip, skip + PAGE_SIZE).map((id) => ({ id, type: up, year: 0 }));
+      const { cards, complete } = await cardsFor(client, raw, ctx);
+      return { raw: raw.filter((r) => { const c = cards.get(r.id); return !c?.gone && (!c?.type || c.type === def.type); }), cards, complete: complete && rowIds.complete && genreIds.complete };
+    }
+  }
+  return provisional(await liveSlice(client, def.type, params, skip), ctx);
+}
+
+function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
+  const genre = rowHasGenreFilter(def) ? rowGenre(def.type, genreLabel) : null;
+  if (genre) return rowGenreSlice(client, store, def, genre, skip, ctx);
   if (def.kind === "list") return listSlice(client, store, def.type, def.params, skip, ctx);
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
@@ -521,7 +545,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const got = await sectionSearch(client, store, def, extra.search, skip, ctx);
     result = got.raw;
     searchComplete = got.complete;
-  } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
+  } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx, extra.genre);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
   else result = await searchCatalog(client, store, def, extra.search, skip, ctx);
 

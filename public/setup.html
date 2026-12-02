@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CinemaBox Library • الإعدادات</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #111418; color: #e8eaed; line-height: 1.7; }
+  main { max-width: 680px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 28px 0 8px; }
+  p.note { color: #aab0b8; margin: 0 0 12px; font-size: .95rem; }
+  .card { background: #1b1f24; border: 1px solid #2d333b; border-radius: 12px; padding: 4px 0; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid #252a31; }
+  .row:first-child { border-top: 0; }
+  .row .name { flex: 1; min-width: 0; }
+  .row .type { color: #8b929b; font-size: .82rem; }
+  .row.off .name { color: #8b929b; }
+  .row button { font: inherit; width: 36px; height: 36px; border-radius: 8px; border: 1px solid #333a43; background: #22272e; color: #e8eaed; cursor: pointer; }
+  .row button:disabled { opacity: .35; cursor: default; }
+  label.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-top: 1px solid #252a31; cursor: pointer; }
+  label.opt:first-child { border-top: 0; }
+  label.opt small { display: block; color: #8b929b; }
+  input[type=checkbox] { width: 20px; height: 20px; margin-top: 4px; accent-color: #e50914; flex: none; }
+  .url { direction: ltr; text-align: left; word-break: break-all; background: #0b0d10; border: 1px solid #2d333b; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
+  .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .actions button, .actions a { font: inherit; flex: 1; min-width: 140px; text-align: center; padding: 12px; border-radius: 10px; border: 0; background: #e50914; color: #fff; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .actions .secondary { background: #2d333b; }
+  #msg { min-height: 1.7em; color: #81c995; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>إعدادات CinemaBox Library</h1>
+  <p class="note">رتّب صفوف الواجهة الرئيسية واختر ما يظهر فيها، ثم ثبّت الرابط الناتج في Nuvio. الصف الذي تزيله من الرئيسية يبقى موجوداً في صفحة الاستكشاف. الإعدادات محفوظة داخل الرابط نفسه، بدون حساب.</p>
+
+  <h2>صفوف الواجهة الرئيسية</h2>
+  <div class="card" id="rows"><div class="row">جاري التحميل...</div></div>
+
+  <h2>خيارات</h2>
+  <div class="card">
+    <label class="opt"><input type="checkbox" id="rowSearch" checked><span>البحث داخل صفوف الرئيسية<small>عند الإيقاف تعرض شاشة البحث نتائج البحث الذكي وأعمال الممثلين فقط، وتصبح أسرع لأنها ترسل طلبات أقل.</small></span></label>
+    <label class="opt"><input type="checkbox" id="genreFilter" checked><span>فلتر النوع داخل الصفوف<small>يتيح اختيار نوع (أكشن، دراما...) داخل صفوف مثل «أحدث الأفلام» و«مسلسلات عربية».</small></span></label>
+  </div>
+
+  <h2>رابط التثبيت</h2>
+  <div class="url" id="url"></div>
+  <div class="actions">
+    <button id="copy">نسخ الرابط</button>
+    <button id="reset" class="secondary">الإعدادات الافتراضية</button>
+  </div>
+  <div id="msg"></div>
+  <p class="note">في Nuvio: الإضافات ← إضافة رابط ← ألصق الرابط. إذا كانت المكتبة مثبتة سابقاً، احذف النسخة القديمة بعد تثبيت الجديدة.</p>
+</main>
+<script>
+(() => {
+  const ORIGIN = location.origin;
+  const TYPE_AR = { movie: "أفلام", series: "مسلسلات" };
+  let rows = [];
+  let defaults = [];
+  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true };
+
+  const b64url = (text) => {
+    const bytes = new TextEncoder().encode(text);
+    let bin = "";
+    bytes.forEach((b) => (bin += String.fromCharCode(b)));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const unb64url = (s) => {
+    const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  };
+
+  function segment() {
+    const raw = {};
+    const sameOrder = state.order.every((id, i) => id === defaults[i]);
+    if (!sameOrder) raw.o = state.order;
+    if (state.hidden.size) raw.h = state.order.filter((id) => state.hidden.has(id));
+    if (!state.rowSearch) raw.rs = 0;
+    if (!state.genreFilter) raw.gf = 0;
+    return Object.keys(raw).length ? "cfg_" + b64url(JSON.stringify(raw)) : "";
+  }
+
+  function render() {
+    const box = document.getElementById("rows");
+    box.innerHTML = "";
+    state.order.forEach((id, i) => {
+      const r = rows.find((x) => x.id === id);
+      const el = document.createElement("div");
+      el.className = "row" + (state.hidden.has(id) ? " off" : "");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = !state.hidden.has(id);
+      check.title = "إظهار في الرئيسية";
+      check.onchange = () => { check.checked ? state.hidden.delete(id) : state.hidden.add(id); render(); };
+      const name = document.createElement("div");
+      name.className = "name";
+      name.innerHTML = `<div></div><div class="type"></div>`;
+      name.firstChild.textContent = r.name;
+      name.lastChild.textContent = TYPE_AR[r.type] + (state.hidden.has(id) ? " • في الاستكشاف فقط" : "");
+      const up = document.createElement("button");
+      up.textContent = "▲"; up.title = "أعلى"; up.disabled = i === 0;
+      up.onclick = () => { [state.order[i - 1], state.order[i]] = [state.order[i], state.order[i - 1]]; render(); };
+      const down = document.createElement("button");
+      down.textContent = "▼"; down.title = "أسفل"; down.disabled = i === state.order.length - 1;
+      down.onclick = () => { [state.order[i + 1], state.order[i]] = [state.order[i], state.order[i + 1]]; render(); };
+      el.append(check, name, up, down);
+      box.append(el);
+    });
+    const seg = segment();
+    document.getElementById("url").textContent = `${ORIGIN}${seg ? "/" + seg : ""}/manifest.json`;
+  }
+
+  function load(c) {
+    state.order = [...defaults];
+    state.hidden = new Set();
+    state.rowSearch = true;
+    state.genreFilter = true;
+    if (!c) return;
+    try {
+      const raw = JSON.parse(unb64url(c.replace(/^cfg_/, "")));
+      const known = new Set(defaults);
+      const order = (raw.o || []).filter((id) => known.has(id));
+      state.order = [...new Set([...order, ...defaults])];
+      state.hidden = new Set((raw.h || []).filter((id) => known.has(id)));
+      state.rowSearch = raw.rs !== 0;
+      state.genreFilter = raw.gf !== 0;
+    } catch {}
+  }
+
+  document.getElementById("rowSearch").onchange = (e) => { state.rowSearch = e.target.checked; render(); };
+  document.getElementById("genreFilter").onchange = (e) => { state.genreFilter = e.target.checked; render(); };
+  document.getElementById("reset").onclick = () => { load(null); syncChecks(); render(); };
+  document.getElementById("copy").onclick = async () => {
+    const text = document.getElementById("url").textContent;
+    try { await navigator.clipboard.writeText(text); } catch {
+      const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove();
+    }
+    document.getElementById("msg").textContent = "تم نسخ الرابط.";
+  };
+  function syncChecks() {
+    document.getElementById("rowSearch").checked = state.rowSearch;
+    document.getElementById("genreFilter").checked = state.genreFilter;
+  }
+
+  fetch(`${ORIGIN}/_cbx/homerows.json`).then((r) => r.json()).then((body) => {
+    rows = body.rows;
+    defaults = rows.map((r) => r.id);
+    load(new URLSearchParams(location.search).get("c"));
+    syncChecks();
+    render();
+  }).catch(() => {
+    document.getElementById("rows").innerHTML = '<div class="row">تعذّر تحميل الصفوف. أعد المحاولة.</div>';
+  });
+})();
+</script>
+</body>
+</html>

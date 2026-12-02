@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
-import { DISCOVER_CATALOGS, HOME_CATALOGS, SEARCH_CATALOGS } from "../src/config.js";
+import { DISCOVER_CATALOGS, HOME_CATALOGS, rowHasGenreFilter, SEARCH_CATALOGS } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
 
 const ms = (y) => String(Date.UTC(y, 5, 1));
@@ -72,12 +72,19 @@ async function allPages(addon, type, id, extra = "") {
 
 const item = (id, type, title, year) => ({ id, type, title, year });
 
-test("manifest: every home row accepts an optional search, nothing else changes", () => {
+test("manifest: every home row accepts an optional search (and genre on list rows), nothing else changes", () => {
   const m = buildManifest();
   for (const def of HOME_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id && x.type === def.type);
     assert.ok(c, def.id);
-    assert.deepEqual(c.extra, [{ name: "skip", isRequired: false }, { name: "search", isRequired: false }], def.id);
+    const tail = [{ name: "skip", isRequired: false }, { name: "search", isRequired: false }];
+    if (rowHasGenreFilter(def)) {
+      assert.equal(c.extra.length, 3, def.id);
+      assert.equal(c.extra[0].name, "genre");
+      assert.equal(c.extra[0].isRequired, false);
+      assert.ok(c.extra[0].options.length > 5);
+      assert.deepEqual(c.extra.slice(1), tail, def.id);
+    } else assert.deepEqual(c.extra, tail, def.id);
   }
   // browse and search catalogs keep their extras
   for (const def of DISCOVER_CATALOGS) {

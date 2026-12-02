@@ -1,7 +1,8 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
+import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
@@ -29,15 +30,23 @@ const CORS = {
 // options.imdb: titles are published under universal ids (tt..., tmdb:...)
 // when their TMDB/IMDb link is verified, and meta requests for those ids are
 // answered (enabled only with a TMDB key; ids.js).
-export function buildManifest(origin = "", { imdb = false } = {}) {
+// config: user settings (userconfig.js); the default addon without them.
+export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG } = {}) {
+  const homeCatalog = ({ def: c, hidden }) => {
+    const extra = [];
+    const genres = config.genreFilter && rowHasGenreFilter(c);
+    // A row taken off the home screen stays in Discover: a required filter
+    // keeps it off the home screen ("الكل" = the whole row).
+    if (hidden) extra.push({ name: "genre", isRequired: true, options: [ROW_ALL, ...(genres ? rowGenreLabels(c.type) : [])] });
+    // Optional genre filter of the row (catalogs.js rowGenreSlice).
+    else if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type) });
+    if (c.paged) extra.push({ name: "skip", isRequired: false });
+    // Optional search: results of this row only (catalogs.js sectionSearch).
+    if (config.rowSearch) extra.push({ name: "search", isRequired: false });
+    return { type: c.type, id: c.id, name: c.name, extra };
+  };
   const catalogs = [
-    ...HOME_CATALOGS.map((c) => ({
-      type: c.type,
-      id: c.id,
-      name: c.name,
-      // Optional search: results of this row only (catalogs.js sectionSearch).
-      extra: [...(c.paged ? [{ name: "skip", isRequired: false }] : []), { name: "search", isRequired: false }],
-    })),
+    ...configuredRows(config).map(homeCatalog),
     ...DISCOVER_CATALOGS.map((c) => ({
       type: c.type,
       id: c.id,
@@ -69,7 +78,8 @@ export function buildManifest(origin = "", { imdb = false } = {}) {
     catalogs,
     // newEpisodeNotifications: apps may tell users when a series they follow
     // gets a new episode (the episodes and their dates come from the meta).
-    behaviorHints: { configurable: false, configurationRequired: false, newEpisodeNotifications: true },
+    // configurable: optional settings page (public/setup.html, userconfig.js).
+    behaviorHints: { configurable: true, configurationRequired: false, newEpisodeNotifications: true },
   };
   if (origin) manifest.logo = `${origin}/logo.png`;
   return manifest;
@@ -525,10 +535,25 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     const url = new URL(request.url);
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
-    const parts = url.pathname.split("/").filter(Boolean);
+    let parts = url.pathname.split("/").filter(Boolean);
+    // Optional user settings: /cfg_.../manifest.json (userconfig.js).
+    let config = DEFAULT_CONFIG;
+    let configured = false;
+    if (parts[0]?.startsWith("cfg_")) {
+      const parsed = parseConfigSegment(parts[0]);
+      if (!parsed) return json({ error: "invalid_config" }, 400);
+      config = parsed;
+      configured = true;
+      parts = parts.slice(1);
+    }
 
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "manifest.json")) {
-      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb) }), 200, CACHE.manifest);
+      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }), 200, CACHE.manifest);
+    }
+    // Settings page (Nuvio opens {addon}/configure).
+    if (parts.length === 1 && parts[0] === "configure") {
+      const target = `${url.origin}/setup${configured ? `?c=${encodeURIComponent(configSegment(config))}` : ""}`;
+      return new Response(null, { status: 302, headers: { ...CORS, Location: target, "Cache-Control": "no-store" } });
     }
     if (parts.length === 1 && parts[0] === "health") {
       return json({ ok: true, version: ADDON_VERSION, enrichment: { tmdb: Boolean(sources.tmdb), omdb: Boolean(sources.omdb) }, registry: registry.kind }, 200, 0);
@@ -543,6 +568,12 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         ? (path, headers = {}) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json", ...headers } }), env)
         : null;
     };
+
+    // Home rows for the settings page (public/setup.html).
+    if (parts.length === 2 && parts[0] === "_cbx" && parts[1] === "homerows.json") {
+      const rows = HOME_CATALOGS.map((c) => ({ id: c.id.replace(/^cbx-/, ""), name: c.name, type: c.type, genreFilter: rowHasGenreFilter(c) }));
+      return json({ version: ADDON_VERSION, rows }, 200, CACHE.manifest);
+    }
 
     if (parts[0] === "_cbx") {
       try {

@@ -16,6 +16,10 @@
     "/person.html",
     "/person",
     "/meta.css",
-    "/meta-common.js"
+    "/meta-common.js",
+    "/setup",
+    "/setup.html",
+    "/status",
+    "/status.html"
   ]
 }
