@@ -815,3 +815,33 @@ test("search answers without waiting for slow details: title, poster and year fr
   assert.match(res.headers.get("cache-control"), /s-maxage=120\b/, "short cache: the next answer has the full cards");
   assert.deepEqual(validateCatalogResponse(body), []);
 });
+
+test("a title opened before opens at once from its kept meta; an old one is rebuilt after the answer", async () => {
+  const { metaKeepKey } = await import("../src/addon.js");
+  const { ADDON_VERSION } = await import("../src/config.js");
+  const up = fakeUpstream();
+  const { addon, store } = makeAddon(up);
+  const first = await get(addon, "/meta/movie/cbx_43365.json");
+  assert.equal(first.res.status, 200);
+  const kept = await store.get(metaKeepKey("movie", "cbx_43365"));
+  assert.equal(kept.v, ADDON_VERSION);
+  assert.equal(kept.meta.id, "cbx_43365");
+
+  // Opened again: no CinemaBox request.
+  const n = up.calls.length;
+  const again = await get(addon, "/meta/movie/cbx_43365.json");
+  assert.deepEqual(again.body.meta, first.body.meta);
+  assert.equal(up.calls.length, n);
+
+  // Kept by an older version: answered at once (short cache), rebuilt after.
+  await store.put(metaKeepKey("movie", "cbx_43365"), { ...kept, v: "0.0.1", meta: { ...kept.meta, name: "old" } }, 3600);
+  const waits = [];
+  const res = await addon.handle(new Request("https://cinemabox-library.pages.dev/meta/movie/cbx_43365.json"), {}, { waitUntil: (p) => waits.push(p) });
+  const body = await res.json();
+  assert.equal(body.meta.name, "old");
+  assert.match(res.headers.get("cache-control"), new RegExp(`max-age=${CACHE.metaPartial}\\b`));
+  await Promise.all(waits);
+  const rebuilt = await store.get(metaKeepKey("movie", "cbx_43365"));
+  assert.equal(rebuilt.v, ADDON_VERSION);
+  assert.equal(rebuilt.meta.name, first.body.meta.name);
+});
