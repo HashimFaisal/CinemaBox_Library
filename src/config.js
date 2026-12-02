@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.7.2";
+export const ADDON_VERSION = "3.7.3";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -535,7 +535,7 @@ export const CACHE = {
   // Movie details read by a card batch, kept at the edge (same data center) so a
   // movie opened from a row is answered without waiting for CinemaBox. Same
   // lifetime as the card batch that read them.
-  movieDetails: 24 * 3600,
+  movieDetails: 3 * 24 * 3600,
   // Persistent store (KV or edge cache) TTLs, seconds.
   seasons: 6 * 3600,
   // Seasons reported by the plugin are verified; keep them longer.

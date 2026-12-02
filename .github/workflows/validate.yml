@@ -21,6 +21,7 @@ jobs:
       - name: Live audit against the CinemaBox API (informational)
         if: github.event_name == 'push'
         continue-on-error: true
+        timeout-minutes: 10
         env:
           AUDIT_MAX_META: "40"
         run: npm run audit:live

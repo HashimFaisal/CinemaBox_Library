@@ -87,6 +87,12 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
 
 const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 
+// Last meta of each opened title, kept at the edge (no KV writes) so the next
+// open is answered at once (see the meta route). Series a shorter time: new
+// episodes appear on the next open after a refresh.
+const META_KEEP = { movie: 7 * 24 * 3600, series: 12 * 3600 };
+export const metaKeepKey = (type, id) => `mk:${type}:${id}`;
+
 function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   const headers = { "Content-Type": "application/json; charset=utf-8", ...CORS };
   headers["Cache-Control"] = maxAge > 0 ? `public, max-age=${Math.min(maxAge, clientMaxAge)}, s-maxage=${maxAge}` : "no-store";
@@ -278,11 +284,13 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
     const result = await reportSeasons(client, store, showId, ids);
-    if (result.added > 0 && typeof caches !== "undefined" && caches?.default) {
+    if (result.added > 0) {
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
       const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
       for (const id of ids) {
+        await storeParts(store).edge.put(metaKeepKey("series", id), { dropped: true }, 60).catch(() => {});
+        if (typeof caches === "undefined" || !caches?.default) continue;
         try {
           await caches.default.delete(edgeCacheKey(`${origin}/meta/series/${encodeURIComponent(id)}.json`));
         } catch {
@@ -679,28 +687,53 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const id = safeDecode(stripJson(rest[0]));
         const parsed = parseAnyId(id);
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
-        let showId = parsed.kind === "cbx" ? parsed.value : null;
-        if (!showId) {
-          // Universal id (from this library's catalogs, or from another source
-          // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
-          if (!sources.tmdb) return json({ error: "not_found" }, 404);
-          const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
-          background(lookup);
-          showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
-          if (!showId) return json({ error: "not_found" }, 404, showId === undefined ? 0 : 600);
+        const buildMeta = async () => {
+          let showId = parsed.kind === "cbx" ? parsed.value : null;
+          if (!showId) {
+            // Universal id (from this library's catalogs, or from another source
+            // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
+            if (!sources.tmdb) return { response: json({ error: "not_found" }, 404) };
+            const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
+            background(lookup);
+            showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
+            if (!showId) return { response: json({ error: "not_found" }, 404, showId === undefined ? 0 : 600) };
+          }
+          // The meta keeps the requested id (Nuvio matches meta.id with it) and
+          // its episodes are {id}:{season}:{episode}.
+          const { meta, complete } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
+            metaId: id,
+            fanout: fanoutFor(),
+            enrichment: enrichmentFor(),
+            titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
+            posterCheck: sources.posterFetch
+              ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
+              : null,
+          });
+          return { meta, complete };
+        };
+        // A title opened before (in this data center) opens at once: its last
+        // meta is answered and, when old or from another version, built again
+        // after the answer for the next open (stale-while-revalidate).
+        const { edge } = storeParts(store);
+        const keepKey = metaKeepKey(type, id);
+        // Kept metas built with other sources (TMDB/OMDb added or removed) are
+        // not used: the answer would miss what the new source adds.
+        const keptSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
+        const kept = await edge.get(keepKey).catch(() => null);
+        const build = async () => {
+          const out = await buildMeta();
+          if (out.meta) await edge.put(keepKey, { meta: out.meta, at: Date.now(), v: ADDON_VERSION, s: keptSources, complete: out.complete }, META_KEEP[type]).catch(() => {});
+          return out;
+        };
+        if (kept?.meta && kept.s === keptSources && Date.now() - (Number(kept.at) || 0) < META_KEEP[type] * 1000) {
+          const current = kept.v === ADDON_VERSION && kept.complete && Date.now() - kept.at < CACHE.meta * 1000;
+          if (current) return json({ meta: kept.meta }, 200, CACHE.meta, CACHE.metaClient);
+          background(build().catch(() => {}));
+          return json({ meta: kept.meta }, 200, CACHE.metaPartial, CACHE.metaPartial);
         }
-        // The meta keeps the requested id (Nuvio matches meta.id with it) and
-        // its episodes are {id}:{season}:{episode}.
-        const { meta, complete } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
-          metaId: id,
-          fanout: fanoutFor(),
-          enrichment: enrichmentFor(),
-          titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
-          posterCheck: sources.posterFetch
-            ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
-            : null,
-        });
-        return json({ meta }, 200, complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
+        const out = await build();
+        if (out.response) return out.response;
+        return json({ meta: out.meta }, 200, out.complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }
     } catch (err) {
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
