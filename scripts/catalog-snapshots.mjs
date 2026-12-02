@@ -72,12 +72,14 @@ async function main() {
 
     const refreshPath = `/_cbx/snapshot/${row.type}/${id}.json`;
     const body = await getJson(refreshPath, { admin: true });
-    const problems = validateCatalogResponse(body, row.type);
+    if (body.complete !== true) throw new Error(`${path}: resolver returned an incomplete catalog page`);
+    const snapshot = { metas: body.metas };
+    const problems = validateCatalogResponse(snapshot, row.type);
     if (problems.length) throw new Error(`${path}: ${problems.join("; ")}`);
-    if (!Array.isArray(body.metas) || body.metas.length === 0) throw new Error(`${path}: empty home row`);
-    if (body.metas.length > 50) throw new Error(`${path}: expected at most 50 items, got ${body.metas.length}`);
+    if (!Array.isArray(snapshot.metas) || snapshot.metas.length === 0) throw new Error(`${path}: empty home row`);
+    if (snapshot.metas.length > 50) throw new Error(`${path}: expected at most 50 items, got ${snapshot.metas.length}`);
     paths.push(path);
-    snapshots.push({ path, body });
+    snapshots.push({ path, body: snapshot });
   }
 
   for (const { path, body } of snapshots) {
