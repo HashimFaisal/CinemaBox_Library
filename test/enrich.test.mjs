@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
-import { ENRICH } from "../src/config.js";
+import { ENRICH, SMART_SEARCH } from "../src/config.js";
 import { linkTitle, normalizeName } from "../src/linker.js";
 import { ageAt, splitPlace } from "../src/people.js";
 import { memoryStore } from "../src/store.js";
@@ -257,10 +257,17 @@ test("metadata never delays playback paths: plugin endpoints and catalogs make n
   const t0 = Date.now();
   await get("/_cbx/sync/next.json?total=10");
   await get("/_cbx/report/21315/7001,7002.json");
-  await get("/catalog/movie/cbx-search-movies/search=Avengers.json");
   await get("/manifest.json");
-  assert.equal(src.calls.length, 0, "no TMDB/OMDb request on plugin, catalog or manifest paths");
+  assert.equal(src.calls.length, 0, "no TMDB/OMDb request on plugin or manifest paths");
   assert.ok(Date.now() - t0 < 300);
+  // Smart search asks TMDB, but a TMDB that does not answer never holds the
+  // search up: CinemaBox's results come back after the wait (SMART_SEARCH).
+  const t1 = Date.now();
+  const { res, body } = await get("/catalog/movie/cbx-search-movies/search=Avengers.json");
+  assert.equal(res.status, 200);
+  assert.ok(Array.isArray(body.metas));
+  assert.ok(Date.now() - t1 < SMART_SEARCH.tmdbWaitMs + 1500, "search answered without TMDB");
+  assert.doesNotMatch(res.headers.get("cache-control"), /max-age=600\b/, "answer without TMDB is cached briefly");
 });
 
 test("enrichment is cached: a second open makes no TMDB request and stream ids stay cbx_", async () => {

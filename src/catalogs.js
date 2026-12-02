@@ -25,6 +25,7 @@ import { canonicalId } from "./ids.js";
 import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
 import { annotateLinks } from "./posters.js";
 import { storeParts } from "./store.js";
+import { smartSearchPage } from "./smartsearch.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -316,9 +317,13 @@ function withDeadline(promise, ms) {
   return Promise.race([promise, new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
 }
 
-async function searchCatalog(client, def, query, skip) {
+async function searchCatalog(client, store, def, query, skip, ctx = {}) {
   const q = String(query || "").trim();
   if (!q) return [];
+  // Smart search (TMDB results turned back into CinemaBox titles) when TMDB
+  // is available; people catalogs exist only for it.
+  if (ctx.tmdb) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: q, people: Boolean(def.people) });
+  if (def.people) return [];
   const type = upstreamType(def.type);
   const items = await pagedSlice(skip, (page, pageSize) => client.search({ q, type, page, pageSize }));
   return items.filter(ofType(def.type));
@@ -500,12 +505,12 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
-  const ctx = { fanout, background, registry, posterFetch };
+  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && String(extra.search || "").trim() !== "";
@@ -518,7 +523,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     searchComplete = got.complete;
   } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
-  else result = await searchCatalog(client, def, extra.search, skip);
+  else result = await searchCatalog(client, store, def, extra.search, skip, ctx);
 
   let raw;
   let cards;

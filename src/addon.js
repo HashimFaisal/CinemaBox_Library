@@ -47,7 +47,7 @@ export function buildManifest(origin = "", { imdb = false } = {}) {
         { name: "skip", isRequired: false },
       ],
     })),
-    ...SEARCH_CATALOGS.map((c) => ({
+    ...SEARCH_CATALOGS.filter((c) => !c.people || imdb).map((c) => ({
       type: c.type,
       id: c.id,
       name: c.name,
@@ -632,7 +632,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;

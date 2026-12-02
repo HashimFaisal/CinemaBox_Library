@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createAddon, buildManifest, parseExtra } from "../src/addon.js";
 import { buildVideos, imageUrl, parseReleaseDate, toCatalogItem } from "../src/mappers.js";
-import { CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
+import { CACHE, CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 
@@ -629,7 +629,9 @@ test("card batches are cached and a failed batch only shortens the catalog cache
   const up = fakeUpstream();
   const { addon, invocations } = makeAddon(up);
   const { res } = await get(addon, "/catalog/movie/cbx-col-marvel.json");
-  assert.match(res.headers.get("cache-control"), /max-age=1800/);
+  // Full catalog cache, ending with the hour of the index build (stable pages).
+  const age = Number(/max-age=(\d+)/.exec(res.headers.get("cache-control"))?.[1]);
+  assert.ok(age > CACHE.catalogPartial && age <= CACHE.catalog, `max-age ${age}`);
   assert.ok(invocations.some((i) => i.path.startsWith("/_cbx/cards/")));
   const batch = invocations.find((i) => i.path.startsWith("/_cbx/cards/"));
   const direct = await get(addon, batch.path);

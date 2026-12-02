@@ -464,7 +464,22 @@ export const DISCOVER_OPTIONS = Object.fromEntries(BROWSE.map((c) => [c.id, c.op
 export const SEARCH_CATALOGS = [
   { id: "cbx-search-movies", type: "movie", name: "بحث الأفلام" },
   { id: "cbx-search-series", type: "series", name: "بحث المسلسلات" },
+  // Works of an actor / director (smartsearch.js; only with a TMDB key).
+  { id: "cbx-people-movies", type: "movie", name: "أفلام الممثل أو المخرج", people: true },
+  { id: "cbx-people-series", type: "series", name: "مسلسلات الممثل أو المخرج", people: true },
 ];
+
+// Smart search (smartsearch.js): TMDB results turned back into CinemaBox titles.
+export const SMART_SEARCH = {
+  tmdbHits: 12, // TMDB title results considered
+  bridge: 4, // unlinked TMDB results looked up in CinemaBox by title
+  personWorks: 60, // works of a person looked up in the registry
+  arabicPersonPopularity: 8, // Arabic name query: top TMDB person accepted from this popularity
+  cbxPages: 2, // CinemaBox search pages (50 titles each)
+  max: 150, // results kept per query
+  tmdbWaitMs: 2500, // longest wait for TMDB; then CinemaBox's results alone
+  ttl: 600,
+};
 
 // Search inside a home row (optional "search" extra of every home catalog;
 // Nuvio's search screen shows one row of results per matching section).

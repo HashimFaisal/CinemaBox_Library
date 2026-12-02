@@ -86,6 +86,12 @@ test("manifest: every home row accepts an optional search, nothing else changes"
   }
   for (const def of SEARCH_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id);
+    // People catalogs need TMDB (smartsearch.js): listed only with a key.
+    if (def.people) {
+      assert.equal(c, undefined, def.id);
+      assert.ok(buildManifest("", { imdb: true }).catalogs.some((x) => x.id === def.id), def.id);
+      continue;
+    }
     assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["search", true], ["skip", false]]);
   }
   assert.ok(!m.resources.includes("stream"));
