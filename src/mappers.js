@@ -353,6 +353,34 @@ export function extractSeasons(details) {
 
 const GENERIC_EPISODE_TITLE = /^(?:episode|ep|الحلقة)\s*0*(\d+)(?:\.\w{2,4})?$/i;
 
+// Episode titles that only carry the number, in the forms CinemaBox uses
+// ("episode 3", "حلقة 3", "3", "E03", "S01E03", "Ep.3", "3. Bölüm",
+// "episode 13 end", "الحلقة 13 والأخيرة"...). They are all shown the same way:
+// "الحلقة N", and "الحلقة N (الأخيرة)" when the title marks the last episode.
+// Real episode titles are kept as they are.
+const EP_WORD = "(?:episodes?|episodio|epis[oó]dio|epi|eps?|e|cap[ií]tulo|cap|b[oö]l[uü]m|الحلقة|الحلقه|حلقة|حلقه|ح)";
+const EP_FINAL = "(?:end|final|finale|last|the\\s+end|الأخيرة|الاخيرة|الأخيره|الاخيره|والأخيرة|والاخيرة|والأخيره|والاخيره|النهائية|final\\s+b[oö]l[uü]m)";
+const GENERIC_EPISODE = new RegExp(
+  `^(?:s(?:eason)?\\s*\\d+\\s*[-_.:]?\\s*)?(?:${EP_WORD}\\s*[-_.:#]?\\s*)?0*(\\d{1,4})\\s*[-_.:)]?\\s*(?:${EP_WORD})?\\s*[-_.:(]?\\s*(${EP_FINAL})?\\s*\\)?$`,
+  "i",
+);
+
+const EPISODE_PREFIX = new RegExp(`^(?:s(?:eason)?\\s*\\d+\\s*)?${EP_WORD}\\s*[-_.:#]?\\s*\\d{1,4}\\s*[-:–—|]\\s*(.+)$`, "i");
+
+export function episodeTitle(raw, episodeNumber) {
+  const text = cleanText(raw).replace(/\.(?:mp4|mkv|avi|m4v|mov|ts|webm)$/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return `الحلقة ${episodeNumber}`;
+  const m = GENERIC_EPISODE.exec(text);
+  if (!m) {
+    // "Episode 3: The Return" / "الحلقة 3 - العودة": the real title only.
+    const named = EPISODE_PREFIX.exec(text);
+    return named && named[1].trim() ? named[1].trim() : text;
+  }
+  // A bare four-digit number that is not the episode number is a real title ("1984").
+  if (/^\d{4}$/.test(text) && Number(text) !== Number(episodeNumber)) return text;
+  return m[2] ? `الحلقة ${episodeNumber} (الأخيرة)` : `الحلقة ${episodeNumber}`;
+}
+
 // Builds Nuvio videos from season player payloads.
 // seasonEpisodes: [{ season: {id, number, poster}, episodes: [...] }]
 export function buildVideos(metaId, seasonEpisodes) {
@@ -364,8 +392,7 @@ export function buildVideos(metaId, seasonEpisodes) {
     const key = `${season}:${episodeNumber}`;
     if (usedKeys.has(key)) return;
     usedKeys.add(key);
-    const rawTitle = cleanText(ep?.title).replace(/\.(?:mp4|mkv|avi|m4v|mov|ts)$/i, "").trim();
-    const title = !rawTitle || GENERIC_EPISODE_TITLE.test(rawTitle) ? `الحلقة ${episodeNumber}` : rawTitle;
+    const title = episodeTitle(ep?.title, episodeNumber);
     const video = { id: `${metaId}:${season}:${episodeNumber}`, title, season, episode: episodeNumber };
     const thumbnail = imageUrl(ep?.image, "thumbnail");
     if (thumbnail) video.thumbnail = thumbnail;
