@@ -1,0 +1,46 @@
+name: Fill the global meta store
+
+# Builds the title pages (meta) of the library ahead and keeps them in D1
+# (src/metastore.js, scripts/meta-sync.mjs), so a title opens at once in every
+# data center, as AIOMetadata does with its cold store. Every run builds the
+# pages that are missing or due for a refresh: newest titles first, then the
+# home rows, the most viewed, then the whole library from a saved cursor.
+# Does nothing until D1 is bound and CBX_ADMIN_TOKEN is set.
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Addon URL
+        default: https://cinemabox-library.pages.dev
+        required: true
+      budget:
+        description: Pages built in this run
+        default: "600"
+        required: true
+      modes:
+        description: recent,home,popular,full (any of them, in order)
+        default: recent,home,popular,full
+        required: true
+
+concurrency:
+  group: meta-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build and store
+        env:
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
+          CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
+          CBX_META_BUDGET: ${{ inputs.budget || '600' }}
+          CBX_META_MODES: ${{ inputs.modes || 'recent,home,popular,full' }}
+        run: node scripts/meta-sync.mjs

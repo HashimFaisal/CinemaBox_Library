@@ -452,7 +452,7 @@ test("subrequests per invocation stay far below Cloudflare limits", async () => 
     // store operations (edge cache) are charged generously: 12 per invocation
     assert.ok(top.sub <= 20, `${path} made ${top.sub} subrequests`);
     for (const inv of stats) {
-      assert.match(inv.path, /^\/(_cbx\/(cards|index|ixpages|ixyears|warmmeta)\/|meta\/)/);
+      assert.match(inv.path, /^\/_cbx\/(cards|index|ixpages|ixyears)\//);
       assert.ok(inv.sub <= 40, `${inv.path} made ${inv.sub} subrequests`);
     }
   }
@@ -846,31 +846,3 @@ test("a title opened before opens at once from its kept meta; an old one is rebu
   assert.equal(rebuilt.meta.name, first.body.meta.name);
 });
 
-test("the first home row builds the pages of its first titles ahead; other rows do not", async () => {
-  const { PREWARM, firstHomeRow } = await import("../src/addon.js");
-  const { configSegment, parseConfigSegment } = await import("../src/userconfig.js");
-  const up = fakeUpstream({}, { searchPages: pagesOf(release(120)) });
-  const { addon, invocations } = makeAddon(up);
-  const open = async (path) => {
-    const waits = [];
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), {}, { waitUntil: (p) => waits.push(p) });
-    const body = await res.json();
-    while (waits.length) await Promise.all(waits.splice(0));
-    return body;
-  };
-  assert.equal(firstHomeRow(), "cbx-trending");
-  // The user's own first row (settings) is the one built ahead.
-  const seg = configSegment({ order: ["latest-movies"] });
-  assert.equal(firstHomeRow(parseConfigSegment(seg)), "cbx-latest-movies");
-  const body = await open(`/${seg}/catalog/movie/cbx-latest-movies.json`);
-  assert.ok(body.metas.length > 0);
-  assert.equal(invocations.filter((i) => i.path.startsWith("/_cbx/warmmeta/")).length, 1);
-  const metas = invocations.filter((i) => i.path.startsWith("/meta/"));
-  assert.deepEqual(metas.map((i) => i.path), body.metas.slice(0, PREWARM.items).map((m) => `/meta/${m.type}/${encodeURIComponent(m.id)}.json`));
-
-  // A later page, or a row that is not first: nothing built ahead.
-  invocations.length = 0;
-  await open(`/${seg}/catalog/movie/cbx-latest-movies/skip=50.json`);
-  await open("/catalog/movie/cbx-latest-movies.json");
-  assert.equal(invocations.filter((i) => i.path.startsWith("/_cbx/warmmeta/")).length, 0);
-});

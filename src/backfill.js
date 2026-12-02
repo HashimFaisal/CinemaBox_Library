@@ -36,7 +36,7 @@ export const BACKFILL = {
   tmdbOnlyDays: 14,
 };
 
-const stateKey = (type, key) => `backfill:${type}/${key}`;
+const stateKey = (type, key, prefix = "backfill") => `${prefix}:${type}/${key}`;
 const clamp = (v, def, hi) => (Number.isInteger(v) && v > 0 ? Math.min(v, hi) : def);
 
 async function pool(items, size, fn) {
@@ -100,8 +100,8 @@ export async function homeTargets({ rows, type, readEntries, readCollection, dep
   return { ids: out, complete };
 }
 
-async function homeStep({ registry, readEntries, readCollection, homeRows, enrichOne, type, scanN, maxN, now }) {
-  const key = stateKey(type, "home");
+async function homeStep({ registry, readEntries, readCollection, homeRows, enrichOne, type, scanN, maxN, now, select, prefix }) {
+  const key = stateKey(type, "home", prefix);
   let state = await registry.getState(key);
   const stale = !Array.isArray(state?.ids) || !state.ids.length || !(state.pos < state.ids.length) || now - Date.parse(state.at || 0) > HOME.refresh * 1000;
   if (stale) {
@@ -116,7 +116,7 @@ async function homeStep({ registry, readEntries, readCollection, homeRows, enric
   const from = state.pos;
   const ids = state.ids.slice(from, from + scanN);
   const page = { entries: ids.map((n) => [n]), count: state.ids.length };
-  const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now });
+  const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now, select });
   await registry.setState(key, { ...state, pos: r.wrapped ? state.ids.length : r.next });
   return { mode: "home", list: "home", ...r, type };
 }
@@ -125,16 +125,19 @@ async function homeStep({ registry, readEntries, readCollection, homeRows, enric
 // enrichOne(type, id, { force, republish }) -> { status: "linked" | "none" | "error", imdb? }
 // mode "home": homeRows ([{ type, key } | { type, collection }]) and
 // readCollection(id) as in homeTargets.
-export async function backfillStep({ registry, readEntries, readCollection = null, homeRows = null, enrichOne, type, mode = "recent", scan, max, now = Date.now() }) {
+// select(type, ids) -> [{ cbx, why, ... }]: the titles to handle (default: the
+// registry titles that need linking); prefix: name of the saved cursors (one
+// set per job: "backfill" links titles, "metasync" stores their pages).
+export async function backfillStep({ registry, readEntries, readCollection = null, homeRows = null, enrichOne, type, mode = "recent", scan, max, now = Date.now(), select = null, prefix = "backfill" }) {
   if (mode === "home") {
     if (type !== "movie" && type !== "series") return { error: "bad_request" };
-    return homeStep({ registry, readEntries, readCollection, homeRows, enrichOne, type, scanN: clamp(scan, BACKFILL.scan, BACKFILL.maxScan), maxN: clamp(max, BACKFILL.max, BACKFILL.maxMax), now });
+    return homeStep({ registry, readEntries, readCollection, homeRows, enrichOne, type, scanN: clamp(scan, BACKFILL.scan, BACKFILL.maxScan), maxN: clamp(max, BACKFILL.max, BACKFILL.maxMax), now, select, prefix });
   }
   const key = BACKFILL.lists[mode];
   if (!key || (type !== "movie" && type !== "series")) return { error: "bad_request" };
   const scanN = clamp(scan, BACKFILL.scan, BACKFILL.maxScan);
   const maxN = clamp(max, BACKFILL.max, BACKFILL.maxMax);
-  const saved = mode !== "recent" ? await registry.getState(stateKey(type, key)) : null;
+  const saved = mode !== "recent" ? await registry.getState(stateKey(type, key, prefix)) : null;
   let from = Number.isInteger(saved?.pos) && saved.pos >= 0 ? saved.pos : 0;
 
   let page = await readEntries(type, key, from, from + scanN);
@@ -145,19 +148,21 @@ export async function backfillStep({ registry, readEntries, readCollection = nul
     if (!page) return { error: "index_unavailable", type, mode };
   }
   const ids = page.entries.map((e) => Number(e[0])).filter((n) => Number.isInteger(n) && n > 0);
-  const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now });
-  if (mode !== "recent") await registry.setState(stateKey(type, key), { pos: r.next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
+  const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now, select });
+  if (mode !== "recent") await registry.setState(stateKey(type, key, prefix), { pos: r.next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
   return { type, mode, list: key, ...r };
 }
 
 // Links the titles of one scanned stretch that need it (at most maxN).
-async function linkPage({ registry, enrichOne, type, ids, page, from, maxN, now }) {
-  const wanted = await registry.needsLink(type, ids, {
-    linker: LINKER_VERSION,
-    noneDays: BACKFILL.noneDays,
-    tmdbOnlyDays: BACKFILL.tmdbOnlyDays,
-    now,
-  });
+async function linkPage({ registry, enrichOne, type, ids, page, from, maxN, now, select = null }) {
+  const wanted = select
+    ? await select(type, ids)
+    : await registry.needsLink(type, ids, {
+        linker: LINKER_VERSION,
+        noneDays: BACKFILL.noneDays,
+        tmdbOnlyDays: BACKFILL.tmdbOnlyDays,
+        now,
+      });
   const todo = wanted.slice(0, maxN);
   const results = await pool(todo, BACKFILL.concurrency, (t) =>
     enrichOne(type, t.cbx, { force: t.force, republish: Boolean(t.republish), ...(t.persist ? { persist: true } : {}) }),
