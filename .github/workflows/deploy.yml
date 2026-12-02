@@ -56,8 +56,8 @@ jobs:
           NODE
           if node -e 'const x=require("/tmp/cbx-fail-open.json");process.exit(x.production||x.preview?0:1)'; then
             echo "Fail-open is enabled; disabling it for production and preview."
-            curl --fail-with-body -sS -X PATCH "$API" \\
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+            curl --fail-with-body -sS -X PATCH "$API" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               -H "Content-Type: application/json" \\
               --data '{"deployment_configs":{"production":{"fail_open":false},"preview":{"fail_open":false}}}' > /tmp/cbx-pages-patch.json
             get_settings > /tmp/cbx-pages-settings-verified.json
