@@ -5,8 +5,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A newer deploy replaces an older one still warming the indexes (two warm-ups
-# at once only load CinemaBox twice; the indexes are shared).
 concurrency:
   group: deploy-production
   cancel-in-progress: true
@@ -32,37 +30,71 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler pages project create cinemabox-library --production-branch main || true
-      - name: Set Pages production branch to main
+      - name: Restore the existing Pages production branch
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          response=$(curl --fail-with-body --silent --show-error --retry 3 --retry-delay 2 \
-            --request PATCH \
-            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/cinemabox-library" \
-            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            --header "Content-Type: application/json" \
-            --data '{"production_branch":"main"}')
-          printf '%s' "$response" | node -e '
+          # The previous workflow forcibly changed production_branch to main.
+          # Recover the branch from the most recent actual production deployment,
+          # rather than guessing the project's former setting.
+          deployments=$(curl --fail-with-body --silent --show-error --retry 3 --retry-delay 2 \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/cinemabox-library/deployments?per_page=100" \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}")
+          branch=$(printf '%s' "$deployments" | node -e '
             let body = "";
             process.stdin.on("data", chunk => body += chunk);
             process.stdin.on("end", () => {
-              const result = JSON.parse(body);
-              if (!result.success || result.result?.production_branch !== "main") {
-                console.error("Could not set CinemaBox Pages production branch to main");
-                process.exit(1);
-              }
-              console.log("Pages production branch confirmed: main");
+              const data = JSON.parse(body);
+              if (!data.success || !Array.isArray(data.result)) process.exit(2);
+              const prod = data.result
+                .filter(d => d.environment === "production" && d.deployment_trigger?.metadata?.branch)
+                .sort((a,b) => Date.parse(b.created_on || 0) - Date.parse(a.created_on || 0));
+              if (!prod.length) process.exit(3);
+              process.stdout.write(prod[0].deployment_trigger.metadata.branch);
             });
-          '
+          ')
+          if [ -z "$branch" ]; then
+            echo "Could not identify the previous production branch; refusing to guess."
+            exit 1
+          fi
+          current=$(curl --fail-with-body --silent --show-error \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/cinemabox-library" \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | node -e '
+              let body = "";
+              process.stdin.on("data", chunk => body += chunk);
+              process.stdin.on("end", () => {
+                const data = JSON.parse(body);
+                if (!data.success) process.exit(2);
+                process.stdout.write(data.result.production_branch || "");
+              });
+            ')
+          if [ "$current" != "$branch" ]; then
+            response=$(curl --fail-with-body --silent --show-error --retry 3 --retry-delay 2 \
+              --request PATCH \
+              "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/cinemabox-library" \
+              --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              --header "Content-Type: application/json" \
+              --data "{\"production_branch\":\"$branch\"}")
+            printf '%s' "$response" | node -e '
+              let body = "";
+              process.stdin.on("data", chunk => body += chunk);
+              process.stdin.on("end", () => {
+                const data = JSON.parse(body);
+                if (!data.success) process.exit(2);
+                console.log("Restored Pages production branch:", data.result.production_branch);
+              });
+            '
+          else
+            echo "Pages production branch already matches previous production deployment: $branch"
+          fi
+          echo "PRODUCTION_BRANCH=$branch" >> "$GITHUB_ENV"
       - name: Bind KV store (optional)
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          # Remembers cast lists and discovered seasons across data centers.
-          # Without it the addon falls back to the edge cache.
           find_id() {
             npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="cinemabox-library-data"||x.title.endsWith("-cinemabox-library-data"));process.stdout.write(n?n.id:"")}catch{}})'
           }
@@ -82,9 +114,6 @@ jobs:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CI: "true"
         run: |
-          # Identity registry (src/registry.js): one transactional row per title
-          # with its verified IMDb/TMDB link. Needs "D1: Edit" on the API token.
-          # Without it the addon keeps the KV identity keys (unchanged behavior).
           find_db() {
             npx wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const n=a.find(x=>x.name==="cinemabox-library-ids");process.stdout.write(n?(n.uuid||n.id||""):"")}catch{}})'
           }
@@ -97,7 +126,6 @@ jobs:
             echo "D1 identity registry bound"
             if [ -n "$CBX_ADMIN_TOKEN" ]; then printf '%s' "$CBX_ADMIN_TOKEN" | npx wrangler pages secret put CBX_ADMIN_TOKEN --project-name cinemabox-library; fi
           else
-            # Never bind a database whose schema is not in place.
             cp /tmp/wrangler.before-d1.toml wrangler.toml
             echo "D1 migrations failed; identity stays in KV"
           fi
@@ -109,15 +137,13 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
         run: |
-          # Enables the TMDB / OMDb metadata system. Without TMDB_API_KEY the
-          # addon behaves exactly like before (no enrichment, no tt ids).
           if [ -n "$TMDB_API_KEY" ]; then printf '%s' "$TMDB_API_KEY" | npx wrangler pages secret put TMDB_API_KEY --project-name cinemabox-library; else echo "TMDB_API_KEY not set: enrichment stays off"; fi
           if [ -n "$OMDB_API_KEY" ]; then printf '%s' "$OMDB_API_KEY" | npx wrangler pages secret put OMDB_API_KEY --project-name cinemabox-library; fi
       - name: Deploy Pages site and Functions
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler pages deploy public --project-name cinemabox-library --branch main
+        run: npx wrangler pages deploy public --project-name cinemabox-library --branch "$PRODUCTION_BRANCH"
       - name: Verify production endpoints (fail closed)
         env:
           CBX_BASE: https://cinemabox-library.pages.dev
@@ -128,7 +154,5 @@ jobs:
         env:
           CBX_BASE: https://cinemabox-library.pages.dev
         run: |
-          # Every row's index is built (or found) and copied to D1, so the
-          # first visit of a row in any data center does not wait for a build.
           export CBX_EXPECT_VERSION=$(node -p "require('./package.json').version")
           node scripts/warm-indexes.mjs
