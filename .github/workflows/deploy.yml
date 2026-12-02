@@ -5,6 +5,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer deploy replaces an older one still warming the indexes (two warm-ups
+# at once only load CinemaBox twice; the indexes are shared).
+concurrency:
+  group: deploy-production
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
