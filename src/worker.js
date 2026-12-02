@@ -4,7 +4,8 @@ import { edgeCacheKey } from "./config.js";
 const addon = createAddon();
 
 async function cachedHandle(request, env, ctx) {
-  const cache = request.method === "GET" && typeof caches !== "undefined" ? caches.default : null;
+  // Admin calls (backfill, meta sync) always reach the addon and are not kept.
+  const cache = request.method === "GET" && typeof caches !== "undefined" && !request.headers.has("X-CBX-Admin") ? caches.default : null;
   const key = cache ? edgeCacheKey(request.url) : null;
   if (cache) {
     try {

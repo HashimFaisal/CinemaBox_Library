@@ -18,6 +18,7 @@ import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
+import { createMetaStore, freshUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 import { isRecordKey, recordStore } from "./records.js";
 import { backfillStep } from "./backfill.js";
 
@@ -87,18 +88,9 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
 
 const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 
-// Last meta of each opened title, kept at the edge (no KV writes) so the next
-// open is answered at once (see the meta route). Series a shorter time: new
-// episodes appear on the next open after a refresh.
-const META_KEEP = { movie: 7 * 24 * 3600, series: 12 * 3600 };
+// Edge copy of a title page (meta route, metastore.js).
 export const metaKeepKey = (type, id) => `mk:${type}:${id}`;
 
-// First titles of the first visible home row (the user's order): their pages
-// are built when the row is loaded (an uncached row page, about once an hour).
-export const PREWARM = { items: 10, concurrency: 10 };
-export function firstHomeRow(config = DEFAULT_CONFIG) {
-  return configuredRows(config).find((r) => !r.hidden)?.def.id || null;
-}
 
 function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   const headers = { "Content-Type": "application/json; charset=utf-8", ...CORS };
@@ -213,6 +205,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "registry") {
     const what = stripJson(parts[2] || "");
     if (what === "status" && parts.length === 3) return json(await registry.status(), 200, 0);
+    if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store.indexDb)?.status() ?? null }, 200, 0);
     if (what === "title" && parts.length === 5 && registry.row) {
       const type = parts[3];
       const id = Number(stripJson(parts[4]));
@@ -237,6 +230,30 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         homeRows: homeRows(),
         readCollection: async (id) => (await client.collectionAll(id)).map((it) => ({ id: Number(it?.id), type: addonType(it?.type) })),
         enrichOne: (t, id, how) => backfillEnrich({ client, store, registry, sources, fanout, admin, type: t, id, ...how }),
+      });
+      return json(result, typeof result.error === "string" ? 400 : 200, 0);
+    }
+    if (what === "metasync" && parts.length === 3) {
+      // Global meta store sync (meta-sync.yml): the pages of the titles that
+      // have none (or one due for a refresh), newest titles first, then the
+      // home rows, the most viewed and the whole library (backfill.js cursors).
+      if (!admin?.token || admin.given !== admin.token) return null;
+      const metaStore = createMetaStore(store.indexDb);
+      if (!metaStore || registry.kind !== "d1") return json({ error: "registry_not_d1" }, 409);
+      const type = searchParams.get("type") || "movie";
+      const mode = searchParams.get("mode") || "recent";
+      const result = await backfillStep({
+        registry,
+        type,
+        mode,
+        prefix: "metasync",
+        select: (t, ids) => metaStore.needs(t, ids),
+        scan: Number(searchParams.get("scan")) || undefined,
+        max: Number(searchParams.get("max")) || undefined,
+        readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
+        homeRows: homeRows(),
+        readCollection: async (id) => (await client.collectionAll(id)).map((it) => ({ id: Number(it?.id), type: addonType(it?.type) })),
+        enrichOne: (t, id) => metaBuild({ fanout, admin, type: t, id }),
       });
       return json(result, typeof result.error === "string" ? 400 : 200, 0);
     }
@@ -295,6 +312,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
       const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
+      await createMetaStore(store.indexDb)?.drop("series", showId);
       for (const id of ids) {
         await storeParts(store).edge.put(metaKeepKey("series", id), { dropped: true }, 60).catch(() => {});
         if (typeof caches === "undefined" || !caches?.default) continue;
@@ -319,28 +337,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const streak = Number(searchParams.get("streak"));
     const result = await probeDirection(client, showId, start, dir, { streak: Number.isInteger(streak) && streak > 0 ? streak : 0 });
     return json(result, 200, result.next === null ? CACHE.meta : 0);
-  }
-  if (parts[1] === "warmmeta" && parts.length === 3) {
-    // Pages of the first titles of the first home row, built ahead (in their own
-    // invocations) so opening one of them does not wait for CinemaBox.
-    const items = stripJson(parts[2]).split(",").slice(0, PREWARM.items).map((it) => {
-      const [type, id] = it.split("~");
-      return (type === "movie" || type === "series") && id ? { type, id: safeDecode(id) } : null;
-    }).filter(Boolean);
-    if (!items.length || !fanout) return null;
-    let ok = 0;
-    for (let i = 0; i < items.length; i += PREWARM.concurrency) {
-      await Promise.all(items.slice(i, i + PREWARM.concurrency).map(async ({ type, id }) => {
-        try {
-          const res = await fanout(`/meta/${type}/${encodeURIComponent(id)}.json`);
-          if (res?.ok) ok += 1;
-          await res?.arrayBuffer?.();
-        } catch {
-          // next open builds it
-        }
-      }));
-    }
-    return json({ warmed: ok, of: items.length }, 200, 0);
   }
   if (parts[1] === "cards" && parts.length === 3) {
     const ids = stripJson(parts[2]).split(",").map(Number);
@@ -430,6 +426,15 @@ async function readListRange({ client, fanout, store, type, key, from, to }) {
     for (let i = Math.max(from, base); i < Math.min(to, base + seg.length); i++) entries.push(seg[i - base]);
   }
   return { entries, count: head.count, built: head.built ?? null };
+}
+
+// One title page of the meta sync, built and stored in its own invocation.
+async function metaBuild({ fanout, admin, type, id }) {
+  if (!fanout) return { status: "error", error: "no_fanout" };
+  const res = await fanout(`/_cbx/metabuild/${type}/${id}.json?n=${Date.now().toString(36)}`, { "X-CBX-Admin": admin.token });
+  if (!res?.ok) return { status: "error", error: `http_${res?.status ?? "none"}` };
+  const body = await res.json().catch(() => null);
+  return body?.status ? body : { status: "error", error: "bad_answer" };
 }
 
 // One title of the backfill, in its own invocation (own subrequest budget).
@@ -606,25 +611,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         : null;
     };
 
-    // Home rows for the settings page (public/setup.html).
-    if (parts.length === 2 && parts[0] === "_cbx" && parts[1] === "homerows.json") {
-      const rows = HOME_CATALOGS.map((c) => ({ id: c.id.replace(/^cbx-/, ""), name: c.name, type: c.type, genreFilter: rowHasGenreFilter(c) }));
-      return json({ version: ADDON_VERSION, rows }, 200, CACHE.manifest);
-    }
-
-    if (parts[0] === "_cbx") {
-      try {
-        const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null };
-        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background);
-        if (res) return res;
-      } catch (err) {
-        if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
-        if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
-        return json({ error: "internal_error" }, 500);
-      }
-      return json({ error: "not_found" }, 404);
-    }
-
     // Enrichment for meta responses: stored record, or the internal invocation
     // (inline without selfFetch in tests), bounded by ENRICH.waitMs.
     const enrichmentFor = (waitMs = ENRICH.waitMs) =>
@@ -644,6 +630,101 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
             });
           }
         : null;
+
+    // Title pages (meta): edge copy, then the global store (D1, metastore.js),
+    // then built from CinemaBox. A stored page is answered at once; one that is
+    // due for a refresh (or built by another version) is built again after the
+    // answer, for the next open (stale-while-revalidate, like AIOMetadata).
+    const metaFlow = () => {
+      const { edge } = storeParts(store);
+      const metaStore = createMetaStore(d1);
+      // Pages built with other sources (TMDB/OMDb added or removed) are not
+      // used: the answer would miss what the new source adds.
+      const metaSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
+      const flow = {
+        edgeGet: (type, id) => edge.get(metaKeepKey(type, id)).catch(() => null),
+        edgePut: (type, id, record, cbx) => edge.put(metaKeepKey(type, id), { ...record, cbx }, META_STORE.edge).catch(() => {}),
+        storeGet: (type, cbx) => (metaStore ? metaStore.get(type, cbx) : null),
+        usable: (r) => Boolean(r?.meta) && r.s === metaSources && Date.now() - (Number(r.at) || 0) < META_STORE.keep * 1000,
+        async showOf(type, parsed) {
+          if (parsed.kind === "cbx") return { id: parsed.value };
+          // Universal id (from this library's catalogs, or from another source
+          // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
+          if (!sources.tmdb) return { response: json({ error: "not_found" }, 404) };
+          const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
+          background(lookup);
+          const showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
+          if (!showId) return { response: json({ error: "not_found" }, 404, showId === undefined ? 0 : 600) };
+          return { id: showId };
+        },
+        // The meta keeps the requested id (Nuvio matches meta.id with it) and
+        // its episodes are {id}:{season}:{episode}.
+        async build(type, id, showId) {
+          const { meta, complete } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
+            metaId: id,
+            fanout: fanoutFor(),
+            enrichment: enrichmentFor(),
+            titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
+            posterCheck: sources.posterFetch
+              ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
+              : null,
+          });
+          const record = metaRecord({ type, meta, publicId: id, version: ADDON_VERSION, sources: metaSources, complete });
+          await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
+          return record;
+        },
+        answer(type, id, parsed, record, cbx) {
+          const meta = retarget(record.meta, record.publicId || id, id);
+          const fresh = record.v === ADDON_VERSION && record.complete && Date.now() < freshUntil(record);
+          if (!fresh) {
+            background((async () => {
+              const showId = cbx || (await flow.showOf(type, parsed)).id;
+              if (showId) await flow.build(type, id, showId);
+            })().catch(() => {}));
+          }
+          return json({ meta }, 200, fresh ? CACHE.meta : CACHE.metaPartial, fresh ? CACHE.metaClient : CACHE.metaPartial);
+        },
+        metaStore,
+      };
+      return flow;
+    };
+
+    // Sync of the global meta store (meta-sync.yml through /_cbx/metasync):
+    // one title page built and stored, in its own invocation. Admin only.
+    if (parts.length === 4 && parts[0] === "_cbx" && parts[1] === "metabuild") {
+      const admin = env?.CBX_ADMIN_TOKEN || null;
+      if (!admin || request.headers.get("X-CBX-Admin") !== admin) return json({ error: "not_found" }, 404);
+      const type = parts[2];
+      const showId = Number(stripJson(parts[3]));
+      if ((type !== "movie" && type !== "series") || !Number.isInteger(showId) || showId <= 0) return json({ error: "not_found" }, 404);
+      try {
+        const link = await registry.owned(type, showId).catch(() => null);
+        const record = await metaFlow().build(type, canonicalId(showId, link), showId);
+        return json({ status: "linked", id: record.meta.id, complete: record.complete }, 200, 0);
+      } catch (err) {
+        if (err instanceof NotFoundError) return json({ status: "none" }, 200, 0);
+        return json({ status: "error", error: String(err?.message || err) }, 200, 0);
+      }
+    }
+
+    // Home rows for the settings page (public/setup.html).
+    if (parts.length === 2 && parts[0] === "_cbx" && parts[1] === "homerows.json") {
+      const rows = HOME_CATALOGS.map((c) => ({ id: c.id.replace(/^cbx-/, ""), name: c.name, type: c.type, genreFilter: rowHasGenreFilter(c) }));
+      return json({ version: ADDON_VERSION, rows }, 200, CACHE.manifest);
+    }
+
+    if (parts[0] === "_cbx") {
+      try {
+        const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null };
+        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background);
+        if (res) return res;
+      } catch (err) {
+        if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
+        if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        return json({ error: "internal_error" }, 500);
+      }
+      return json({ error: "not_found" }, 404);
+    }
 
     if (parts[0] === "api") {
       try {
@@ -704,11 +785,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
-        if (!Number(extra.skip) && !extra.search && result.metas?.length && id === firstHomeRow(config)) {
-          const fan = fanoutFor();
-          const list = result.metas.slice(0, PREWARM.items).filter((m) => m?.id && (m.type === "movie" || m.type === "series"));
-          if (fan && list.length) background(fan(`/_cbx/warmmeta/${list.map((m) => `${m.type}~${encodeURIComponent(m.id)}`).join(",")}.json`).then((r) => r?.arrayBuffer?.()).catch(() => {}));
-        }
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
         // Stable pages: every page of a row expires at the end of the hour,
@@ -721,53 +797,22 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const id = safeDecode(stripJson(rest[0]));
         const parsed = parseAnyId(id);
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
-        const buildMeta = async () => {
-          let showId = parsed.kind === "cbx" ? parsed.value : null;
-          if (!showId) {
-            // Universal id (from this library's catalogs, or from another source
-            // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
-            if (!sources.tmdb) return { response: json({ error: "not_found" }, 404) };
-            const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
-            background(lookup);
-            showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
-            if (!showId) return { response: json({ error: "not_found" }, 404, showId === undefined ? 0 : 600) };
-          }
-          // The meta keeps the requested id (Nuvio matches meta.id with it) and
-          // its episodes are {id}:{season}:{episode}.
-          const { meta, complete } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
-            metaId: id,
-            fanout: fanoutFor(),
-            enrichment: enrichmentFor(),
-            titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
-            posterCheck: sources.posterFetch
-              ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
-              : null,
-          });
-          return { meta, complete };
-        };
-        // A title opened before (in this data center) opens at once: its last
-        // meta is answered and, when old or from another version, built again
-        // after the answer for the next open (stale-while-revalidate).
-        const { edge } = storeParts(store);
-        const keepKey = metaKeepKey(type, id);
-        // Kept metas built with other sources (TMDB/OMDb added or removed) are
-        // not used: the answer would miss what the new source adds.
-        const keptSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
-        const kept = await edge.get(keepKey).catch(() => null);
-        const build = async () => {
-          const out = await buildMeta();
-          if (out.meta) await edge.put(keepKey, { meta: out.meta, at: Date.now(), v: ADDON_VERSION, s: keptSources, complete: out.complete }, META_KEEP[type]).catch(() => {});
-          return out;
-        };
-        if (kept?.meta && kept.s === keptSources && Date.now() - (Number(kept.at) || 0) < META_KEEP[type] * 1000) {
-          const current = kept.v === ADDON_VERSION && kept.complete && Date.now() - kept.at < CACHE.meta * 1000;
-          if (current) return json({ meta: kept.meta }, 200, CACHE.meta, CACHE.metaClient);
-          background(build().catch(() => {}));
-          return json({ meta: kept.meta }, 200, CACHE.metaPartial, CACHE.metaPartial);
+        const flow = metaFlow();
+        // 1. This data center's copy (no lookup at all).
+        const kept = await flow.edgeGet(type, id);
+        if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
+        // 2. The CinemaBox title of the id.
+        const show = await flow.showOf(type, parsed);
+        if (show.response) return show.response;
+        // 3. The global store (D1): built once, answered by every data center.
+        const stored = await flow.storeGet(type, show.id);
+        if (flow.usable(stored)) {
+          background(flow.edgePut(type, id, stored, show.id));
+          return flow.answer(type, id, parsed, stored, show.id);
         }
-        const out = await build();
-        if (out.response) return out.response;
-        return json({ meta: out.meta }, 200, out.complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
+        // 4. Built now (first open of the title anywhere).
+        const record = await flow.build(type, id, show.id);
+        return json({ meta: record.meta }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
       }
     } catch (err) {
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
