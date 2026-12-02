@@ -171,7 +171,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       tmdb: sources.tmdb,
     });
     if (!result) return json({ error: "catalog_not_found" }, 404);
-    return json({ metas: result.metas }, 200, 0);
+    return json({ metas: result.metas, complete: result.complete !== false }, 200, 0);
   }
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
