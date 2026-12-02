@@ -91,7 +91,7 @@ jobs:
         run: npx wrangler pages deploy public --project-name cinemabox-library --branch main
       - name: Prepare catalog indexes (global copy in D1)
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 25
         env:
           CBX_BASE: https://cinemabox-library.pages.dev
         run: |

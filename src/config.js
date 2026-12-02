@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.7.0";
+export const ADDON_VERSION = "3.7.1";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -13,7 +13,11 @@ export function edgeCacheKey(url) {
   // manifest does, userconfig.js): one cached copy for every setting.
   const cfg = /^\/cfg_[A-Za-z0-9_-]+(\/.*)$/.exec(key.pathname);
   if (cfg && !/\/manifest\.json$/.test(cfg[1])) key.pathname = cfg[1];
-  key.searchParams.set("__cbx_v", ADDON_VERSION);
+  // Card batches hold CinemaBox details only (mappers.js cardFromDetails), not
+  // anything of the addon's own: they survive a new version, so a deploy does
+  // not read the details of every title again (index builds by release date
+  // need thousands of them). Bump CARD_FORMAT when cardFromDetails changes.
+  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : ADDON_VERSION);
   return new Request(key.toString(), { method: "GET" });
 }
 
@@ -39,6 +43,8 @@ export const MAX_COLLECTION_PAGES = 6;
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
+// Format of the card records (edge cache of /_cbx/cards, see edgeCacheKey).
+export const CARD_FORMAT = 1;
 // Search waits at most this long for the cards (details) of its results; after
 // that it answers with what CinemaBox search returned (title, poster, year).
 export const SEARCH_CARDS_WAIT_MS = 1000;
@@ -346,6 +352,8 @@ const genreOptions = (type) => GENRES[type].map((g) => listOption(GENRE_AR[g], {
 // Optional genre filter of the home rows (catalogs.js rowGenreSlice): list
 // rows that are not a genre row themselves.
 export const ROW_ALL = "الكل";
+// Genre inside a home row: longest wait for the two indexes (catalogs.js).
+export const ROW_GENRE_WAIT_MS = 6000;
 export const rowHasGenreFilter = (def) => def?.kind === "list" && !def.params?.genre;
 export const rowGenreLabels = (type) => GENRES[type].map((g) => GENRE_AR[g]);
 export function rowGenre(type, label) {

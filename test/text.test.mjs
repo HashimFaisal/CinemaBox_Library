@@ -65,4 +65,8 @@ test("enriched name: a name in a script users do not read gives way to a readabl
   assert.equal(applyEnrichment(meta("The Chase"), record({ ar: "追捕", en: "Pursuit", original: "追捕" })).name, "Pursuit");
   assert.equal(applyEnrichment(meta("The Chase"), record({ ar: "المطاردة", en: "Pursuit", original: "追捕" })).name, "المطاردة");
   assert.equal(applyEnrichment(meta("追捕"), record({ ar: "追捕", en: null, original: "追捕" })).name, "追捕", "nothing readable: unchanged");
+  // TMDB without an Arabic translation answers the original title for "ar".
+  assert.equal(applyEnrichment(meta("Perfect Liars"), record({ ar: "Perfectos mentirosos", en: "Perfect Liars", original: "Perfectos mentirosos" })).name, "Perfect Liars");
+  assert.equal(applyEnrichment(meta("Perfect Liars"), record({ ar: "Perfectos mentirosos", en: "Perfectos mentirosos", original: "Perfectos mentirosos" })).name, "Perfect Liars");
+  assert.equal(applyEnrichment(meta("追捕"), record({ ar: "Perfectos mentirosos", en: null, original: "Perfectos mentirosos" })).name, "Perfectos mentirosos");
 });

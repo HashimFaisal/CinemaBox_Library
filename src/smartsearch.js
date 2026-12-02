@@ -119,9 +119,14 @@ async function bridgeHits(client, type, hits, searchCache) {
 
 async function personWorks(tmdb, registry, type, query) {
   if (!tmdb || !registry || !looksLikeName(query)) return [];
-  const found = resultsOf(await tmdb.get("search/person", { query, language: "ar", include_adult: "false", page: 1 }));
-  const qn = normalizeName(query);
-  const person = found.find((p) => normalizeName(p?.name) === qn) || (/[\u0600-\u06FF]/.test(query) && Number(found[0]?.popularity) >= SMART_SEARCH.arabicPersonPopularity ? found[0] : null);
+  // TMDB gives the person's name in the asked language ("ar" -> "توم هانكس"):
+  // a Latin query is matched in English, an Arabic one in Arabic, and the
+  // original name counts too.
+  const arabic = /[\u0600-\u06FF]/.test(query);
+  const found = resultsOf(await tmdb.get("search/person", { query, language: arabic ? "ar" : "en-US", include_adult: "false", page: 1 }));
+  const qn = compact(query);
+  const names = (p) => [p?.name, p?.original_name, ...(Array.isArray(p?.also_known_as) ? p.also_known_as : [])].filter(Boolean).map(compact);
+  const person = found.find((p) => names(p).includes(qn)) || (arabic && Number(found[0]?.popularity) >= SMART_SEARCH.arabicPersonPopularity ? found[0] : null);
   if (!person?.id) return [];
   const credits = await tmdb.get(`person/${person.id}/${type === "movie" ? "movie" : "tv"}_credits`, { language: "ar" }).catch(() => null);
   const crewJobs = new Set(["Director", "Creator", "Screenplay", "Writer"]);
@@ -260,10 +265,12 @@ export async function smartSearchPage({ store, skip = 0, pageSize, ...args }) {
   let list = edge ? await edge.get(key).catch(() => null) : null;
   if (!Array.isArray(list)) {
     list = await smartSearch(args);
-    if (edge && !list.partial) await edge.put(key, list, SMART_SEARCH.ttl).catch(() => null);
+    // An empty answer is not kept: it may come from a passing TMDB / D1 issue.
+    if (edge && !list.partial && list.length) await edge.put(key, list, SMART_SEARCH.ttl).catch(() => null);
   }
   const page = list.slice(skip, skip + pageSize);
-  // Answered without TMDB (too slow): cached briefly (catalogs.js provisional).
-  if (list.partial) page.provisional = true;
+  // Answered without TMDB (too slow), or nothing found: cached briefly
+  // (catalogs.js provisional).
+  if (list.partial || !list.length) page.provisional = true;
   return page;
 }
