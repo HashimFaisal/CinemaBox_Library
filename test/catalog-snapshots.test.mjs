@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { catalogSnapshotPath, withSnapshotRoutes } from "../scripts/catalog-snapshots.mjs";
+
+test("home catalog snapshots use the exact Nuvio catalog route", () => {
+  assert.equal(catalogSnapshotPath({ type: "movie", id: "latest-movies" }), "/catalog/movie/cbx-latest-movies.json");
+  assert.equal(catalogSnapshotPath({ type: "series", id: "cbx-latest-series" }), "/catalog/series/cbx-latest-series.json");
+  assert.throws(() => catalogSnapshotPath({ type: "person", id: "latest" }), /Invalid home catalog row/);
+  assert.throws(() => catalogSnapshotPath({ type: "movie", id: "../manifest" }), /Invalid home catalog row/);
+});
+
+test("snapshot routes exclude only exact static pages and preserve existing rules", () => {
+  const current = { version: 1, include: ["/*"], exclude: ["/", "/index.html"] };
+  const next = withSnapshotRoutes(current, [
+    "/catalog/movie/cbx-latest-movies.json",
+    "/catalog/series/cbx-latest-series.json",
+    "/catalog/movie/cbx-latest-movies.json",
+  ]);
+  assert.deepEqual(next.include, ["/*"]);
+  assert.deepEqual(next.exclude, [
+    "/",
+    "/catalog/movie/cbx-latest-movies.json",
+    "/catalog/series/cbx-latest-series.json",
+    "/index.html",
+  ]);
+});
+
+test("Pages route budget is checked before deployment", () => {
+  assert.throws(() => withSnapshotRoutes({ include: ["/*"], exclude: [] }, Array.from({ length: 100 }, (_, i) => `/catalog/movie/${i}.json`)), /at most 100 rules/);
+});
+
+test("Pages Functions router remains enabled and Advanced Mode worker is absent", () => {
+  assert.ok(existsSync(new URL("../functions/[[path]].js", import.meta.url)));
+  assert.equal(existsSync(new URL("../public/_worker.js", import.meta.url)), false);
+  const routes = JSON.parse(readFileSync(new URL("../public/_routes.json", import.meta.url), "utf8"));
+  assert.deepEqual(routes.include, ["/*"]);
+  assert.ok(routes.exclude.includes("/"));
+});
