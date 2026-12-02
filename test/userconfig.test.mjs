@@ -140,3 +140,11 @@ test("row genre filter: only the row's titles of that genre; الكل = whole ro
   const all = await page(addon, "series", "cbx-series-arabic", `genre=${encodeURIComponent(ROW_ALL)}`);
   assert.deepEqual(all.map((m) => m.id), ["cbx_1", "cbx_2", "cbx_3"]);
 });
+
+test("card batches keep their edge cache across versions (CinemaBox details only)", async () => {
+  const { ADDON_VERSION, CARD_FORMAT } = await import("../src/config.js");
+  const cards = new URL(edgeCacheKey(new URL("https://x.dev/_cbx/cards/1,2,3.json")).url);
+  assert.equal(cards.searchParams.get("__cbx_v"), `card${CARD_FORMAT}`);
+  const page = new URL(edgeCacheKey(new URL("https://x.dev/catalog/movie/cbx-trending.json")).url);
+  assert.equal(page.searchParams.get("__cbx_v"), ADDON_VERSION);
+});

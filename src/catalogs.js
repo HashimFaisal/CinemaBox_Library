@@ -14,6 +14,7 @@ import {
   LINK_BATCH,
   LINK_ENRICH_PER_PAGE,
   PAGE_SIZE,
+  ROW_GENRE_WAIT_MS,
   rowGenre,
   rowHasGenreFilter,
   SEARCH_CARDS_WAIT_MS,
@@ -301,10 +302,16 @@ async function listSlice(client, store, type, params, skip, ctx) {
 async function rowGenreSlice(client, store, def, genre, skip, ctx) {
   const params = { ...def.params, genre };
   if (ctx.fanout) {
-    const [rowIds, genreIds] = await Promise.all([
+    // Both indexes are usually ready; one that is being built (after a
+    // deploy) is not waited for: CinemaBox's list with both filters answers
+    // meanwhile (short cache) and the build goes on in the background.
+    const both = Promise.all([
       indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: def.type, params: def.params }),
       indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: def.type, params: { genre } }),
-    ]);
+    ]).catch(() => [null, null]);
+    const got = await withDeadline(both, ROW_GENRE_WAIT_MS);
+    if (!got && ctx.background) ctx.background(both);
+    const [rowIds, genreIds] = got || [null, null];
     if (rowIds && genreIds) {
       const up = upstreamType(def.type);
       const raw = [...rowIds.ids].filter((id) => genreIds.ids.has(id)).slice(skip, skip + PAGE_SIZE).map((id) => ({ id, type: up, year: 0 }));

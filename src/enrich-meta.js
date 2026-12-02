@@ -137,7 +137,12 @@ function applyEpisodes(videos, episodes) {
 function titleName(record, cbxName) {
   const t = record.titles || {};
   const name =
-    [t.ar, t.en].find(isReadableName) ||
+    // TMDB's "Arabic" title is the original one when it has no translation
+    // ("Perfectos mentirosos"): it counts as Arabic only in Arabic letters.
+    (isReadableName(t.ar) && /[\u0600-\u06FF]/.test(t.ar) ? t.ar : null) ||
+    // Same for English: an "English" title equal to the original one is no
+    // translation, and CinemaBox's own name is preferred to it.
+    (isReadableName(t.en) && (t.en !== t.original || !isReadableName(cbxName)) ? t.en : null) ||
     (isReadableName(cbxName) ? cbxName : null) ||
     [t.original, t.ar, t.en].find(Boolean) ||
     null;

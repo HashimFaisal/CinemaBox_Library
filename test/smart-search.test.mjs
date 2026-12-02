@@ -31,7 +31,8 @@ function fakeTmdb({ movies = {}, people = {}, credits = {}, find = {}, slow = fa
     },
     get(path, params) {
       calls.push(path);
-      if (path === "search/person") return later({ results: people[params.query.toLowerCase()] || [] });
+      // Like TMDB: the name comes in the asked language (name_ar for "ar").
+      if (path === "search/person") return later({ results: (people[params.query.toLowerCase()] || []).map((p) => (params.language === "ar" && p.name_ar ? { ...p, name: p.name_ar, original_name: p.name } : p)) });
       const m = /^person\/(\d+)\/(movie|tv)_credits$/.exec(path);
       if (m) return later(credits[m[1]] || { cast: [], crew: [] });
       return later(null);
@@ -98,6 +99,20 @@ test("actor name: the person's works from the registry, not the look-alike title
   assert.deepEqual(out.map((r) => r.id), [33], "Mank / Tank left out once real results exist");
   const people = await smartSearch({ client, tmdb, registry, type: "movie", query: "Tom Hanks", people: true });
   assert.deepEqual(people.map((r) => r.id), [33]);
+});
+
+test("actor name in English or Arabic: TMDB answering with the Arabic name still matches", async () => {
+  const client = fakeClient([M(33, "Forrest Gump", 1994)]);
+  const hanks = { id: 31, name: "Tom Hanks", name_ar: "توم هانكس", popularity: 40 };
+  const tmdb = fakeTmdb({
+    people: { "tom hanks": [hanks], "توم هانكس": [hanks] },
+    credits: { 31: { cast: [{ id: 13, title: "Forrest Gump", popularity: 50 }], crew: [] } },
+  });
+  const registry = fakeRegistry({ tmdb: { 13: 33 } });
+  for (const query of ["Tom Hanks", "TOM HANKS", "توم هانكس"]) {
+    const people = await smartSearch({ client, tmdb, registry, type: "movie", query, people: true });
+    assert.deepEqual(people.map((r) => r.id), [33], query);
+  }
 });
 
 test("exact CinemaBox titles come first and CinemaBox's results stay", async () => {

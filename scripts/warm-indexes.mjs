@@ -60,7 +60,9 @@ console.log(JSON.stringify(summary));
 
 // Then the first page of every home row and the details of its first titles
 // (what most visits open first): their answers are cached at the edge.
+// Own time budget: it runs even when the indexes used all of theirs.
 const metaCount = Number(process.env.CBX_WARM_META) || 10;
+const homeDeadline = Date.now() + (Number(process.env.CBX_WARM_HOME_MINUTES) || 6) * 60e3;
 const manifest = await getJson("/manifest.json", 30000);
 const rows = await getJson("/_cbx/homerows.json", 30000);
 const homeIds = new Set((rows?.rows || []).map((r) => `cbx-${r.id}`));
@@ -68,7 +70,7 @@ const homes = (manifest?.catalogs || []).filter((c) => homeIds.has(c.id));
 const metas = { rows: 0, metas: 0, failed: 0 };
 const jobs = [...homes];
 async function homeWorker() {
-  while (jobs.length && Date.now() < deadline) {
+  while (jobs.length && Date.now() < homeDeadline) {
     const c = jobs.shift();
     const page = await getJson(`/catalog/${c.type}/${c.id}.json`);
     if (!Array.isArray(page?.metas)) {
@@ -77,6 +79,7 @@ async function homeWorker() {
     }
     metas.rows++;
     for (const m of page.metas.slice(0, metaCount)) {
+      if (Date.now() >= homeDeadline) break;
       const got = await getJson(`/meta/${m.type}/${encodeURIComponent(m.id)}.json`, 60000);
       if (got?.meta) metas.metas++;
       else metas.failed++;
