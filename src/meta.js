@@ -43,6 +43,14 @@ export async function prefetchCast(client, store, showId) {
   return { stored: null, uncached };
 }
 
+// What the meta store (metastore.js) needs of the TMDB record to choose how
+// long the page is kept: status (Ended, Returning Series, Released...),
+// release / last / next air dates.
+function storeHints(record) {
+  if (!record || record.none) return null;
+  return { status: record.status || null, released: record.released || null, lastAir: record.lastAirDate || null, nextAir: record.nextAirDate || null };
+}
+
 // Movie details kept at the edge by the card batches (addon.js /_cbx/cards).
 export const movieDetailsKey = (showId) => `dt:movie:${showId}`;
 
@@ -89,7 +97,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
     const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
-    return { meta, complete: !pending && posterKnown };
+    return { meta, complete: !pending && posterKnown, hints: storeHints(record) };
   }
 
   const details = await client.details(showId);
@@ -118,5 +126,5 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   for (const v of meta.videos || []) if (!v.thumbnail && (meta.background || v.seasonPoster)) v.thumbnail = meta.background || v.seasonPoster;
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
   const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
-  return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown };
+  return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown, hints: storeHints(record) };
 }

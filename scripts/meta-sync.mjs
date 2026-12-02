@@ -35,5 +35,7 @@ async function step(type, mode, limit) {
 
 const total = await runBackfill({ modes, budget, deadline, step, log: (message) => console.log(message.replace(/\blinked\b/, "built")) });
 console.log(JSON.stringify({ built: total.linked, gone: total.none, error: total.error, scanned: total.scanned, steps: total.steps }, null, 2));
+const upkeep = await fetch(`${base}/_cbx/registry/metaupkeep.json`, { headers: { "X-CBX-Admin": token } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+console.log(`upkeep: ${JSON.stringify(upkeep)}`);
 const after = await (await fetch(`${base}/_cbx/registry/metastatus.json`).catch(() => null))?.json().catch(() => null);
 console.log(`meta store after: ${JSON.stringify(after?.metaStore ?? null)}`);

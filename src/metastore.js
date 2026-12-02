@@ -9,44 +9,129 @@
 // every data center, across deploys. CinemaBox is only asked again to refresh
 // a page, after the answer (stale-while-revalidate).
 //
-// Freshness by title (how long a page is answered without a refresh):
-//   incomplete (enrichment or poster pending)   10 minutes
-//   series with an episode in the last 120 days  6 hours (new episodes)
-//   other series                                  7 days
-//   movie of this year or the last one            3 days
-//   older movie                                  30 days
-// A stored page is kept (answered while it is refreshed) for 180 days.
+// Durations: the same as AIOMetadata (META_TTL, metaAirWindow.ts,
+// metaColdStore/stability.ts, defaults):
+//   fresh (answered without a refresh)          7 days
+//     series with a next episode on TMDB         until it aired + 24 hours
+//                                                (+ up to 1 hour jitter, at
+//                                                least 5 minutes)
+//     pre-release status, released < 30 days    6 hours
+//     incomplete (enrichment or poster pending)  10 minutes (still building:
+//                                                AIOMetadata builds in one go)
+//   kept (answered while it is refreshed)
+//     frozen: settled, released / ended > 2 years    180 days
+//     stable: movie released > 180 days, series
+//             ended with its last episode > 90 days   60 days
+//     partial: not complete in Arabic, or still
+//              incomplete (built again meanwhile)     14 days
+//     other (recent, ongoing): not in AIOMetadata's cold store, so kept only
+//             while fresh (the scheduled sync builds it again).
+// The edge copy (one data center) is AIOMetadata's memory cache: 5 minutes.
 
 import { packRecord, unpackRecord } from "./records.js";
 
 export const META_STORE = {
+  ttl: 7 * 24 * 3600,
+  minTtl: 300,
+  airLag: 24 * 3600,
+  airJitter: 3600,
+  staleStatus: 6 * 3600,
+  staleStatusDays: 30,
   incomplete: 10 * 60,
-  seriesRecent: 6 * 3600,
-  seriesRecentDays: 120,
-  series: 7 * 24 * 3600,
-  movieRecent: 3 * 24 * 3600,
-  movie: 30 * 24 * 3600,
+  settleMovieDays: 180,
+  settleSeriesDays: 90,
+  frozenAgeDays: 730,
+  frozen: 180 * 24 * 3600,
+  stable: 60 * 24 * 3600,
+  partial: 14 * 24 * 3600,
+  // Longest keep, for records written before 3.8.1 (no keep of their own).
   keep: 180 * 24 * 3600,
-  // Edge copy (one data center): short, so a page refreshed elsewhere (D1)
-  // replaces the local copy soon.
-  edge: 6 * 3600,
+  edge: 300,
+  // Size budget of the store (D1 free plan: 500 MB a database, shared with the
+  // registry, enrichment records and catalog index). As AIOMetadata
+  // (META_COLD_STORE_MAX_BYTES): least recently read titles removed past it,
+  // down to 90%.
+  maxBytes: 250 * 1024 * 1024,
+  evictTo: 0.9,
+  evictBatch: 200,
 };
 
 const DAY = 86400e3;
+const PRE_RELEASE = new Set(["not yet aired", "upcoming", "unreleased", "tba", "planned", "rumored", "in production", "post production", "in development", "to be determined"]);
+const ENDED = new Set(["ended", "canceled", "cancelled"]);
+const ARABIC = /[\u0600-\u06FF]/;
 
-// Seconds a page stays fresh.
-export function freshFor(type, meta, complete, now = Date.now()) {
-  if (!complete) return META_STORE.incomplete;
-  if (type === "series") {
-    const recent = (meta?.videos || []).some((v) => {
-      const t = Date.parse(v?.released || "");
-      return Number.isFinite(t) && (t > now || now - t < META_STORE.seriesRecentDays * DAY);
-    });
-    return recent ? META_STORE.seriesRecent : META_STORE.series;
+const time = (v) => {
+  const t = Date.parse(v || "");
+  return Number.isFinite(t) ? t : null;
+};
+const firstRelease = (type, meta, hints) => {
+  const t = time(hints?.released) ?? time(meta?.released);
+  if (t != null) return t;
+  const year = Number(String(meta?.releaseInfo || meta?.year || "").slice(0, 4));
+  return year ? Date.UTC(year, 0, 1) : null;
+};
+// Next episode: TMDB's next one, or an episode of the page dated later.
+const nextAir = (meta, hints, now) => {
+  let next = time(hints?.nextAir);
+  if (next != null && next <= now - META_STORE.airLag * 1000) next = null;
+  for (const v of meta?.videos || []) {
+    const t = time(v?.released);
+    if (t != null && t > now && (next == null || t < next)) next = t;
   }
-  const year = Number(String(meta?.releaseInfo || meta?.year || "").slice(0, 4)) || Number(new Date(Date.parse(meta?.released || "")).getUTCFullYear());
-  const thisYear = new Date(now).getUTCFullYear();
-  return !year || year >= thisYear - 1 ? META_STORE.movieRecent : META_STORE.movie;
+  return next;
+};
+const lastAired = (meta, hints, now) => {
+  let last = time(hints?.lastAir);
+  for (const v of meta?.videos || []) {
+    const t = time(v?.released);
+    if (t != null && t <= now && (last == null || t > last)) last = t;
+  }
+  return last;
+};
+
+// Seconds a page stays fresh. random: 0..1 for the jitter (tests).
+export function freshFor(type, meta, complete, now = Date.now(), hints = null, random = Math.random) {
+  if (!complete) return META_STORE.incomplete;
+  let ttl = META_STORE.ttl;
+  if (type === "series") {
+    const next = nextAir(meta, hints, now);
+    if (next != null) {
+      const until = Math.floor((next - now) / 1000) + META_STORE.airLag + Math.floor(random() * META_STORE.airJitter);
+      ttl = Math.min(ttl, Math.max(META_STORE.minTtl, until));
+    }
+  }
+  const status = String(hints?.status || "").trim().toLowerCase();
+  const first = firstRelease(type, meta, hints);
+  if (PRE_RELEASE.has(status) && first != null && first <= now && now - first <= META_STORE.staleStatusDays * DAY) {
+    ttl = Math.min(ttl, META_STORE.staleStatus);
+  }
+  return ttl;
+}
+
+// Cold-store tier of a page: frozen | stable | partial | hot (not settled).
+export function tierOf(type, meta, complete, now = Date.now(), hints = null) {
+  // Missing parts (enrichment or poster pending): answered while it is built
+  // again, as AIOMetadata keeps pages missing a language for 14 days.
+  if (!complete) return "partial";
+  let end;
+  if (type === "movie") {
+    end = firstRelease(type, meta, hints);
+    if (end == null || now - end < META_STORE.settleMovieDays * DAY) return "hot";
+  } else {
+    const status = String(hints?.status || "").trim().toLowerCase();
+    if (!ENDED.has(status) || nextAir(meta, hints, now) != null) return "hot";
+    end = lastAired(meta, hints, now);
+    if (end == null || now - end < META_STORE.settleSeriesDays * DAY) return "hot";
+  }
+  if (!ARABIC.test(String(meta?.name || "")) || !ARABIC.test(String(meta?.description || ""))) return "partial";
+  return now - end > META_STORE.frozenAgeDays * DAY ? "frozen" : "stable";
+}
+
+// Seconds a page is kept from the time it was built (never shorter than fresh).
+export function keepFor(type, meta, complete, now = Date.now(), hints = null, fresh = freshFor(type, meta, complete, now, hints)) {
+  const tier = tierOf(type, meta, complete, now, hints);
+  return Math.max(fresh, tier === "hot" ? 0 : META_STORE[tier]);
 }
 
 // The same page under another id of the title (cbx_N <-> tt... <-> tmdb:N):
@@ -62,27 +147,76 @@ export function retarget(meta, from, to) {
   return out;
 }
 
-// record: { meta, publicId, v, s, complete, at (ms), fresh (ms) }
-export function metaRecord({ type, meta, publicId, version, sources, complete, now = Date.now() }) {
-  return { meta, publicId, v: version, s: sources, complete: Boolean(complete), at: now, fresh: now + freshFor(type, meta, complete, now) * 1000 };
+// record: { meta, publicId, v, s, complete, at, fresh, keep (ms) }
+export function metaRecord({ type, meta, publicId, version, sources, complete, hints = null, now = Date.now() }) {
+  const fresh = freshFor(type, meta, complete, now, hints);
+  const tier = tierOf(type, meta, complete, now, hints);
+  return { meta, publicId, v: version, s: sources, complete: Boolean(complete), at: now, fresh: now + fresh * 1000, keep: now + keepFor(type, meta, complete, now, hints, fresh) * 1000, tier };
 }
+
+// Until when a record may be answered (records before 3.8.1: 180 days).
+export const keepUntil = (record) => Number(record?.keep) || (Number(record?.at) || 0) + META_STORE.keep * 1000;
 
 // Records written by 3.7.3 (edge only) have no freshness: one hour.
 export const freshUntil = (record) => Number(record?.fresh) || (Number(record?.at) || 0) + 3600e3;
 
+// Parts of a page kept on their own (meta_parts), as AIOMetadata's components.
+export const META_PARTS = ["extras", "links", "videos"];
+const PART_FIELD = { extras: "app_extras", links: "links", videos: "videos" };
+
+export function splitMeta(meta) {
+  const core = { ...meta };
+  const parts = {};
+  for (const part of META_PARTS) {
+    const field = PART_FIELD[part];
+    if (core[field] !== undefined) {
+      parts[part] = core[field];
+      delete core[field];
+    }
+  }
+  return { core, parts };
+}
+
+export function joinMeta(core, parts) {
+  const meta = { ...core };
+  for (const part of META_PARTS) if (parts[part] !== undefined) meta[PART_FIELD[part]] = parts[part];
+  return meta;
+}
+
 export function createMetaStore(db) {
   if (!db || typeof db.prepare !== "function") return null;
+  const unpackParts = async (rows) => {
+    const parts = {};
+    for (const r of rows || []) {
+      const value = await unpackRecord(r.data);
+      if (value === null) return null;
+      parts[r.part] = value;
+    }
+    return parts;
+  };
   return {
-    async get(type, cbx, now = Date.now()) {
+    // later(promise): runs the read time update after the answer (waitUntil).
+    async get(type, cbx, now = Date.now(), later = null) {
       try {
-        const row = await db
-          .prepare("SELECT public_id, v, sources, complete, data, built_at, fresh_until, expires_at FROM meta_store WHERE type = ? AND cbx = ?")
-          .bind(type, Number(cbx))
-          .first();
+        const [head, rest] = await db.batch([
+          db.prepare("SELECT public_id, v, sources, complete, data, built_at, fresh_until, expires_at, tier, read_at FROM meta_store WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
+          db.prepare("SELECT part, data FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
+        ]);
+        const row = head?.results?.[0];
         if (!row || Number(row.expires_at) * 1000 <= now) return null;
-        const meta = await unpackRecord(row.data);
-        if (!meta) return null;
-        return { meta, publicId: row.public_id, v: row.v, s: row.sources, complete: Boolean(row.complete), at: Number(row.built_at) * 1000, fresh: Number(row.fresh_until) * 1000 };
+        const core = await unpackRecord(row.data);
+        const parts = await unpackParts(rest?.results);
+        if (!core || !parts) return null;
+        const s = Math.floor(now / 1000);
+        if (Number(row.read_at) < s - 86400) {
+          const touch = db.prepare("UPDATE meta_store SET read_at = ? WHERE type = ? AND cbx = ?").bind(s, type, Number(cbx)).run().catch(() => {});
+          if (later) later(touch);
+          else await touch;
+        }
+        return {
+          meta: joinMeta(core, parts), publicId: row.public_id, v: row.v, s: row.sources, complete: Boolean(row.complete),
+          at: Number(row.built_at) * 1000, fresh: Number(row.fresh_until) * 1000, keep: Number(row.expires_at) * 1000, tier: row.tier,
+        };
       } catch {
         return null;
       }
@@ -90,14 +224,22 @@ export function createMetaStore(db) {
     async put(type, cbx, record) {
       try {
         const at = Math.floor((Number(record.at) || Date.now()) / 1000);
-        await db
-          .prepare(
-            "INSERT INTO meta_store (type, cbx, public_id, v, sources, complete, data, built_at, fresh_until, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        const { core, parts } = splitMeta(record.meta);
+        const packed = await packRecord(core);
+        const packedParts = [];
+        for (const part of META_PARTS) if (parts[part] !== undefined) packedParts.push([part, await packRecord(parts[part])]);
+        const bytes = packed.length + packedParts.reduce((n, [, d]) => n + d.length, 0);
+        const id = Number(cbx);
+        await db.batch([
+          db.prepare(
+            "INSERT INTO meta_store (type, cbx, public_id, v, sources, complete, data, built_at, fresh_until, expires_at, tier, bytes, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
               "ON CONFLICT (type, cbx) DO UPDATE SET public_id = excluded.public_id, v = excluded.v, sources = excluded.sources, complete = excluded.complete, " +
-              "data = excluded.data, built_at = excluded.built_at, fresh_until = excluded.fresh_until, expires_at = excluded.expires_at",
-          )
-          .bind(type, Number(cbx), String(record.publicId), String(record.v), String(record.s || ""), record.complete ? 1 : 0, await packRecord(record.meta), at, Math.floor(freshUntil(record) / 1000), at + META_STORE.keep)
-          .run();
+              "data = excluded.data, built_at = excluded.built_at, fresh_until = excluded.fresh_until, expires_at = excluded.expires_at, tier = excluded.tier, bytes = excluded.bytes, " +
+              "read_at = MAX(meta_store.read_at, excluded.read_at)",
+          ).bind(type, id, String(record.publicId), String(record.v), String(record.s || ""), record.complete ? 1 : 0, packed, at, Math.floor(freshUntil(record) / 1000), Math.floor(keepUntil(record) / 1000), String(record.tier || "hot"), bytes, at),
+          db.prepare("DELETE FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, id),
+          ...packedParts.map(([part, data]) => db.prepare("INSERT INTO meta_parts (type, cbx, part, data) VALUES (?, ?, ?, ?)").bind(type, id, part, data)),
+        ]);
         return true;
       } catch {
         return false;
@@ -129,18 +271,58 @@ export function createMetaStore(db) {
     // A page that must be built again before it is answered (new seasons).
     async drop(type, cbx) {
       try {
-        await db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(type, Number(cbx)).run();
+        await db.batch([
+          db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
+          db.prepare("DELETE FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
+        ]);
       } catch {
         // ignore
       }
     },
+    // Upkeep (after every sync run), as AIOMetadata's sweep + evictIfNeeded:
+    // expired pages removed, then, past maxBytes, the least recently read
+    // titles until the store is back to 90% of it. Whole titles (page + parts).
+    async upkeep(now = Date.now(), maxBytes = META_STORE.maxBytes) {
+      const s = Math.floor(now / 1000);
+      const orphans = "DELETE FROM meta_parts WHERE NOT EXISTS (SELECT 1 FROM meta_store m WHERE m.type = meta_parts.type AND m.cbx = meta_parts.cbx)";
+      const [expired] = await db.batch([db.prepare("DELETE FROM meta_store WHERE expires_at <= ? RETURNING cbx").bind(s), db.prepare(orphans)]);
+      let bytes = Number((await db.prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM meta_store").first())?.b) || 0;
+      let evicted = 0;
+      const target = Math.floor(maxBytes * META_STORE.evictTo);
+      while (bytes > maxBytes || (evicted && bytes > target)) {
+        const { results } = await db
+          .prepare("SELECT type, cbx, bytes FROM meta_store ORDER BY CASE WHEN read_at > 0 THEN read_at ELSE built_at END ASC LIMIT ?")
+          .bind(META_STORE.evictBatch)
+          .all();
+        if (!results?.length) break;
+        const out = [];
+        for (const r of results) {
+          if (bytes <= target) break;
+          out.push(r);
+          bytes -= Number(r.bytes) || 0;
+        }
+        if (!out.length) break;
+        await db.batch(out.map((r) => db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(r.type, r.cbx)).concat(db.prepare(orphans)));
+        evicted += out.length;
+      }
+      return { expired: expired?.results?.length || 0, evicted, bytes, maxBytes };
+    },
     async status() {
       try {
         const { results } = await db
-          .prepare("SELECT type, COUNT(*) AS n, SUM(complete) AS complete, SUM(CASE WHEN fresh_until > ? THEN 1 ELSE 0 END) AS fresh FROM meta_store GROUP BY type")
+          .prepare("SELECT type, tier, COUNT(*) AS n, SUM(complete) AS complete, SUM(CASE WHEN fresh_until > ? THEN 1 ELSE 0 END) AS fresh, COALESCE(SUM(bytes), 0) AS bytes FROM meta_store GROUP BY type, tier")
           .bind(Math.floor(Date.now() / 1000))
           .all();
-        return Object.fromEntries((results || []).map((r) => [r.type, { stored: Number(r.n), complete: Number(r.complete), fresh: Number(r.fresh) }]));
+        const out = {};
+        for (const r of results || []) {
+          const t = (out[r.type] ||= { stored: 0, complete: 0, fresh: 0, bytes: 0, tiers: {} });
+          t.stored += Number(r.n);
+          t.complete += Number(r.complete);
+          t.fresh += Number(r.fresh);
+          t.bytes += Number(r.bytes);
+          t.tiers[r.tier] = Number(r.n);
+        }
+        return out;
       } catch {
         return null;
       }

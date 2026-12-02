@@ -18,7 +18,7 @@ import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
-import { createMetaStore, freshUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
+import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 import { isRecordKey, recordStore } from "./records.js";
 import { backfillStep } from "./backfill.js";
 
@@ -232,6 +232,15 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         enrichOne: (t, id, how) => backfillEnrich({ client, store, registry, sources, fanout, admin, type: t, id, ...how }),
       });
       return json(result, typeof result.error === "string" ? 400 : 200, 0);
+    }
+    if (what === "metaupkeep" && parts.length === 3) {
+      // After every sync run (meta-sync.mjs): expired pages removed, least
+      // recently read titles removed past the size budget (metastore.js).
+      if (!admin?.token || admin.given !== admin.token) return null;
+      const metaStore = createMetaStore(store.indexDb);
+      if (!metaStore) return json({ error: "registry_not_d1" }, 409);
+      const max = Number(searchParams.get("maxBytes"));
+      return json(await metaStore.upkeep(Date.now(), Number.isFinite(max) && max > 0 ? max : undefined), 200, 0);
     }
     if (what === "metasync" && parts.length === 3) {
       // Global meta store sync (meta-sync.yml): the pages of the titles that
@@ -644,8 +653,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       const flow = {
         edgeGet: (type, id) => edge.get(metaKeepKey(type, id)).catch(() => null),
         edgePut: (type, id, record, cbx) => edge.put(metaKeepKey(type, id), { ...record, cbx }, META_STORE.edge).catch(() => {}),
-        storeGet: (type, cbx) => (metaStore ? metaStore.get(type, cbx) : null),
-        usable: (r) => Boolean(r?.meta) && r.s === metaSources && Date.now() - (Number(r.at) || 0) < META_STORE.keep * 1000,
+        storeGet: (type, cbx) => (metaStore ? metaStore.get(type, cbx, Date.now(), background) : null),
+        usable: (r) => Boolean(r?.meta) && r.s === metaSources && Date.now() < keepUntil(r),
         async showOf(type, parsed) {
           if (parsed.kind === "cbx") return { id: parsed.value };
           // Universal id (from this library's catalogs, or from another source
@@ -660,7 +669,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // The meta keeps the requested id (Nuvio matches meta.id with it) and
         // its episodes are {id}:{season}:{episode}.
         async build(type, id, showId) {
-          const { meta, complete } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
+          const { meta, complete, hints } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
             metaId: id,
             fanout: fanoutFor(),
             enrichment: enrichmentFor(),
@@ -669,7 +678,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
               ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
               : null,
           });
-          const record = metaRecord({ type, meta, publicId: id, version: ADDON_VERSION, sources: metaSources, complete });
+          const record = metaRecord({ type, meta, publicId: id, version: ADDON_VERSION, sources: metaSources, complete, hints });
           await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
           return record;
         },
