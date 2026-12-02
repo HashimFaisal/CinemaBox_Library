@@ -93,6 +93,13 @@ const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 const META_KEEP = { movie: 7 * 24 * 3600, series: 12 * 3600 };
 export const metaKeepKey = (type, id) => `mk:${type}:${id}`;
 
+// First titles of the first visible home row (the user's order): their pages
+// are built when the row is loaded (an uncached row page, about once an hour).
+export const PREWARM = { items: 10, concurrency: 5 };
+export function firstHomeRow(config = DEFAULT_CONFIG) {
+  return configuredRows(config).find((r) => !r.hidden)?.def.id || null;
+}
+
 function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   const headers = { "Content-Type": "application/json; charset=utf-8", ...CORS };
   headers["Cache-Control"] = maxAge > 0 ? `public, max-age=${Math.min(maxAge, clientMaxAge)}, s-maxage=${maxAge}` : "no-store";
@@ -312,6 +319,28 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const streak = Number(searchParams.get("streak"));
     const result = await probeDirection(client, showId, start, dir, { streak: Number.isInteger(streak) && streak > 0 ? streak : 0 });
     return json(result, 200, result.next === null ? CACHE.meta : 0);
+  }
+  if (parts[1] === "warmmeta" && parts.length === 3) {
+    // Pages of the first titles of the first home row, built ahead (in their own
+    // invocations) so opening one of them does not wait for CinemaBox.
+    const items = stripJson(parts[2]).split(",").slice(0, PREWARM.items).map((it) => {
+      const [type, id] = it.split("~");
+      return (type === "movie" || type === "series") && id ? { type, id: safeDecode(id) } : null;
+    }).filter(Boolean);
+    if (!items.length || !fanout) return null;
+    let ok = 0;
+    for (let i = 0; i < items.length; i += PREWARM.concurrency) {
+      await Promise.all(items.slice(i, i + PREWARM.concurrency).map(async ({ type, id }) => {
+        try {
+          const res = await fanout(`/meta/${type}/${encodeURIComponent(id)}.json`);
+          if (res?.ok) ok += 1;
+          await res?.arrayBuffer?.();
+        } catch {
+          // next open builds it
+        }
+      }));
+    }
+    return json({ warmed: ok, of: items.length }, 200, 0);
   }
   if (parts[1] === "cards" && parts.length === 3) {
     const ids = stripJson(parts[2]).split(",").map(Number);
@@ -675,6 +704,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
+        if (!Number(extra.skip) && !extra.search && result.metas?.length && id === firstHomeRow(config)) {
+          const fan = fanoutFor();
+          const list = result.metas.slice(0, PREWARM.items).filter((m) => m?.id && (m.type === "movie" || m.type === "series"));
+          if (fan && list.length) background(fan(`/_cbx/warmmeta/${list.map((m) => `${m.type}~${encodeURIComponent(m.id)}`).join(",")}.json`).then((r) => r?.arrayBuffer?.()).catch(() => {}));
+        }
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
         let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
         // Stable pages: every page of a row expires at the end of the hour,
