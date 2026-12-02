@@ -179,7 +179,7 @@ async function mixedSlice(client, store, def, skip, ctx) {
     if (lists[0][i]) out.push(lists[0][i]);
     if (lists[1][i]) out.push(lists[1][i]);
   }
-  return out;
+  return provisional(out, ctx);
 }
 
 
@@ -277,8 +277,15 @@ async function yearSlice(client, store, type, year, skip) {
 
 // ---- catalogs ----------------------------------------------------------------
 
+// Without a ready index (being built) the page comes straight from CinemaBox:
+// it is marked provisional and cached briefly (the index answers soon).
+const provisional = (list, ctx) => {
+  if (ctx?.fanout && Array.isArray(list)) list.provisional = true;
+  return list;
+};
+
 async function listSlice(client, store, type, params, skip, ctx) {
-  return (await indexedSlice(client, store, type, params, skip, ctx)) || liveSlice(client, type, params, skip);
+  return (await indexedSlice(client, store, type, params, skip, ctx)) || provisional(await liveSlice(client, type, params, skip), ctx);
 }
 
 function homeCatalog(client, store, def, skip, ctx) {
@@ -533,6 +540,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
         complete = false;
       }
     } else ({ cards, complete } = await loading);
+    if (result.provisional) complete = false;
   } else {
     ({ raw, cards, complete } = result);
   }
