@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.5.0";
+export const ADDON_VERSION = "3.6.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -106,6 +106,18 @@ export const INDEX = {
   lockTtl: 90,
   // Minimum time between two rebuilds triggered by titles found gone.
   dirtyRebuildAfter: 600,
+  // Stable pages (3.6.0): pages are served from the build that was current at
+  // the start of the hour (UTC), and catalog pages are cached until the end of
+  // that hour, so page 1 and page 2 of a row always come from the same build
+  // (no title repeated or skipped between pages after a rebuild). A new build
+  // is served from the next hour on.
+  epoch: 3600,
+  // Builds kept per list (the served one and the newer ones).
+  keepBuilds: 3,
+  // Global copy in D1 (ixglobal.js): written at most this often per list,
+  // kept this long.
+  globalRefresh: 5 * 3600,
+  globalTtl: 7 * 24 * 3600,
 };
 
 // Season discovery. CinemaBox hides the season list from non-Iraqi IPs, but

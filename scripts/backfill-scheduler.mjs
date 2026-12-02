@@ -35,7 +35,7 @@ export async function runBackfill({ modes, budget, deadline, step, now = Date.no
         if (state.failures >= 2) {
           log(`  ${type}/${mode}: too many errors (CinemaBox or TMDB unavailable?), stopping this type`);
           state.done = true;
-        } else if (r.wrapped || (mode === "recent" && !r.pending)) {
+        } else if (r.wrapped || (mode === "recent" && !r.pending) || (mode === "home" && !r.pending && !r.collected && !r.scanned)) {
           state.done = true;
         }
       }

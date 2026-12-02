@@ -21,6 +21,7 @@ import { CARD_BATCH, cardHasGenre, DISCOVER_CATALOGS, DISCOVER_OPTIONS, GENRE_GA
 import { cardsBatch } from "./cards.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
+import { globalBuilt, readGlobal, writeGlobal } from "./ixglobal.js";
 
 // ix4 (3.4.0): genre lists completed with the recently added titles (GENRE_GAP).
 // ix5 (3.4.3): verified CinemaBox genre names in the details (GENRE_DETAILS).
@@ -260,17 +261,30 @@ const kvHeadKey = (type, key) => `${V}:${type}:${key}:kvhead`;
 const segKey = (type, key, built, n) => `${V}:${type}:${key}:${built}:${n}`;
 const lockKey = (type, key) => `${V}:${type}:${key}:lock`;
 const dirtyKey = (type, key) => `${V}:${type}:${key}:dirty`;
+// Recent builds of a list, newest first (stable pages, servedHead).
+const histKey = (type, key) => `${V}:${type}:${key}:hist`;
 // Positions (in one built index) of titles found gone while serving pages.
 const holesKey = (type, key) => `${V}:${type}:${key}:holes`;
 export const GONE_KEY = `${V}:gone`;
+
+// Edge copy of a build (segments, header, recent builds).
+async function writeEdge(store, head, segs) {
+  const { edge } = storeParts(store);
+  const ttl = head.complete ? INDEX.staleTtl : INDEX.partialTtl;
+  await Promise.all(segs.map((seg, n) => edge.put(segKey(head.type, head.key, head.built, n), seg, ttl)));
+  await edge.put(headKey(head.type, head.key), head, ttl);
+  const hist = await edge.get(histKey(head.type, head.key)).catch(() => null);
+  const kept = (Array.isArray(hist) ? hist : []).filter((h) => h && h.built !== head.built && Date.now() - Number(h.built) < INDEX.staleTtl * 1000);
+  await edge.put(histKey(head.type, head.key), [head, ...kept].sort((a, b) => b.built - a.built).slice(0, INDEX.keepBuilds), INDEX.staleTtl);
+}
 
 async function writeIndex(store, head, entries) {
   const { edge, kv } = storeParts(store);
   const segs = [];
   for (let n = 0; n < head.segments; n++) segs.push(entries.slice(n * head.segSize, (n + 1) * head.segSize));
-  const ttl = head.complete ? INDEX.staleTtl : INDEX.partialTtl;
-  await Promise.all(segs.map((seg, n) => edge.put(segKey(head.type, head.key, head.built, n), seg, ttl)));
-  await edge.put(headKey(head.type, head.key), head, ttl);
+  await writeEdge(store, head, segs);
+  // Global copy (D1): every data center reads it instead of rebuilding.
+  if (head.complete) await writeGlobal(store, head, segs);
   if (INDEX.useKv && kv && kv !== edge && head.complete) {
     const old = await kv.get(kvHeadKey(head.type, head.key));
     if (!old || Date.now() - Number(old.built || 0) > INDEX.kvRefresh * 1000) {
@@ -634,12 +648,30 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
 
 // /_cbx/index handler: an index younger than INDEX.ttl is reused; otherwise it
 // is built (one build per list at a time). Returns { head, segments: {n: seg} }.
-export async function indexResponse({ client, fanout, store, type, key, want = [], force = false }) {
+// A data center without the index takes the global copy (D1) when there is
+// one: served at once, rebuilt in the background when it is old.
+export async function indexResponse({ client, fanout, store, type, key, want = [], force = false, background = null, publish = false }) {
   const { edge } = storeParts(store);
   let head = force ? null : await edge.get(headKey(type, key));
-  const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   let segs = null;
-  if (!fresh) {
+  let adopted = false;
+  if (!head && !force) {
+    const g = await readGlobal(store, V, type, key);
+    if (g) {
+      await writeEdge(store, g.head, g.segs);
+      head = g.head;
+      segs = g.segs;
+      adopted = true;
+    }
+  }
+  const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
+  if (!fresh && adopted && background) {
+    if (!(await edge.get(lockKey(type, key)))) {
+      await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+      // Own invocation (own subrequest budget), like loadIndex's rebuilds.
+      background(fanout ? fanout(`/_cbx/index/${type}/${key}.json?force=1`) : buildIndex({ client, fanout, store, type, key }));
+    }
+  } else if (!fresh) {
     const built = await buildIndex({ client, fanout, store, type, key });
     if (built?.head && (built.head.complete || !head)) {
       head = built.head;
@@ -648,12 +680,24 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
     await edge.put(lockKey(type, key), null, 60).catch(() => {});
   }
   if (!head) return null;
+  // publish (warm-up after a deploy, scripts/warm-indexes.mjs): a complete
+  // build found at this edge is copied to D1 when D1 has no newer one.
+  let published = null;
+  if (publish && head.complete) {
+    const g = await globalBuilt(store, V, type, key);
+    published = g !== null && g >= head.built;
+    if (!published) {
+      const all = [];
+      for (let n = 0; n < head.segments; n++) all.push(segs ? segs[n] : await readSegment(store, head, n));
+      if (all.every(Array.isArray)) published = await writeGlobal(store, head, all);
+    }
+  }
   const segments = {};
   for (const n of want) {
     if (!Number.isInteger(n) || n < 0 || n >= head.segments) continue;
     segments[n] = segs ? segs[n] : await readSegment(store, head, n);
   }
-  return { head, segments };
+  return published === null ? { head, segments } : { head, segments, published };
 }
 
 // ---- serving --------------------------------------------------------------------
@@ -689,16 +733,40 @@ function yearRange(head, year) {
   return head.years?.[year] || null;
 }
 
+// ---- stable pages -------------------------------------------------------------
+
+// Start (ms) of the hour (INDEX.epoch) containing `now`, and seconds left in it.
+export const epochStart = (now = Date.now()) => Math.floor(now / (INDEX.epoch * 1000)) * INDEX.epoch * 1000;
+export const epochLeft = (now = Date.now()) => Math.max(1, Math.ceil((epochStart(now) + INDEX.epoch * 1000 - now) / 1000));
+
+// Build served now: the newest one built before the current hour began
+// (complete preferred). When every known build is from this hour (first build
+// of the list), the oldest complete one of this hour, else the newest. Every
+// page asked during one hour therefore comes from the same build.
+export function servedHead(hist, newest, now = Date.now()) {
+  const all = (Array.isArray(hist) && hist.length ? hist : [newest]).filter(Boolean);
+  if (newest && !all.some((h) => h.built === newest.built)) all.unshift(newest);
+  if (!all.length) return null;
+  const start = epochStart(now);
+  const byNewest = [...all].sort((a, b) => Number(b.built) - Number(a.built));
+  const before = byNewest.filter((h) => Number(h.built) <= start);
+  const pick = before.find((h) => h.complete !== false) || before[0];
+  if (pick) return pick;
+  return [...byNewest].reverse().find((h) => h.complete !== false) || byNewest[0];
+}
+
 // Header of an index (and the segments in `want`, when it had to be fetched).
 // A stale index is still used while a rebuild runs in the background.
-async function loadIndex({ store, fanout, background, type, key, want = [] }) {
+// Returns { head (served build), newest, segments }. newest: true -> the
+// newest build (used when a segment of the served build is not available).
+async function loadIndex({ store, fanout, background, type, key, want = [], newest: useNewest = false }) {
   const { edge, kv } = storeParts(store);
   let head = await edge.get(headKey(type, key));
   if (!head) {
     const got = await fetchIndex(fanout, type, key, want, INDEX.waitMs);
-    if (got) return { head: got.head, segments: got.segments || {} };
+    if (got) return { head: got.head, newest: got.head, segments: got.segments || {} };
     head = INDEX.useKv && kv && kv !== edge ? await kv.get(kvHeadKey(type, key)) : null;
-    return head ? { head, segments: {} } : null;
+    return head ? { head, newest: head, segments: {} } : null;
   }
   const age = Date.now() - Number(head.built);
   const stale = age > (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
@@ -712,7 +780,9 @@ async function loadIndex({ store, fanout, background, type, key, want = [] }) {
       })(),
     );
   }
-  return { head, segments: {} };
+  if (useNewest) return { head, newest: head, segments: {} };
+  const hist = await edge.get(histKey(type, key)).catch(() => null);
+  return { head: servedHead(hist, head) || head, newest: head, segments: {} };
 }
 
 // Entries [from, to) of an index, or null when a segment is unavailable.
@@ -734,12 +804,20 @@ async function readRange({ store, fanout, type, key, head, segments }, from, to)
 
 // Entries [[id, year], ...] for one catalog page, or null when no index is
 // available (the caller then serves the page straight from CinemaBox).
-export async function indexedEntries({ store, fanout, background, type, params, skip, year = null, limit = PAGE_SIZE }) {
+export async function indexedEntries(args) {
+  const got = await indexedEntriesOf(args, false);
+  // A segment of the served build is gone from this data center: newest build.
+  return got === RETRY ? indexedEntriesOf(args, true).then((r) => (r === RETRY ? null : r)) : got;
+}
+
+const RETRY = Symbol("retry");
+
+async function indexedEntriesOf({ store, fanout, background, type, params, skip, year = null, limit = PAGE_SIZE }, newest) {
   if (!fanout) return null;
   const key = indexKey(params);
   if (!lookupList(type, key)) return null;
   const want = year === null ? segmentsFor(skip, skip + limit, INDEX.segmentSize) : [];
-  const ix = await loadIndex({ store, fanout, background, type, key, want });
+  const ix = await loadIndex({ store, fanout, background: newest ? null : background, type, key, want, newest });
   if (!ix) return null;
   const { head } = ix;
   let start = 0;
@@ -760,7 +838,7 @@ export async function indexedEntries({ store, fanout, background, type, params, 
   const to = Math.min(end, from + limit + extra);
   if (from >= to) return { entries: [], head };
   const raw = await readRange({ store, fanout, type, key, ...ix }, from, to);
-  if (!raw) return null;
+  if (!raw) return !newest && ix.newest && ix.newest.built !== head.built ? RETRY : null;
   const skipSet = new Set(holes);
   const entries = [];
   const positions = [];
@@ -807,17 +885,23 @@ export function mergeByDate(a, b) {
 // Inside a block both lists are merged by release date (mergeByDate); a block
 // larger than INDEX.mixMergeMax is spread evenly instead.
 // Returns { entries: [[id, year, type], ...], complete } or null.
-export async function mixedEntries({ store, fanout, background, sources, mode, skip, limit = PAGE_SIZE }) {
+export async function mixedEntries(args) {
+  const got = await mixedEntriesOf(args, false);
+  return got === RETRY ? mixedEntriesOf(args, true).then((r) => (r === RETRY ? null : r)) : got;
+}
+
+async function mixedEntriesOf({ store, fanout, background, sources, mode, skip, limit = PAGE_SIZE }, newest) {
   if (!fanout) return null;
   const ixs = await Promise.all(
     sources.map(async ({ type, params }) => {
       const key = indexKey(params);
       if (!lookupList(type, key)) return null;
-      const ix = await loadIndex({ store, fanout, background, type, key });
+      const ix = await loadIndex({ store, fanout, background: newest ? null : background, type, key, newest });
       return ix ? { ...ix, type, key } : null;
     }),
   );
   if (ixs.some((ix) => !ix)) return null;
+  const fail = () => (!newest && ixs.some((ix) => ix.newest && ix.newest.built !== ix.head.built) ? RETRY : null);
   // Blocks: per year (desc, then unknown) or one block per list order.
   let blocks;
   if (mode === "year") {
@@ -842,7 +926,7 @@ export async function mixedEntries({ store, fanout, background, sources, mode, s
     let picked;
     if (size <= INDEX.mixMergeMax) {
       const lists = await Promise.all(ixs.map((ix, s) => (ranges[s][1] ? readRange({ store, fanout, ...ix }, ranges[s][0], ranges[s][0] + ranges[s][1]) : [])));
-      if (lists.some((l) => !l)) return null;
+      if (lists.some((l) => !l)) return fail();
       picked = mergeByDate(lists[0], lists[1]).slice(from, to);
     } else {
       // Even spread: positions from..to -> [source, index] picks.
@@ -863,7 +947,7 @@ export async function mixedEntries({ store, fanout, background, sources, mode, s
         const lo = Math.min(...idx);
         const hi = Math.max(...idx) + 1;
         const entries = await readRange({ store, fanout, ...ixs[s] }, lo, hi);
-        if (!entries) return null;
+        if (!entries) return fail();
         got.push(new Map(entries.map((e, i) => [lo + i, e])));
       }
       picked = picks.map(([s, i]) => [got[s].get(i), s]).filter(([e]) => e);
@@ -895,11 +979,15 @@ export async function indexedIds({ store, fanout, background, type, params }) {
   if (!fanout) return null;
   const key = indexKey(params);
   if (!lookupList(type, key)) return null;
-  const ix = await loadIndex({ store, fanout, background, type, key, want: segmentsFor(0, INDEX.segmentSize, INDEX.segmentSize) });
+  let ix = await loadIndex({ store, fanout, background, type, key, want: segmentsFor(0, INDEX.segmentSize, INDEX.segmentSize) });
   if (!ix) return null;
-  const { head } = ix;
-  const raw = head.count ? await readRange({ store, fanout, type, key, ...ix }, 0, head.count) : [];
+  let raw = ix.head.count ? await readRange({ store, fanout, type, key, ...ix }, 0, ix.head.count) : [];
+  if (!raw && ix.newest && ix.newest.built !== ix.head.built) {
+    ix = await loadIndex({ store, fanout, background: null, type, key, newest: true });
+    raw = ix?.head.count ? await readRange({ store, fanout, type, key, ...ix }, 0, ix.head.count) : ix ? [] : null;
+  }
   if (!raw) return null;
+  const { head } = ix;
   const rec = await storeParts(store).edge.get(holesKey(type, key));
   const holes = new Set(rec && rec.built === head.built && Array.isArray(rec.pos) ? rec.pos : []);
   const ids = new Set();

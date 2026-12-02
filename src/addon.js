@@ -5,7 +5,7 @@ import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
-import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
+import { allLists, epochLeft, indexKey, indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
 import { canonicalId, parseAnyId } from "./ids.js";
@@ -118,6 +118,8 @@ function stripJson(segment) {
 //   /_cbx/ixpages/{type}/{key}/{from}-{to}.json    pages of a list (index build)
 //   /_cbx/ixyears/{type}/{id,id,...}.json           years from the details (index build)
 //   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
+//   /_cbx/index/{type}/{key}.json?publish=1          also copies the build to D1 (warm-up)
+//   /_cbx/ixlist.json                               every indexed list (warm-up)
 //   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
 //   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
 //                                    external id -> CinemaBox title (CinemaBox plugin);
@@ -141,9 +143,14 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     if (!lookupList(type, key)) return null;
     const want = parts[1] === "index" ? String(searchParams.get("seg") || "").split(",").filter(Boolean).map(Number) : [];
     const force = parts[1] === "index" && searchParams.get("force") === "1";
-    const result = await indexResponse({ client, fanout, store, type, key, want, force });
+    const publish = parts[1] === "index" && searchParams.get("publish") === "1";
+    const result = await indexResponse({ client, fanout, store, type, key, want, force, background, publish });
     if (!result) return json({ error: "upstream_unavailable" }, 502);
     return json(parts[1] === "index" ? result : { head: result.head }, 200, 0);
+  }
+  // Every indexed list (warm-up after a deploy, scripts/warm-indexes.mjs).
+  if (parts.length === 2 && stripJson(parts[1]) === "ixlist") {
+    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.indexDb) }, 200, 0);
   }
   if (parts[1] === "links" && parts.length === 3) {
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
@@ -201,6 +208,9 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         scan: Number(searchParams.get("scan")) || undefined,
         max: Number(searchParams.get("max")) || undefined,
         readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
+        // mode=home: the rows of the home screen, in their order.
+        homeRows: homeRows(),
+        readCollection: async (id) => (await client.collectionAll(id)).map((it) => ({ id: Number(it?.id), type: addonType(it?.type) })),
         enrichOne: (t, id, how) => backfillEnrich({ client, store, registry, sources, fanout, admin, type: t, id, ...how }),
       });
       return json(result, typeof result.error === "string" ? 400 : 200, 0);
@@ -306,6 +316,17 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     return json(result, 200, result.complete ? CACHE.catalog : 0);
   }
   return null;
+}
+
+// Home rows as backfill sources (backfill.js homeTargets).
+function homeRows() {
+  const rows = [];
+  for (const c of HOME_CATALOGS) {
+    if (c.kind === "list") rows.push({ type: c.type, key: indexKey(c.params) });
+    else if (c.kind === "mixed") for (const src of c.sources) rows.push({ type: src.type, key: indexKey(src.params) });
+    else if (c.kind === "collection") rows.push({ type: c.type, collection: c.value });
+  }
+  return rows;
 }
 
 // Backfill options of /_cbx/enrich (null when none is given).
@@ -614,7 +635,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
-        const maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
+        let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
+        // Stable pages: every page of a row expires at the end of the hour,
+        // when the next index build is served (catindex.js servedHead).
+        if (result.kind !== "search") maxAge = Math.min(maxAge, epochLeft());
         return json({ metas: result.metas }, 200, maxAge);
       }
 

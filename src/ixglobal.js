@@ -1,0 +1,77 @@
+// Global copy of the catalog indexes in D1 (migrations/0005_catalog_index.sql).
+//
+// The edge cache is per data center: without this copy, the first visit of a
+// row in a data center that never built its index waited for a full build
+// (INDEX.waitMs, up to 25 s). Complete builds are written here (at most every
+// INDEX.globalRefresh per list, D1 write allowance), and a data center that
+// has no index reads this copy instead of building one.
+//
+// store.indexDb (records.js recordStore) is the D1 database; without it
+// (tests without D1, KV-only deployments) every function is a no-op.
+
+import { INDEX } from "./config.js";
+import { packRecord, unpackRecord } from "./records.js";
+
+const dbOf = (store) => (store?.indexDb && typeof store.indexDb.prepare === "function" ? store.indexDb : null);
+const listId = (v, type, key) => `${v}:${type}:${key}`;
+
+// Built time (ms) of the stored copy of a list, or null.
+export async function globalBuilt(store, v, type, key) {
+  const db = dbOf(store);
+  if (!db) return null;
+  try {
+    const row = await db.prepare("SELECT built, expires_at FROM catalog_index WHERE k = ?").bind(`${listId(v, type, key)}:head`).first();
+    return row && Number(row.expires_at) * 1000 > Date.now() ? Number(row.built) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Writes a complete build (header + segments) in one batch and removes the
+// segments of the previous build. Returns true when written.
+export async function writeGlobal(store, head, segs) {
+  const db = dbOf(store);
+  if (!db || !head?.complete) return false;
+  const list = listId(head.v, head.type, head.key);
+  try {
+    const old = await globalBuilt(store, head.v, head.type, head.key);
+    if (old && old >= head.built) return false;
+    if (old && head.built - old < INDEX.globalRefresh * 1000) return false;
+    const exp = Math.floor(Date.now() / 1000) + INDEX.globalTtl;
+    const put = "INSERT INTO catalog_index (k, list, built, data, expires_at) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (k) DO UPDATE SET list = excluded.list, built = excluded.built, data = excluded.data, expires_at = excluded.expires_at";
+    const statements = [];
+    for (let n = 0; n < segs.length; n++) statements.push(db.prepare(put).bind(`${list}:seg:${n}`, list, head.built, await packRecord(segs[n]), exp));
+    statements.push(db.prepare(put).bind(`${list}:head`, list, head.built, await packRecord(head), exp));
+    statements.push(db.prepare("DELETE FROM catalog_index WHERE list = ? AND built <> ?").bind(list, head.built));
+    await db.batch(statements);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The stored copy of a list: { head, segs } or null.
+export async function readGlobal(store, v, type, key) {
+  const db = dbOf(store);
+  if (!db) return null;
+  try {
+    const { results } = await db.prepare("SELECT k, built, data, expires_at FROM catalog_index WHERE list = ?").bind(listId(v, type, key)).all();
+    const rows = Array.isArray(results) ? results : [];
+    const headRow = rows.find((r) => String(r.k).endsWith(":head"));
+    if (!headRow || Number(headRow.expires_at) * 1000 <= Date.now()) return null;
+    const head = await unpackRecord(headRow.data);
+    if (!head || Number(head.built) !== Number(headRow.built)) return null;
+    const segs = new Array(head.segments);
+    for (const r of rows) {
+      const m = /:seg:(\d+)$/.exec(String(r.k));
+      if (!m || Number(r.built) !== Number(head.built)) continue;
+      const n = Number(m[1]);
+      if (n < head.segments) segs[n] = await unpackRecord(r.data);
+    }
+    for (let n = 0; n < head.segments; n++) if (!Array.isArray(segs[n])) return null;
+    return { head, segs };
+  } catch {
+    return null;
+  }
+}
