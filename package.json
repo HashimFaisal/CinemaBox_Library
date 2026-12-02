@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "check": "for f in src/*.js scripts/*.mjs functions/*.js; do node --check \"$f\" || exit 1; done",
-    "test": "node --test",
+    "test": "node --test test/*.test.mjs",
     "audit:live": "node scripts/live-audit.mjs",
     "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
-    "smoke:live": "node scripts/smoke-test.mjs"
+    "smoke:live": "node scripts/live-smoke.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
