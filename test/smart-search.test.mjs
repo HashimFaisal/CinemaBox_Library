@@ -115,6 +115,17 @@ test("actor name in English or Arabic: TMDB answering with the Arabic name still
   }
 });
 
+test("series of an actor: their own shows (most episodes) before guest roles in popular shows", async () => {
+  const client = fakeClient([]);
+  const tmdb = fakeTmdb({
+    people: { "bryan cranston": [{ id: 17419, name: "Bryan Cranston", popularity: 30 }] },
+    credits: { 17419: { cast: [{ id: 1100, name: "Modern Family", popularity: 300, episode_count: 1 }, { id: 1396, name: "Breaking Bad", popularity: 200, episode_count: 62 }], crew: [] } },
+  });
+  const registry = fakeRegistry({ tmdb: { 1100: 71, 1396: 72 } });
+  const out = await smartSearch({ client, tmdb, registry, type: "series", query: "Bryan Cranston", people: true });
+  assert.deepEqual(out.map((r) => r.id), [72, 71]);
+});
+
 test("exact CinemaBox titles come first and CinemaBox's results stay", async () => {
   const client = fakeClient([M(41, "Dune Drifter"), M(42, "Dune", 2021)]);
   const tmdb = fakeTmdb({ movies: { dune: [{ id: 438631, title: "Dune", release_date: "2021-09-15" }] } });

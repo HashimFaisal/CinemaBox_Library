@@ -238,3 +238,36 @@ test("a card that fails once is read again: the page stays full", async () => {
   assert.equal(new Set(ids).size, 119);
   assert.ok(ids.includes("cbx_510") && ids.includes("cbx_560") && !ids.includes("cbx_530"));
 });
+
+test("indexYears: titles a batch missed are asked again in small batches, within the subrequest budget", async () => {
+  const { indexYears: iy } = await import("../src/catindex.js");
+  const calls = [];
+  const fanout = async (path) => {
+    const ids = path.match(/cards\/([\d,]+)\.json/)[1].split(",").map(Number);
+    calls.push(ids.length);
+    const first = calls.length === 1;
+    const cards = {};
+    for (const id of ids) if (!(first && id % 2)) cards[id] = { year: "2020" };
+    return new Response(JSON.stringify({ cards, complete: !first }), { status: 200 });
+  };
+  const ids = Array.from({ length: 20 }, (_, i) => i + 1);
+  const r = await iy(null, fanout, ids);
+  assert.equal(r.complete, true);
+  assert.equal(Object.keys(r.years).length, 20);
+  assert.equal(calls[0], 20);
+  assert.ok(calls.slice(1).every((n) => n <= 5));
+
+  // 48 batches already used: no budget left for retries, the build stays partial.
+  calls.length = 0;
+  const many = Array.from({ length: 48 * 20 }, (_, i) => i + 1);
+  const fan2 = async (path) => {
+    const list = path.match(/cards\/([\d,]+)\.json/)[1].split(",").map(Number);
+    calls.push(list.length);
+    const cards = {};
+    for (const id of list) if (id !== 7) cards[id] = { year: "2020" };
+    return new Response(JSON.stringify({ cards, complete: !list.includes(7) }), { status: 200 });
+  };
+  const r2 = await iy(null, fan2, many);
+  assert.equal(r2.complete, false);
+  assert.equal(calls.length, 48);
+});

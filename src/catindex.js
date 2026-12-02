@@ -165,6 +165,9 @@ export async function indexPages(client, type, params, from, to) {
 // Years (0 = unknown) and gone flags of titles, from their details records.
 // Uses the cached card batches (/_cbx/cards) when fanout is available.
 // withInfo: also returns info { id: { g: genres, v: views, r: released ms } }.
+const RETRY_BATCH = 5;
+const RETRY_SUBREQUESTS = 48;
+
 export async function indexYears(client, fanout, ids, { withInfo = false } = {}) {
   const years = {};
   const gone = [];
@@ -198,6 +201,26 @@ export async function indexYears(client, fanout, ids, { withInfo = false } = {})
         complete = false;
       }
     });
+    // Titles a batch could not read (CinemaBox slow, a timeout): asked once
+    // more in smaller batches (their own cached URLs), so a build does not end
+    // partial (and start again minutes later) for a few slow details.
+    // Within the subrequest budget of this invocation (Workers Free: 50).
+    const slots = Math.max(0, RETRY_SUBREQUESTS - batches.length);
+    const missing = sorted.filter((id) => !(String(id) in years) && !gone.includes(id)).slice(0, slots * RETRY_BATCH);
+    if (missing.length) {
+      const retry = [];
+      for (let i = 0; i < missing.length; i += RETRY_BATCH) retry.push(missing.slice(i, i + RETRY_BATCH));
+      await mapLimit(retry, 10, async (batch) => {
+        try {
+          const res = await fanout(`/_cbx/cards/${batch.join(",")}.json`);
+          const body = res && res.ok ? await res.json() : null;
+          if (body?.cards) take(body.cards);
+        } catch {
+          // still missing: the build stays partial
+        }
+      });
+      complete = true;
+    }
   } else {
     for (const batch of batches) {
       const r = await cardsBatch(client, batch);

@@ -132,9 +132,17 @@ async function personWorks(tmdb, registry, type, query) {
   const crewJobs = new Set(["Director", "Creator", "Screenplay", "Writer"]);
   const works = new Map();
   for (const w of [...(credits?.cast || []), ...(credits?.crew || []).filter((c) => crewJobs.has(c.job))]) {
-    if (w?.id && !works.has(w.id)) works.set(w.id, w);
+    if (!w?.id) continue;
+    const had = works.get(w.id);
+    if (!had) works.set(w.id, w);
+    else if ((Number(w.episode_count) || 0) > (Number(had.episode_count) || 0)) works.set(w.id, { ...had, episode_count: w.episode_count });
   }
-  const list = [...works.values()].sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0)).slice(0, SMART_SEARCH.personWorks);
+  // Series: the person's own shows first (most episodes; a guest role in a
+  // popular show comes after), then popularity. Movies: popularity.
+  const episodes = (w) => (type === "series" ? Number(w.episode_count) || 0 : 0);
+  const list = [...works.values()]
+    .sort((a, b) => episodes(b) - episodes(a) || (Number(b.popularity) || 0) - (Number(a.popularity) || 0))
+    .slice(0, SMART_SEARCH.personWorks);
   const ids = await resolveHits(registry, type, list);
   return list.map((w, i) => (ids[i] ? rawFromTmdb(ids[i], type, w) : null)).filter(Boolean);
 }

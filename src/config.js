@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.7.1";
+export const ADDON_VERSION = "3.7.2";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -529,8 +529,9 @@ export const CACHE = {
   // Catalog page with titles whose universal id (tt) is being linked now: the
   // card id changes from cbx_ to tt within minutes (subtitle addons need tt).
   catalogLinking: 300,
-  // Card batches (details of up to CARD_BATCH titles).
-  cards: 24 * 3600,
+  // Card batches (details of up to CARD_BATCH titles). Release dates, genres
+  // and images rarely change, and index builds read thousands of them: 3 days.
+  cards: 3 * 24 * 3600,
   // Movie details read by a card batch, kept at the edge (same data center) so a
   // movie opened from a row is answered without waiting for CinemaBox. Same
   // lifetime as the card batch that read them.

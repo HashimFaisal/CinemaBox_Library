@@ -635,7 +635,7 @@ test("card batches are cached and a failed batch only shortens the catalog cache
   assert.ok(invocations.some((i) => i.path.startsWith("/_cbx/cards/")));
   const batch = invocations.find((i) => i.path.startsWith("/_cbx/cards/"));
   const direct = await get(addon, batch.path);
-  assert.match(direct.res.headers.get("cache-control"), /max-age=86400/);
+  assert.match(direct.res.headers.get("cache-control"), /max-age=259200/);
   assert.equal(direct.body.complete, true);
   const bad = await get(addon, "/_cbx/cards/" + Array.from({ length: 21 }, (_, i) => i + 1).join(",") + ".json");
   assert.equal(bad.res.status, 404);
