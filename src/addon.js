@@ -67,7 +67,9 @@ export function buildManifest(origin = "", { imdb = false } = {}) {
     idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX],
     resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }],
     catalogs,
-    behaviorHints: { configurable: false, configurationRequired: false },
+    // newEpisodeNotifications: apps may tell users when a series they follow
+    // gets a new episode (the episodes and their dates come from the meta).
+    behaviorHints: { configurable: false, configurationRequired: false, newEpisodeNotifications: true },
   };
   if (origin) manifest.logo = `${origin}/logo.png`;
   return manifest;

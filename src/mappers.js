@@ -3,7 +3,7 @@
 // (or omitted), genres is an array of strings, episodes have integer season/episode.
 
 import { ID_PREFIX, IMAGE_PROXY, IMAGE_WIDTH, IMDB_POSTER_TEMPLATE, imageQuality } from "./config.js";
-import { ltr } from "./text.js";
+import { displayTitle, ltr } from "./text.js";
 
 const TYPE_MAP = { MOVIE: "movie", SERIES: "series" };
 
@@ -201,8 +201,10 @@ export function toCatalogItem(item, card = null) {
   if (card?.gone) return null;
   const extra = card && typeof card === "object" && (!card.type || card.type === type) ? card : {};
   // Indexed catalog entries carry only id/type/year: the name comes from the details.
-  const name = cleanText(item.title) || extra.title || "";
-  if (!type || !id || !name) return null;
+  const rawName = cleanText(item.title) || extra.title || "";
+  if (!type || !id || !rawName) return null;
+  const listYearEarly = positiveInt(item.year);
+  const name = displayTitle(rawName, listYearEarly && listYearEarly > 1900 && listYearEarly !== 1970 ? listYearEarly : extra.year);
   const style = item.style && typeof item.style === "object" ? item.style : {};
   const meta = { id: contentId(id), type, name };
 
@@ -453,8 +455,9 @@ export function toMeta(details, requestedType, videos = null, seasons = [], stor
   if (!info || typeof info !== "object") return null;
   const type = addonType(info.type);
   const id = positiveInt(info.id);
-  const name = cleanText(info.title);
-  if (!type || !id || !name || type !== requestedType) return null;
+  const rawName = cleanText(info.title);
+  if (!type || !id || !rawName || type !== requestedType) return null;
+  const name = displayTitle(rawName, parseReleaseDate(info.release_date)?.getUTCFullYear());
 
   const meta = { id: contentId(id), type, name };
   const poster = imageUrl(info.image, "poster");

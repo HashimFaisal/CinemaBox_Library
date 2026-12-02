@@ -16,7 +16,7 @@
 // any trailer on CinemaBox gets the TMDB trailers (YouTube).
 
 import { isDubbed } from "./ids.js";
-import { ltr } from "./text.js";
+import { isReadableName, ltr } from "./text.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -131,8 +131,16 @@ function applyEpisodes(videos, episodes) {
 // Name shown for the title: the enrichment title (Arabic, then English, then
 // original). A dubbed CinemaBox copy keeps the mark so it is not confused
 // with the original in Nuvio.
+// A name in a script the users of this library do not read (Chinese,
+// Korean...) is skipped for a readable one: TMDB answers the original name
+// when it has no Arabic title, while CinemaBox usually has the English one.
 function titleName(record, cbxName) {
-  const name = record.titles?.ar || record.titles?.en || record.titles?.original || null;
+  const t = record.titles || {};
+  const name =
+    [t.ar, t.en].find(isReadableName) ||
+    (isReadableName(cbxName) ? cbxName : null) ||
+    [t.original, t.ar, t.en].find(Boolean) ||
+    null;
   if (!name) return cbxName;
   return isDubbed(cbxName) && !isDubbed(name) ? `${name} (مدبلج)` : name;
 }
