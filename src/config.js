@@ -2,13 +2,17 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.6.0";
+export const ADDON_VERSION = "3.7.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
 // never serves responses cached by the previous one (manifest, catalogs, metas).
 export function edgeCacheKey(url) {
   const key = new URL(url);
+  // Catalog and meta answers do not depend on the user's settings (only the
+  // manifest does, userconfig.js): one cached copy for every setting.
+  const cfg = /^\/cfg_[A-Za-z0-9_-]+(\/.*)$/.exec(key.pathname);
+  if (cfg && !/\/manifest\.json$/.test(cfg[1])) key.pathname = cfg[1];
   key.searchParams.set("__cbx_v", ADDON_VERSION);
   return new Request(key.toString(), { method: "GET" });
 }
@@ -339,6 +343,16 @@ const listOption = (label, params) => ({ label, kind: "list", params });
 const collectionOption = (label, value, order = "year") => ({ label, kind: "collection", value, order });
 const genreOptions = (type) => GENRES[type].map((g) => listOption(GENRE_AR[g], { genre: g }));
 
+// Optional genre filter of the home rows (catalogs.js rowGenreSlice): list
+// rows that are not a genre row themselves.
+export const ROW_ALL = "الكل";
+export const rowHasGenreFilter = (def) => def?.kind === "list" && !def.params?.genre;
+export const rowGenreLabels = (type) => GENRES[type].map((g) => GENRE_AR[g]);
+export function rowGenre(type, label) {
+  if (!label || label === ROW_ALL) return null;
+  return GENRES[type]?.find((g) => GENRE_AR[g] === label || g === label) || null;
+}
+
 // Built per request: Cloudflare Workers report 1970 as the time at global scope.
 const MIN_LAST_YEAR = 2026;
 export function yearOptions(now = new Date()) {
@@ -464,7 +478,22 @@ export const DISCOVER_OPTIONS = Object.fromEntries(BROWSE.map((c) => [c.id, c.op
 export const SEARCH_CATALOGS = [
   { id: "cbx-search-movies", type: "movie", name: "بحث الأفلام" },
   { id: "cbx-search-series", type: "series", name: "بحث المسلسلات" },
+  // Works of an actor / director (smartsearch.js; only with a TMDB key).
+  { id: "cbx-people-movies", type: "movie", name: "أفلام الممثل أو المخرج", people: true },
+  { id: "cbx-people-series", type: "series", name: "مسلسلات الممثل أو المخرج", people: true },
 ];
+
+// Smart search (smartsearch.js): TMDB results turned back into CinemaBox titles.
+export const SMART_SEARCH = {
+  tmdbHits: 12, // TMDB title results considered
+  bridge: 4, // unlinked TMDB results looked up in CinemaBox by title
+  personWorks: 60, // works of a person looked up in the registry
+  arabicPersonPopularity: 8, // Arabic name query: top TMDB person accepted from this popularity
+  cbxPages: 2, // CinemaBox search pages (50 titles each)
+  max: 150, // results kept per query
+  tmdbWaitMs: 2500, // longest wait for TMDB; then CinemaBox's results alone
+  ttl: 600,
+};
 
 // Search inside a home row (optional "search" extra of every home catalog;
 // Nuvio's search screen shows one row of results per matching section).

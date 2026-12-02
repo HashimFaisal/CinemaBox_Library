@@ -57,3 +57,31 @@ async function worker() {
 await Promise.all(Array.from({ length: concurrency }, worker));
 if (queue.length) console.log(`warm-up: time is up, ${queue.length} lists left (built on first visit)`);
 console.log(JSON.stringify(summary));
+
+// Then the first page of every home row and the details of its first titles
+// (what most visits open first): their answers are cached at the edge.
+const metaCount = Number(process.env.CBX_WARM_META) || 10;
+const manifest = await getJson("/manifest.json", 30000);
+const rows = await getJson("/_cbx/homerows.json", 30000);
+const homeIds = new Set((rows?.rows || []).map((r) => `cbx-${r.id}`));
+const homes = (manifest?.catalogs || []).filter((c) => homeIds.has(c.id));
+const metas = { rows: 0, metas: 0, failed: 0 };
+const jobs = [...homes];
+async function homeWorker() {
+  while (jobs.length && Date.now() < deadline) {
+    const c = jobs.shift();
+    const page = await getJson(`/catalog/${c.type}/${c.id}.json`);
+    if (!Array.isArray(page?.metas)) {
+      metas.failed++;
+      continue;
+    }
+    metas.rows++;
+    for (const m of page.metas.slice(0, metaCount)) {
+      const got = await getJson(`/meta/${m.type}/${encodeURIComponent(m.id)}.json`, 60000);
+      if (got?.meta) metas.metas++;
+      else metas.failed++;
+    }
+  }
+}
+await Promise.all(Array.from({ length: concurrency }, homeWorker));
+console.log(`home warm-up: ${JSON.stringify(metas)}`);

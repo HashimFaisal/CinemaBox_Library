@@ -113,6 +113,9 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   meta.id = publicId;
   const { record, pending } = extra ? await extra : { record: null, pending: false };
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
+  // Episodes without a picture show the series background (or the season
+  // poster) instead of an empty frame.
+  for (const v of meta.videos || []) if (!v.thumbnail && (meta.background || v.seasonPoster)) v.thumbnail = meta.background || v.seasonPoster;
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
   const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
   return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown };

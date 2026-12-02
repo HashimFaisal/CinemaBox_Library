@@ -14,6 +14,8 @@ import {
   LINK_BATCH,
   LINK_ENRICH_PER_PAGE,
   PAGE_SIZE,
+  rowGenre,
+  rowHasGenreFilter,
   SEARCH_CARDS_WAIT_MS,
   SEARCH_CATALOGS,
   SECTION_SEARCH,
@@ -25,6 +27,7 @@ import { canonicalId } from "./ids.js";
 import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
 import { annotateLinks } from "./posters.js";
 import { storeParts } from "./store.js";
+import { smartSearchPage } from "./smartsearch.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -292,7 +295,29 @@ async function listSlice(client, store, type, params, skip, ctx) {
   return (await indexedSlice(client, store, type, params, skip, ctx)) || provisional(await liveSlice(client, type, params, skip), ctx);
 }
 
-function homeCatalog(client, store, def, skip, ctx) {
+// Optional genre filter of a home row: the row's titles (its index, in its
+// order) that are also in the genre's list (its complete index). Without
+// indexes (tests): CinemaBox's own list with both filters.
+async function rowGenreSlice(client, store, def, genre, skip, ctx) {
+  const params = { ...def.params, genre };
+  if (ctx.fanout) {
+    const [rowIds, genreIds] = await Promise.all([
+      indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: def.type, params: def.params }),
+      indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: def.type, params: { genre } }),
+    ]);
+    if (rowIds && genreIds) {
+      const up = upstreamType(def.type);
+      const raw = [...rowIds.ids].filter((id) => genreIds.ids.has(id)).slice(skip, skip + PAGE_SIZE).map((id) => ({ id, type: up, year: 0 }));
+      const { cards, complete } = await cardsFor(client, raw, ctx);
+      return { raw: raw.filter((r) => { const c = cards.get(r.id); return !c?.gone && (!c?.type || c.type === def.type); }), cards, complete: complete && rowIds.complete && genreIds.complete };
+    }
+  }
+  return provisional(await liveSlice(client, def.type, params, skip), ctx);
+}
+
+function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
+  const genre = rowHasGenreFilter(def) ? rowGenre(def.type, genreLabel) : null;
+  if (genre) return rowGenreSlice(client, store, def, genre, skip, ctx);
   if (def.kind === "list") return listSlice(client, store, def.type, def.params, skip, ctx);
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
@@ -316,9 +341,13 @@ function withDeadline(promise, ms) {
   return Promise.race([promise, new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
 }
 
-async function searchCatalog(client, def, query, skip) {
+async function searchCatalog(client, store, def, query, skip, ctx = {}) {
   const q = String(query || "").trim();
   if (!q) return [];
+  // Smart search (TMDB results turned back into CinemaBox titles) when TMDB
+  // is available; people catalogs exist only for it.
+  if (ctx.tmdb) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: q, people: Boolean(def.people) });
+  if (def.people) return [];
   const type = upstreamType(def.type);
   const items = await pagedSlice(skip, (page, pageSize) => client.search({ q, type, page, pageSize }));
   return items.filter(ofType(def.type));
@@ -500,12 +529,12 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
-  const ctx = { fanout, background, registry, posterFetch };
+  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && String(extra.search || "").trim() !== "";
@@ -516,9 +545,9 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const got = await sectionSearch(client, store, def, extra.search, skip, ctx);
     result = got.raw;
     searchComplete = got.complete;
-  } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx);
+  } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx, extra.genre);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
-  else result = await searchCatalog(client, def, extra.search, skip);
+  else result = await searchCatalog(client, store, def, extra.search, skip, ctx);
 
   let raw;
   let cards;

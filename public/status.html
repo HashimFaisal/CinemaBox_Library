@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CinemaBox Library • الحالة</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #111418; color: #e8eaed; line-height: 1.7; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.3rem; margin: 0 0 8px; }
+  .row { padding: 12px; border-radius: 10px; background: #1b1f24; border: 1px solid #2d333b; margin-top: 12px; white-space: pre-line; }
+  .ok { border-color: #2e7d32; } .bad { border-color: #b3261e; }
+  .bar { height: 8px; border-radius: 4px; background: #2d333b; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: #e50914; }
+  button { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 0; background: #e50914; color: #fff; font-weight: 700; margin-top: 16px; }
+  a { color: #8ab4f8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>حالة المكتبة</h1>
+  <p>الإصدار، مصادر البيانات، نسبة الأعمال المربوطة بـ TMDB / IMDb، وفهارس الصفوف. <a href="/setup">الإعدادات</a></p>
+  <div id="out"><div class="row">جاري التحميل...</div></div>
+  <button id="again">تحديث</button>
+</main>
+<script>
+(() => {
+  const out = document.getElementById("out");
+  const TYPE_AR = { movie: "الأفلام", series: "المسلسلات" };
+  const get = async (path) => {
+    try {
+      const res = await fetch(path, { cache: "no-store" });
+      return res.ok ? await res.json() : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const box = (cls, text, pct) => {
+    const el = document.createElement("div");
+    el.className = `row ${cls}`;
+    el.textContent = text;
+    if (pct != null) {
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      bar.innerHTML = `<i style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></i>`;
+      el.append(bar);
+    }
+    return el;
+  };
+  async function run() {
+    out.innerHTML = '<div class="row">جاري التحميل...</div>';
+    const [health, reg, ix] = await Promise.all([get("/health"), get("/_cbx/registry/status.json"), get("/_cbx/ixlist.json")]);
+    out.innerHTML = "";
+    if (!health) {
+      out.append(box("bad", "المكتبة لا تستجيب الآن."));
+      return;
+    }
+    const yes = (v) => (v ? "مفعّل" : "غير مفعّل");
+    out.append(box("ok", `الإصدار: ${health.version}\nTMDB: ${yes(health.enrichment?.tmdb)}\nOMDb: ${yes(health.enrichment?.omdb)}\nسجل الربط: ${health.registry || "?"}`));
+    if (reg && Array.isArray(reg.titles)) {
+      for (const type of ["movie", "series"]) {
+        const rows = reg.titles.filter((t) => t.type === type);
+        const total = rows.reduce((n, t) => n + Number(t.n || 0), 0);
+        const linked = rows.filter((t) => t.status === "linked").reduce((n, t) => n + Number(t.n || 0), 0);
+        if (!total) continue;
+        const pct = (linked / total) * 100;
+        out.append(box("", `${TYPE_AR[type]}: ${linked.toLocaleString("ar-IQ")} مربوط من ${total.toLocaleString("ar-IQ")} (${pct.toFixed(1)}%)`, pct));
+      }
+    }
+    if (ix && Array.isArray(ix.lists)) {
+      out.append(box("", `فهارس الصفوف: ${ix.lists.length}\nالنسخة العامة للفهارس: ${ix.global ? "مفعّلة" : "غير مفعّلة"}`));
+    }
+    out.append(box("", `آخر تحديث: ${new Date().toLocaleString("ar-IQ")}`));
+  }
+  document.getElementById("again").onclick = run;
+  run();
+})();
+</script>
+</body>
+</html>

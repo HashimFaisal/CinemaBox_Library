@@ -43,3 +43,26 @@ test("Arabic overview is sent unchanged", () => {
   const m = applyEnrichment({ id: "cbx_2", type: "movie", name: "x" }, { type: "movie", titles: { ar: "ف" }, overview: "قصة الفيلم.", ids: { tmdb: 2 } });
   assert.ok(m.description.startsWith("قصة الفيلم."));
 });
+
+test("displayTitle: the release year appended to a name is removed, numbers of the name stay", async () => {
+  const { displayTitle, isReadableName } = await import("../src/text.js");
+  assert.equal(displayTitle("Fight for My Way 2026", 2026), "Fight for My Way");
+  assert.equal(displayTitle("Dune (2021)", 2021), "Dune");
+  assert.equal(displayTitle("باب الحارة 2007", 2006), "باب الحارة");
+  assert.equal(displayTitle("Blade Runner 2049", 2017), "Blade Runner 2049");
+  assert.equal(displayTitle("1917", 2019), "1917");
+  assert.equal(displayTitle("2012", 2009), "2012");
+  assert.equal(displayTitle("Avatar", 2009), "Avatar");
+  assert.equal(displayTitle("Fight for My Way 2026", null), "Fight for My Way 2026");
+  assert.ok(isReadableName("Trinity") && isReadableName("بائعة الزهور") && isReadableName("Pokémon"));
+  assert.ok(!isReadableName("追捕") && !isReadableName("Кино"));
+});
+
+test("enriched name: a name in a script users do not read gives way to a readable one", () => {
+  const meta = (name) => ({ id: "cbx_1", type: "series", name, videos: [] });
+  const record = (titles) => ({ type: "series", ids: { tmdb: 1 }, sources: { tmdb: true }, titles });
+  assert.equal(applyEnrichment(meta("The Chase"), record({ ar: "追捕", en: null, original: "追捕" })).name, "The Chase");
+  assert.equal(applyEnrichment(meta("The Chase"), record({ ar: "追捕", en: "Pursuit", original: "追捕" })).name, "Pursuit");
+  assert.equal(applyEnrichment(meta("The Chase"), record({ ar: "المطاردة", en: "Pursuit", original: "追捕" })).name, "المطاردة");
+  assert.equal(applyEnrichment(meta("追捕"), record({ ar: "追捕", en: null, original: "追捕" })).name, "追捕", "nothing readable: unchanged");
+});

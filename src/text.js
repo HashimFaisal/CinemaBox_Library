@@ -22,3 +22,26 @@ export function ltr(text) {
     .map((line) => (line.trim() && !line.startsWith(LRE) ? `${LRE}${line}${PDF}` : line))
     .join("\n");
 }
+
+// Title shown in Nuvio. CinemaBox sometimes appends the release year to the
+// name ("Fight for My Way 2026"); the year is shown on its own already, so it
+// is removed when it is the title's own year (within one year) and a name
+// remains. Titles whose number is part of the name ("Blade Runner 2049",
+// "1917") keep it: their release year is a different one, or nothing would
+// remain.
+export function displayTitle(title, year = null) {
+  const t = typeof title === "string" ? title.trim() : "";
+  const y = Number(year);
+  if (!t || !(y > 1900)) return t;
+  const m = /^(.*\S)\s*[(\[]?\s*((?:19|20)\d{2})\s*[)\]]?$/u.exec(t);
+  if (!m || Math.abs(Number(m[2]) - y) > 1) return t;
+  const rest = m[1].replace(/[\s\-–—|:,([]+$/u, "").trim();
+  return /[\p{L}]/u.test(rest) && rest.length >= 2 ? rest : t;
+}
+
+// Scripts most Nuvio users of this library read (Arabic, Latin). A name in
+// another script (Chinese, Korean, Thai, Cyrillic...) is shown only when no
+// readable one exists.
+const READABLE = /[\p{Script=Arabic}\p{Script=Latin}]/u;
+const OTHER_LETTER = /[^\P{L}\p{Script=Arabic}\p{Script=Latin}]/u;
+export const isReadableName = (name) => typeof name === "string" && READABLE.test(name) && !OTHER_LETTER.test(name);
