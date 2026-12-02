@@ -95,7 +95,7 @@ export const metaKeepKey = (type, id) => `mk:${type}:${id}`;
 
 // First titles of the first visible home row (the user's order): their pages
 // are built when the row is loaded (an uncached row page, about once an hour).
-export const PREWARM = { items: 10, concurrency: 5 };
+export const PREWARM = { items: 10, concurrency: 10 };
 export function firstHomeRow(config = DEFAULT_CONFIG) {
   return configuredRows(config).find((r) => !r.hidden)?.def.id || null;
 }
