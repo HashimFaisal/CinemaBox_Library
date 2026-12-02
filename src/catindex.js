@@ -21,6 +21,7 @@ import { CARD_BATCH, cardHasGenre, DISCOVER_CATALOGS, DISCOVER_OPTIONS, GENRE_GA
 import { cardsBatch } from "./cards.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
+import { globalBuilt, readGlobal, writeGlobal } from "./ixglobal.js";
 
 // ix4 (3.4.0): genre lists completed with the recently added titles (GENRE_GAP).
 // ix5 (3.4.3): verified CinemaBox genre names in the details (GENRE_DETAILS).
@@ -266,16 +267,24 @@ const histKey = (type, key) => `${V}:${type}:${key}:hist`;
 const holesKey = (type, key) => `${V}:${type}:${key}:holes`;
 export const GONE_KEY = `${V}:gone`;
 
-async function writeIndex(store, head, entries) {
-  const { edge, kv } = storeParts(store);
-  const segs = [];
-  for (let n = 0; n < head.segments; n++) segs.push(entries.slice(n * head.segSize, (n + 1) * head.segSize));
+// Edge copy of a build (segments, header, recent builds).
+async function writeEdge(store, head, segs) {
+  const { edge } = storeParts(store);
   const ttl = head.complete ? INDEX.staleTtl : INDEX.partialTtl;
   await Promise.all(segs.map((seg, n) => edge.put(segKey(head.type, head.key, head.built, n), seg, ttl)));
   await edge.put(headKey(head.type, head.key), head, ttl);
   const hist = await edge.get(histKey(head.type, head.key)).catch(() => null);
   const kept = (Array.isArray(hist) ? hist : []).filter((h) => h && h.built !== head.built && Date.now() - Number(h.built) < INDEX.staleTtl * 1000);
-  await edge.put(histKey(head.type, head.key), [head, ...kept].slice(0, INDEX.keepBuilds), INDEX.staleTtl);
+  await edge.put(histKey(head.type, head.key), [head, ...kept].sort((a, b) => b.built - a.built).slice(0, INDEX.keepBuilds), INDEX.staleTtl);
+}
+
+async function writeIndex(store, head, entries) {
+  const { edge, kv } = storeParts(store);
+  const segs = [];
+  for (let n = 0; n < head.segments; n++) segs.push(entries.slice(n * head.segSize, (n + 1) * head.segSize));
+  await writeEdge(store, head, segs);
+  // Global copy (D1): every data center reads it instead of rebuilding.
+  if (head.complete) await writeGlobal(store, head, segs);
   if (INDEX.useKv && kv && kv !== edge && head.complete) {
     const old = await kv.get(kvHeadKey(head.type, head.key));
     if (!old || Date.now() - Number(old.built || 0) > INDEX.kvRefresh * 1000) {
@@ -639,12 +648,30 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
 
 // /_cbx/index handler: an index younger than INDEX.ttl is reused; otherwise it
 // is built (one build per list at a time). Returns { head, segments: {n: seg} }.
-export async function indexResponse({ client, fanout, store, type, key, want = [], force = false }) {
+// A data center without the index takes the global copy (D1) when there is
+// one: served at once, rebuilt in the background when it is old.
+export async function indexResponse({ client, fanout, store, type, key, want = [], force = false, background = null, publish = false }) {
   const { edge } = storeParts(store);
   let head = force ? null : await edge.get(headKey(type, key));
-  const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   let segs = null;
-  if (!fresh) {
+  let adopted = false;
+  if (!head && !force) {
+    const g = await readGlobal(store, V, type, key);
+    if (g) {
+      await writeEdge(store, g.head, g.segs);
+      head = g.head;
+      segs = g.segs;
+      adopted = true;
+    }
+  }
+  const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
+  if (!fresh && adopted && background) {
+    if (!(await edge.get(lockKey(type, key)))) {
+      await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+      // Own invocation (own subrequest budget), like loadIndex's rebuilds.
+      background(fanout ? fanout(`/_cbx/index/${type}/${key}.json?force=1`) : buildIndex({ client, fanout, store, type, key }));
+    }
+  } else if (!fresh) {
     const built = await buildIndex({ client, fanout, store, type, key });
     if (built?.head && (built.head.complete || !head)) {
       head = built.head;
@@ -653,12 +680,24 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
     await edge.put(lockKey(type, key), null, 60).catch(() => {});
   }
   if (!head) return null;
+  // publish (warm-up after a deploy, scripts/warm-indexes.mjs): a complete
+  // build found at this edge is copied to D1 when D1 has no newer one.
+  let published = null;
+  if (publish && head.complete) {
+    const g = await globalBuilt(store, V, type, key);
+    published = g !== null && g >= head.built;
+    if (!published) {
+      const all = [];
+      for (let n = 0; n < head.segments; n++) all.push(segs ? segs[n] : await readSegment(store, head, n));
+      if (all.every(Array.isArray)) published = await writeGlobal(store, head, all);
+    }
+  }
   const segments = {};
   for (const n of want) {
     if (!Number.isInteger(n) || n < 0 || n >= head.segments) continue;
     segments[n] = segs ? segs[n] : await readSegment(store, head, n);
   }
-  return { head, segments };
+  return published === null ? { head, segments } : { head, segments, published };
 }
 
 // ---- serving --------------------------------------------------------------------

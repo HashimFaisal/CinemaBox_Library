@@ -5,7 +5,7 @@ import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
-import { epochLeft, indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
+import { allLists, epochLeft, indexKey, indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
 import { canonicalId, parseAnyId } from "./ids.js";
@@ -118,6 +118,8 @@ function stripJson(segment) {
 //   /_cbx/ixpages/{type}/{key}/{from}-{to}.json    pages of a list (index build)
 //   /_cbx/ixyears/{type}/{id,id,...}.json           years from the details (index build)
 //   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
+//   /_cbx/index/{type}/{key}.json?publish=1          also copies the build to D1 (warm-up)
+//   /_cbx/ixlist.json                               every indexed list (warm-up)
 //   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
 //   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
 //                                    external id -> CinemaBox title (CinemaBox plugin);
@@ -141,9 +143,14 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     if (!lookupList(type, key)) return null;
     const want = parts[1] === "index" ? String(searchParams.get("seg") || "").split(",").filter(Boolean).map(Number) : [];
     const force = parts[1] === "index" && searchParams.get("force") === "1";
-    const result = await indexResponse({ client, fanout, store, type, key, want, force });
+    const publish = parts[1] === "index" && searchParams.get("publish") === "1";
+    const result = await indexResponse({ client, fanout, store, type, key, want, force, background, publish });
     if (!result) return json({ error: "upstream_unavailable" }, 502);
     return json(parts[1] === "index" ? result : { head: result.head }, 200, 0);
+  }
+  // Every indexed list (warm-up after a deploy, scripts/warm-indexes.mjs).
+  if (parts.length === 2 && stripJson(parts[1]) === "ixlist") {
+    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.indexDb) }, 200, 0);
   }
   if (parts[1] === "links" && parts.length === 3) {
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);

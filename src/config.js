@@ -114,6 +114,10 @@ export const INDEX = {
   epoch: 3600,
   // Builds kept per list (the served one and the newer ones).
   keepBuilds: 3,
+  // Global copy in D1 (ixglobal.js): written at most this often per list,
+  // kept this long.
+  globalRefresh: 5 * 3600,
+  globalTtl: 7 * 24 * 3600,
 };
 
 // Season discovery. CinemaBox hides the season list from non-Iraqi IPs, but

@@ -51,6 +51,10 @@ export async function unpackRecord(text) {
 
 export function recordStore(store, db) {
   if (!db || typeof db.prepare !== "function") return store;
+  return { ...recordLayer(store, db), indexDb: db };
+}
+
+function recordLayer(store, db) {
   const { edge } = storeParts(store);
   const local = edge && edge !== store ? edge : null;
   return {
