@@ -3,7 +3,8 @@ name: Link titles in the identity registry
 # Links CinemaBox titles before anyone opens them, so their catalog cards
 # carry the universal id (tt...) that Nuvio and other addons use
 # (scripts/registry-backfill.mjs, src/backfill.js). Every run links the newest
-# titles first, then continues through the whole library from a cursor saved
+# titles first, then the titles shown on the home screen (first 100 of every
+# row, position by position), then continues through the whole library from a cursor saved
 # in the registry. Does nothing until D1 is bound and CBX_ADMIN_TOKEN is set.
 on:
   schedule:
@@ -19,8 +20,8 @@ on:
         default: "600"
         required: true
       modes:
-        description: recent,popular,full (any of them, in order)
-        default: recent,popular,full
+        description: recent,home,popular,full (any of them, in order)
+        default: recent,home,popular,full
         required: true
 
 concurrency:
@@ -41,5 +42,5 @@ jobs:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
           CBX_BACKFILL_BUDGET: ${{ inputs.budget || '600' }}
-          CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,popular,full' }}
+          CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,home,popular,full' }}
         run: node scripts/registry-backfill.mjs

@@ -208,6 +208,9 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         scan: Number(searchParams.get("scan")) || undefined,
         max: Number(searchParams.get("max")) || undefined,
         readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
+        // mode=home: the rows of the home screen, in their order.
+        homeRows: homeRows(),
+        readCollection: async (id) => (await client.collectionAll(id)).map((it) => ({ id: Number(it?.id), type: addonType(it?.type) })),
         enrichOne: (t, id, how) => backfillEnrich({ client, store, registry, sources, fanout, admin, type: t, id, ...how }),
       });
       return json(result, typeof result.error === "string" ? 400 : 200, 0);
@@ -313,6 +316,17 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     return json(result, 200, result.complete ? CACHE.catalog : 0);
   }
   return null;
+}
+
+// Home rows as backfill sources (backfill.js homeTargets).
+function homeRows() {
+  const rows = [];
+  for (const c of HOME_CATALOGS) {
+    if (c.kind === "list") rows.push({ type: c.type, key: indexKey(c.params) });
+    else if (c.kind === "mixed") for (const src of c.sources) rows.push({ type: src.type, key: indexKey(src.params) });
+    else if (c.kind === "collection") rows.push({ type: c.type, collection: c.value });
+  }
+  return rows;
 }
 
 // Backfill options of /_cbx/enrich (null when none is given).

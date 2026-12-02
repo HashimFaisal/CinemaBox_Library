@@ -56,9 +56,80 @@ async function pool(items, size, fn) {
   return out;
 }
 
+// ---- home: the titles shown on the home screen first ---------------------------
+// The first HOME.depth positions of every home row (HOME_CATALOGS: indexed
+// lists, both lists of the mixed rows, the collections), taken position by
+// position across the rows (the first card of every row, then the second...),
+// so the titles the user sees first are linked first. The list of titles is
+// collected in its own step (it reads every row) and saved with a cursor; it
+// is collected again when the cursor reaches its end or after HOME.refresh.
+
+export const HOME = { depth: 100, refresh: 3 * 3600 };
+
+// rows: [{ type, key } | { type, collection }] in home order.
+// readEntries as below; readCollection(id) -> [{ id, type }] (addon types).
+export async function homeTargets({ rows, type, readEntries, readCollection, depth = HOME.depth }) {
+  const columns = [];
+  let complete = true;
+  for (const row of rows) {
+    if (row.type !== type) continue;
+    let ids = null;
+    if (row.collection !== undefined) {
+      const items = readCollection ? await readCollection(row.collection).catch(() => null) : null;
+      ids = Array.isArray(items) ? items.filter((it) => it.type === type).map((it) => Number(it.id)) : null;
+    } else {
+      const page = await readEntries(type, row.key, 0, depth).catch(() => null);
+      ids = page ? page.entries.map((e) => Number(e[0])) : null;
+    }
+    if (!ids) {
+      complete = false;
+      continue;
+    }
+    columns.push(ids.filter((n) => Number.isInteger(n) && n > 0).slice(0, depth));
+  }
+  const seen = new Set();
+  const out = [];
+  for (let p = 0; p < depth; p++) {
+    for (const col of columns) {
+      const id = col[p];
+      if (id === undefined || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return { ids: out, complete };
+}
+
+async function homeStep({ registry, readEntries, readCollection, homeRows, enrichOne, type, scanN, maxN, now }) {
+  const key = stateKey(type, "home");
+  let state = await registry.getState(key);
+  const stale = !Array.isArray(state?.ids) || !state.ids.length || !(state.pos < state.ids.length) || now - Date.parse(state.at || 0) > HOME.refresh * 1000;
+  if (stale) {
+    if (!homeRows?.length) return { error: "bad_request" };
+    const got = await homeTargets({ rows: homeRows, type, readEntries, readCollection });
+    if (!got.ids.length) return { error: "index_unavailable", type, mode: "home" };
+    state = { ids: got.ids, pos: 0, at: new Date(now).toISOString(), complete: got.complete };
+    await registry.setState(key, state);
+    // Collecting reads every row: the titles are linked from the next step on.
+    return { type, mode: "home", list: "home", from: 0, scanned: 0, next: 0, wrapped: false, count: got.ids.length, pending: got.ids.length, collected: got.ids.length, linked: 0, none: 0, error: 0, titles: [] };
+  }
+  const from = state.pos;
+  const ids = state.ids.slice(from, from + scanN);
+  const page = { entries: ids.map((n) => [n]), count: state.ids.length };
+  const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now });
+  await registry.setState(key, { ...state, pos: r.wrapped ? state.ids.length : r.next });
+  return { mode: "home", list: "home", ...r, type };
+}
+
 // readEntries(type, key, from, to) -> { entries: [[id, year], ...], count, built } | null
 // enrichOne(type, id, { force, republish }) -> { status: "linked" | "none" | "error", imdb? }
-export async function backfillStep({ registry, readEntries, enrichOne, type, mode = "recent", scan, max, now = Date.now() }) {
+// mode "home": homeRows ([{ type, key } | { type, collection }]) and
+// readCollection(id) as in homeTargets.
+export async function backfillStep({ registry, readEntries, readCollection = null, homeRows = null, enrichOne, type, mode = "recent", scan, max, now = Date.now() }) {
+  if (mode === "home") {
+    if (type !== "movie" && type !== "series") return { error: "bad_request" };
+    return homeStep({ registry, readEntries, readCollection, homeRows, enrichOne, type, scanN: clamp(scan, BACKFILL.scan, BACKFILL.maxScan), maxN: clamp(max, BACKFILL.max, BACKFILL.maxMax), now });
+  }
   const key = BACKFILL.lists[mode];
   if (!key || (type !== "movie" && type !== "series")) return { error: "bad_request" };
   const scanN = clamp(scan, BACKFILL.scan, BACKFILL.maxScan);
@@ -74,6 +145,13 @@ export async function backfillStep({ registry, readEntries, enrichOne, type, mod
     if (!page) return { error: "index_unavailable", type, mode };
   }
   const ids = page.entries.map((e) => Number(e[0])).filter((n) => Number.isInteger(n) && n > 0);
+  const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now });
+  if (mode !== "recent") await registry.setState(stateKey(type, key), { pos: r.next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
+  return { type, mode, list: key, ...r };
+}
+
+// Links the titles of one scanned stretch that need it (at most maxN).
+async function linkPage({ registry, enrichOne, type, ids, page, from, maxN, now }) {
   const wanted = await registry.needsLink(type, ids, {
     linker: LINKER_VERSION,
     noneDays: BACKFILL.noneDays,
@@ -96,7 +174,6 @@ export async function backfillStep({ registry, readEntries, enrichOne, type, mod
   let next = from + consumed;
   const wrapped = !outage && next >= page.count;
   if (wrapped) next = 0;
-  if (mode !== "recent") await registry.setState(stateKey(type, key), { pos: next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
 
   const summary = { linked: 0, none: 0, error: 0 };
   const titles = todo.map((t, i) => {
@@ -105,9 +182,6 @@ export async function backfillStep({ registry, readEntries, enrichOne, type, mod
     return { id: t.cbx, why: t.why, status: r.status, ...(r.imdb ? { imdb: r.imdb } : {}), ...(r.error ? { error: r.error } : {}) };
   });
   return {
-    type,
-    mode,
-    list: key,
     from,
     scanned: consumed,
     next,
