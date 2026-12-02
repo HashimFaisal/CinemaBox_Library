@@ -7,7 +7,7 @@ name: Link titles in the identity registry
 # in the registry. Does nothing until D1 is bound and CBX_ADMIN_TOKEN is set.
 on:
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       base:
@@ -16,7 +16,7 @@ on:
         required: true
       budget:
         description: Titles linked in this run
-        default: "400"
+        default: "600"
         required: true
       modes:
         description: recent,popular,full (any of them, in order)
@@ -40,6 +40,6 @@ jobs:
         env:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
-          CBX_BACKFILL_BUDGET: ${{ inputs.budget || '400' }}
+          CBX_BACKFILL_BUDGET: ${{ inputs.budget || '600' }}
           CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,popular,full' }}
         run: node scripts/registry-backfill.mjs

@@ -64,8 +64,9 @@ async function pagedSlice(skip, fetchPage) {
 }
 
 // Collections carry no release date: every title of the collection is completed
-// from its details, then the collection is ordered newest release year first
-// (CinemaBox order for equal or unknown years), or kept in CinemaBox's order
+// from its details, then the collection is ordered newest release date first
+// (year when the details have no date; CinemaBox order for equal or unknown
+// dates, unknown last), or kept in CinemaBox's order
 // (order "source": ranked collections such as the top 250).
 async function collectionSlice(client, collectionId, type, skip, ctx, order = "year") {
   const items = dedupe((await client.collectionAll(collectionId)).filter(ofType(type)));
@@ -74,15 +75,18 @@ async function collectionSlice(client, collectionId, type, skip, ctx, order = "y
   return { raw: ordered.slice(skip, skip + PAGE_SIZE), cards, complete };
 }
 
-// Newest release year first (CinemaBox order for equal / unknown years, unknown
-// last). Titles CinemaBox reports as gone are removed before the page is cut,
-// so pages stay full and do not repeat titles of the previous page.
-function byYear(items, cards) {
+// Newest release date first: by year, then by the release date inside a year
+// (dated titles before the undated ones of the same year; CinemaBox order for
+// equal dates, unknown years last). Titles CinemaBox reports as gone are
+// removed before the page is cut, so pages stay full and do not repeat titles
+// of the previous page.
+export function byYear(items, cards) {
   const yearOf = (raw) => Number(cards.get(Number(raw.id))?.year) || 0;
+  const dateOf = (raw) => Number(cards.get(Number(raw.id))?.released) || 0;
   return items
     .filter((raw) => !cards.get(Number(raw.id))?.gone)
     .map((raw, i) => [raw, i])
-    .sort((x, y) => yearOf(y[0]) - yearOf(x[0]) || x[1] - y[1])
+    .sort((x, y) => yearOf(y[0]) - yearOf(x[0]) || dateOf(y[0]) - dateOf(x[0]) || x[1] - y[1])
     .map(([raw]) => raw);
 }
 

@@ -129,10 +129,11 @@ test("index summary reports the CinemaBox totals for comparison", async () => {
   const { head } = await res.json();
   assert.equal(head.sourceItems, list.length);
   assert.equal(head.duplicates, 1);
-  // the gone title without a list year is found while confirming its year; the
-  // dated one is found when its page is served (see the row test)
-  assert.equal(head.gone, 1);
-  assert.equal(head.count, 2604);
+  // the gone title without a list year is found while confirming its year
+  // the dated gone title is found too: its year holds titles placed from the
+  // details, so the release dates of that year are read (orderByDate)
+  assert.equal(head.gone, 2);
+  assert.equal(head.count, 2603);
   assert.equal(head.complete, true);
   assert.equal(head.sourceTotalPages, Math.ceil(list.length / 100));
 });
@@ -158,7 +159,7 @@ test("home rows follow the designed order, grouped by purpose", () => {
       keys.add(`${src.type}/${key}`);
     }
   }
-  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6.n") && keys.has("series/screated_at.p3") && keys.has("series/gHorror.x"));
+  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6.n") && keys.has("series/screated_at.p3.n") && keys.has("series/gHorror.x"));
 });
 
 test("newestFirst: year descending, list order kept inside a year, unknown last", () => {

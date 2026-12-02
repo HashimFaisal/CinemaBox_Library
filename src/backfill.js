@@ -25,7 +25,8 @@
 import { LINKER_VERSION } from "./linker.js";
 
 export const BACKFILL = {
-  lists: { recent: "screated_at.p3", popular: "sviews.p20", full: "all" },
+  // recent: the browse option "recently added" (last 1000 added titles).
+  lists: { recent: "screated_at.p10", popular: "sviews.p20", full: "all" },
   scan: 200,
   maxScan: 1000,
   max: 20,
@@ -80,7 +81,9 @@ export async function backfillStep({ registry, readEntries, enrichOne, type, mod
     now,
   });
   const todo = wanted.slice(0, maxN);
-  const results = await pool(todo, BACKFILL.concurrency, (t) => enrichOne(type, t.cbx, { force: t.force, republish: Boolean(t.republish) }));
+  const results = await pool(todo, BACKFILL.concurrency, (t) =>
+    enrichOne(type, t.cbx, { force: t.force, republish: Boolean(t.republish), ...(t.persist ? { persist: true } : {}) }),
+  );
 
   // Positions consumed: all scanned, or up to the last title handled. When
   // most titles failed (CinemaBox or TMDB unavailable) the cursor stays, so

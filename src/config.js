@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.4.3";
+export const ADDON_VERSION = "3.5.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -64,9 +64,6 @@ export const GENRE_GAP = {
   // and the hard stop.
   pagesPerRound: 30,
   maxPages: 150,
-  // Ranked / current-year blocks re-sorted with the added titles: maximum ids
-  // whose details are read for that.
-  maxResortIds: 3000,
 };
 
 export const INDEX = {
@@ -81,6 +78,13 @@ export const INDEX = {
   // Titles whose year is read from the details by one /_cbx/ixyears invocation
   // (CARD_BATCH ids per /_cbx/cards batch).
   idsPerYearChild: 800,
+  // Release-date order (catindex.js orderByDate): titles whose release date is
+  // read from the details (cached card batches) by one build, newest years
+  // first. Years that do not fit keep CinemaBox's order.
+  maxDateIds: 16000,
+  // Mixed rows (movies + series) are merged by release date; a block (one year,
+  // or the whole ranked row) larger than this is spread evenly instead.
+  mixMergeMax: 8000,
   // Hard stop (pages of pageSize) for a list that never ends.
   maxPages: 1500,
   // Entries per stored segment.
@@ -162,13 +166,13 @@ export const imageQuality = (kind) => IMAGE_QUALITY[kind] || DEFAULT_IMAGE_QUALI
 // List parameters (catindex.js indexes every list they describe):
 //   categoryId  CinemaBox category (region / format)
 //   genre       CinemaBox genre (English name); combinable with categoryId
-//   sort        "release_date" (default: newest release year first),
+//   sort        "release_date" (default: newest release date first),
 //               "views" (most viewed) or "created_at" (most recently added);
 //               the two last keep CinemaBox's order
 //   pages       read only the first N pages of 100 (ranked lists)
 //   years       keep only titles released in the last N years
-//   newest      ranked lists only: newest release year first, CinemaBox's
-//               order (most viewed) kept inside each year
+//   newest      ranked lists only: the selected titles (most viewed, last
+//               added) shown newest release date first
 
 // Year filter range (newest first).
 export const FIRST_YEAR = 1950;
@@ -176,11 +180,12 @@ export const FIRST_YEAR = 1950;
 export const YEAR_SEARCH_MAX_PAGE = 512;
 
 // Ranked lists.
-// Trending and popular rows show the newest titles first: the most viewed of
-// the current year, then of the year before, and so on.
+// Trending and popular rows: the most viewed titles of the last years, shown
+// newest release date first.
 const TRENDING = { sort: "views", pages: 10, years: 2, newest: true };
 const POPULAR = { sort: "views", pages: 30, years: 6, newest: true };
-const ADDED = { sort: "created_at", pages: 3 };
+// Recently added titles (the 300 last added), shown newest release first.
+const ADDED = { sort: "created_at", pages: 3, newest: true };
 const MOST_VIEWED = { sort: "views", pages: 20 };
 const RECENTLY_ADDED = { sort: "created_at", pages: 10 };
 

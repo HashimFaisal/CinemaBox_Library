@@ -24,7 +24,10 @@ import { storeParts } from "./store.js";
 
 // ix4 (3.4.0): genre lists completed with the recently added titles (GENRE_GAP).
 // ix5 (3.4.3): verified CinemaBox genre names in the details (GENRE_DETAILS).
-const V = "ix5";
+// ix6 (3.5.0): entries carry the release date ([id, year, releasedMs]); every
+//   release-ordered list (and the "newest" ranked rows) is ordered by the full
+//   release date from the details, not only by year.
+const V = "ix6";
 
 // ---- keys ---------------------------------------------------------------------
 
@@ -211,7 +214,7 @@ export async function indexYears(client, fanout, ids, { withInfo = false } = {})
 // Returns the same entries ordered newest year first, unknown years last.
 // CinemaBox order is kept inside a year (it is the release-date order).
 // Linear for the (already ordered) bulk of the list.
-export function orderEntries(entries) {
+export function orderEntries(entries, movedOut = null) {
   const body = [];
   const moved = [];
   const unknown = [];
@@ -222,7 +225,10 @@ export function orderEntries(entries) {
     else if (y <= floor) {
       body.push(e);
       floor = y;
-    } else moved.push(e);
+    } else {
+      moved.push(e);
+      if (movedOut) movedOut.add(e[0]);
+    }
   }
   moved.sort((a, b) => b[1] - a[1]); // stable: CinemaBox order inside a year
   const out = new Array(body.length + moved.length);
@@ -359,51 +365,41 @@ async function gapInfo(client, fanout, type, ids) {
 
 // Completes a genre list with the recently added titles CinemaBox's genre
 // filter does not list (GENRE_GAP): every title above fromId whose details
-// genres include the list's genre is added (newest added first). The release
-// years touched by added titles are re-sorted afterwards (resortBlocks): by
-// views for most-viewed lists, by release date for the other lists (current
-// and previous year only: those are the blocks users look at first).
-async function genreGap({ client, fanout, type, params, entries, goneSet, year }) {
+// genres include the list's genre is added. Their release dates (read with the
+// details) are returned so the build places them by date (orderByDate).
+async function genreGap({ client, fanout, type, params, entries, goneSet }) {
   const recent = await gapRecent(client, fanout, type, params);
   const listed = new Set(entries.map((e) => e[0]));
   const ids = recent.ids.filter((id) => !goneSet.has(id));
   const info = ids.length ? await gapInfo(client, fanout, type, ids) : { years: {}, gone: new Set(), info: {}, complete: true };
-  let complete = recent.complete && info.complete;
   const listYearOf = new Map(recent.ids.map((id, i) => [id, recent.years[i]]));
   const added = [];
+  const dates = new Map();
+  const views = new Map();
+  for (const [id, rec] of Object.entries(info.info)) {
+    dates.set(Number(id), Number(rec?.r) || 0);
+    views.set(Number(id), Number(rec?.v) || 0);
+  }
   for (const id of [...new Set(ids)].sort((a, b) => b - a)) {
     if (listed.has(id) || info.gone.has(id)) continue;
     const rec = info.info[id];
     if (!rec || !cardHasGenre({ genres: rec.g }, params.genre)) continue;
     added.push([id, info.years[id] || listYearOf.get(id) || 0]);
   }
-  const out = { entries: entries.concat(added), added: added.length, complete, resort: null };
-  const byViews = params.sort === "views";
-  if (!added.length || (isRanked(params) && !(byViews && params.newest))) return out;
-  const yearsTouched = new Set(added.map((e) => e[1]).filter((y) => y && (byViews || y >= year - 1)));
-  if (!yearsTouched.size) return out;
-  const keyOf = (rec) => (byViews ? rec.v : rec.r) || 0;
-  const key = new Map();
-  for (const [id] of added) key.set(id, keyOf(info.info[id]));
-  const need = entries.filter((e) => yearsTouched.has(e[1]) && !info.info[e[0]]).map((e) => e[0]);
-  for (const e of entries) if (yearsTouched.has(e[1]) && info.info[e[0]]) key.set(e[0], keyOf(info.info[e[0]]));
-  if (need.length > GENRE_GAP.maxResortIds) return out;
-  if (need.length) {
-    const more = await gapInfo(client, fanout, type, need);
-    if (!more.complete) {
-      out.complete = false;
-      return out;
-    }
-    for (const id of need) if (more.info[id]) key.set(id, keyOf(more.info[id]));
-  }
-  out.resort = { years: yearsTouched, key };
-  return out;
+  return { entries: entries.concat(added), added: added.length, ids: added.map((e) => e[0]), dates, views, complete: recent.complete && info.complete };
 }
 
-// Re-sorts the (contiguous) blocks of the given release years by key,
-// descending; ties keep their order.
-export function resortBlocks(entries, years, key) {
-  const out = entries.slice();
+// ---- release dates ------------------------------------------------------------
+
+// Orders the (contiguous) blocks of the given release years by release date,
+// newest first. Titles of the block without a date (details carry none) follow
+// the dated ones in their previous order. Every entry with a known date gets it
+// as third element ([id, year, releasedMs]): mixed rows merge by it.
+// views (optional, most viewed rows): equal dates, most viewed first.
+export function orderByDate(entries, years, dates, views = null) {
+  const viewsOf = (e) => (views ? Number(views.get(e[0])) || 0 : 0);
+  const dateOf = (e) => Number(dates.get(e[0])) || 0;
+  const out = entries.map((e) => (dateOf(e) ? [e[0], e[1], dateOf(e)] : [e[0], e[1]]));
   let i = 0;
   while (i < out.length) {
     const y = out[i][1];
@@ -411,12 +407,40 @@ export function resortBlocks(entries, years, key) {
     while (j < out.length && out[j][1] === y) j++;
     if (y && years.has(y)) {
       const block = out.slice(i, j).map((e, n) => [e, n]);
-      block.sort((a, b) => (key.get(b[0][0]) || 0) - (key.get(a[0][0]) || 0) || a[1] - b[1]);
+      block.sort((a, b) => (b[0][2] || 0) - (a[0][2] || 0) || viewsOf(b[0]) - viewsOf(a[0]) || a[1] - b[1]);
       for (let n = 0; n < block.length; n++) out[i + n] = block[n][0];
     }
     i = j;
   }
   return out;
+}
+
+// Release dates of the titles of the years to order (newest years first, at
+// most INDEX.maxDateIds details read per build; the details are the cached card
+// batches). Returns { years: Set of years whose dates are complete, gone, complete }.
+async function loadDates({ client, fanout, type, entries, years, dates, views }) {
+  const byYear = new Map();
+  for (const e of entries) {
+    if (!e[1] || !years.has(e[1]) || dates.has(e[0])) continue;
+    if (!byYear.has(e[1])) byYear.set(e[1], []);
+    byYear.get(e[1]).push(e[0]);
+  }
+  const chosen = new Set();
+  const need = [];
+  for (const y of [...years].sort((a, b) => b - a)) {
+    const ids = byYear.get(y) || [];
+    if (need.length + ids.length > INDEX.maxDateIds) continue;
+    need.push(...ids);
+    chosen.add(y);
+  }
+  if (!need.length) return { years: chosen, gone: new Set(), complete: true };
+  const got = await gapInfo(client, fanout, type, need);
+  for (const id of need) {
+    if (!got.info[id]) continue;
+    dates.set(id, Number(got.info[id].r) || 0);
+    views.set(id, Number(got.info[id].v) || 0);
+  }
+  return { years: chosen, gone: got.gone, complete: got.complete };
 }
 
 // ---- build ----------------------------------------------------------------------
@@ -498,6 +522,13 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
   const goneList = (await store.get(GONE_KEY)) || [];
   const goneSet = new Set(Array.isArray(goneList) ? goneList : []);
 
+  // Release dates known from the details read by this build (id -> ms), and
+  // the titles not placed by CinemaBox's own release-date order (year from the
+  // details, added from the recent list, listed out of order).
+  const dates = new Map();
+  const views = new Map();
+  const inserted = new Set();
+
   // Confirm unknown / epoch / future years from the details.
   const verify = entries.filter((e) => needsDetails(e[1], year)).map((e) => e[0]);
   let verified = 0;
@@ -505,9 +536,9 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     const chunks = [];
     for (let i = 0; i < verify.length; i += INDEX.idsPerYearChild) chunks.push(verify.slice(i, i + INDEX.idsPerYearChild));
     const results = await mapLimit(chunks, INDEX.childConcurrency, async (ids) => {
-      if (!fanout) return indexYears(client, null, ids);
+      if (!fanout) return indexYears(client, null, ids, { withInfo: true });
       try {
-        const res = await fanout(`/_cbx/ixyears/${type}/${ids.join(",")}.json`);
+        const res = await fanout(`/_cbx/ixyears/${type}/${ids.join(",")}.json?info=1`);
         const body = res && res.ok ? await res.json() : null;
         return body && body.years ? body : { years: {}, gone: [], complete: false };
       } catch {
@@ -518,36 +549,62 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     for (const r of results) {
       if (!r.complete) complete = false;
       Object.assign(years, r.years);
+      for (const [id, rec] of Object.entries(r.info || {})) {
+        dates.set(Number(id), Number(rec?.r) || 0);
+        views.set(Number(id), Number(rec?.v) || 0);
+      }
       for (const id of r.gone || []) goneSet.add(Number(id));
     }
     entries = entries.map((e) => {
       if (!needsDetails(e[1], year) || !(String(e[0]) in years)) return e;
       verified++;
+      inserted.add(e[0]);
       return [e[0], years[e[0]] || 0];
     });
   }
   const before = entries.length;
   entries = entries.filter((e) => !goneSet.has(e[0]));
-  const gone = before - entries.length;
+  let gone = before - entries.length;
 
   // Genre lists: add the recent titles CinemaBox's genre filter misses.
   let gapAdded = 0;
-  let resort = null;
   if (params.genre) {
-    const gap = await genreGap({ client, fanout, type, params, entries, goneSet, year });
+    const gap = await genreGap({ client, fanout, type, params, entries, goneSet });
     if (!gap.complete) complete = false;
     entries = gap.entries;
     gapAdded = gap.added;
-    resort = gap.resort;
+    for (const id of gap.ids) inserted.add(id);
+    for (const [id, d] of gap.dates) dates.set(id, d);
+    for (const [id, v] of gap.views) views.set(id, v);
   }
 
   if (Number(params.years) > 0) {
     const from = year - Number(params.years) + 1;
     entries = entries.filter((e) => e[1] >= from && e[1] <= year + 1);
   }
-  if (!ranked) entries = orderEntries(entries);
+  if (!ranked) entries = orderEntries(entries, inserted);
   else if (params.newest) entries = newestFirst(entries);
-  if (resort) entries = resortBlocks(entries, resort.years, resort.key);
+  // Release-date order inside each year. CinemaBox's release-date list is
+  // already in date order, except for the titles placed by this build: the
+  // years holding them are ordered by the release date of the details. Ranked
+  // rows shown newest first (trending, most viewed, recently added) are ordered
+  // by release date in every year.
+  let dateYears = 0;
+  if (!ranked || params.newest) {
+    const want = new Set();
+    for (const e of entries) if (e[1] && (ranked || inserted.has(e[0]))) want.add(e[1]);
+    if (want.size) {
+      const got = await loadDates({ client, fanout, type, entries, years: want, dates, views });
+      if (!got.complete) complete = false;
+      if (got.gone.size) {
+        const n = entries.length;
+        entries = entries.filter((e) => !got.gone.has(e[0]));
+        gone += n - entries.length;
+      }
+      dateYears = got.years.size;
+      entries = orderByDate(entries, got.years, dates, params.sort === "views" ? views : null);
+    }
+  }
   const head = {
     v: V,
     type,
@@ -564,6 +621,8 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     gone,
     verified,
     gapAdded,
+    placed: inserted.size,
+    dateYears,
     unknownYear: entries.filter((e) => !e[1]).length,
     segSize: INDEX.segmentSize,
     segments: Math.ceil(entries.length / INDEX.segmentSize),
@@ -723,9 +782,30 @@ export async function addHoles(store, type, params, head, positions) {
   await edge.put(holesKey(type, key), { built: head.built, pos: [...pos] }, INDEX.staleTtl);
 }
 
+// Merge of two blocks (entries ordered newest release first): the newer
+// release date first; equal or unknown dates spread both lists evenly.
+export function mergeByDate(a, b) {
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    let takeA;
+    if (j >= b.length) takeA = true;
+    else if (i >= a.length) takeA = false;
+    else {
+      const da = Number(a[i][2]) || 0;
+      const db = Number(b[j][2]) || 0;
+      takeA = da !== db ? da > db : i * b.length <= j * a.length;
+    }
+    out.push(takeA ? [a[i++], 0] : [b[j++], 1]);
+  }
+  return out;
+}
+
 // Rows that mix two lists (movies + series). mode "year": newest release year
-// first, both lists spread evenly inside each year, unknown years last.
-// mode "rank": the two lists spread evenly in their own order (ranked lists).
+// first, unknown years last; mode "rank": the two ranked lists as one block.
+// Inside a block both lists are merged by release date (mergeByDate); a block
+// larger than INDEX.mixMergeMax is spread evenly instead.
 // Returns { entries: [[id, year, type], ...], complete } or null.
 export async function mixedEntries({ store, fanout, background, sources, mode, skip, limit = PAGE_SIZE }) {
   if (!fanout) return null;
@@ -747,8 +827,7 @@ export async function mixedEntries({ store, fanout, background, sources, mode, s
   } else {
     blocks = [ixs.map((ix) => [0, ix.head.count])];
   }
-  // Positions skip .. skip+limit -> [source, index] picks.
-  const picks = [];
+  const out = [];
   let pos = 0;
   const end = skip + limit;
   for (const ranges of blocks) {
@@ -758,33 +837,42 @@ export async function mixedEntries({ store, fanout, background, sources, mode, s
       pos += size;
       continue;
     }
-    const countA = (k) => Math.floor((k * a) / size);
-    for (let k = Math.max(0, skip - pos); k < size && pos + k < end; k++) {
-      const ca = countA(k);
-      if (countA(k + 1) > ca) picks.push([0, ranges[0][0] + ca]);
-      else picks.push([1, ranges[1][0] + (k - ca)]);
+    const from = Math.max(0, skip - pos);
+    const to = Math.min(size, end - pos);
+    let picked;
+    if (size <= INDEX.mixMergeMax) {
+      const lists = await Promise.all(ixs.map((ix, s) => (ranges[s][1] ? readRange({ store, fanout, ...ix }, ranges[s][0], ranges[s][0] + ranges[s][1]) : [])));
+      if (lists.some((l) => !l)) return null;
+      picked = mergeByDate(lists[0], lists[1]).slice(from, to);
+    } else {
+      // Even spread: positions from..to -> [source, index] picks.
+      const picks = [];
+      const countA = (k) => Math.floor((k * a) / size);
+      for (let k = from; k < to; k++) {
+        const ca = countA(k);
+        if (countA(k + 1) > ca) picks.push([0, ranges[0][0] + ca]);
+        else picks.push([1, ranges[1][0] + (k - ca)]);
+      }
+      const got = [];
+      for (let s = 0; s < ixs.length; s++) {
+        const idx = picks.filter((p) => p[0] === s).map((p) => p[1]);
+        if (!idx.length) {
+          got.push(new Map());
+          continue;
+        }
+        const lo = Math.min(...idx);
+        const hi = Math.max(...idx) + 1;
+        const entries = await readRange({ store, fanout, ...ixs[s] }, lo, hi);
+        if (!entries) return null;
+        got.push(new Map(entries.map((e, i) => [lo + i, e])));
+      }
+      picked = picks.map(([s, i]) => [got[s].get(i), s]).filter(([e]) => e);
     }
+    for (const [e, s] of picked) out.push([e[0], e[1], ixs[s].type]);
     pos += size;
     if (pos >= end) break;
   }
-  const got = [];
-  for (let s = 0; s < ixs.length; s++) {
-    const idx = picks.filter((p) => p[0] === s).map((p) => p[1]);
-    if (!idx.length) {
-      got.push(new Map());
-      continue;
-    }
-    const lo = Math.min(...idx);
-    const hi = Math.max(...idx) + 1;
-    const entries = await readRange({ store, fanout, ...ixs[s] }, lo, hi);
-    if (!entries) return null;
-    got.push(new Map(entries.map((e, i) => [lo + i, e])));
-  }
-  const entries = picks.map(([s, i]) => {
-    const e = got[s].get(i);
-    return e ? [e[0], e[1], ixs[s].type] : null;
-  }).filter(Boolean);
-  return { entries, complete: ixs.every((ix) => ix.head.complete !== false) };
+  return { entries: out, complete: ixs.every((ix) => ix.head.complete !== false) };
 }
 
 // Titles found gone while serving a page: remembered globally and the lists

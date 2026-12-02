@@ -17,6 +17,7 @@
 // budget) and only computed when both numbers exist.
 
 import { ENRICH } from "./config.js";
+import { storeParts } from "./store.js";
 import { copyRank } from "./ids.js";
 import { LINKER_VERSION, cbxFacts, linkOmdb, linkTitle, sameWork } from "./linker.js";
 import { omdbFacts, parseOmdbDate, parseRating } from "./omdb.js";
@@ -463,12 +464,27 @@ export function isCurrent(record, omdbEnabled = false) {
   return true;
 }
 
+// Background OMDb completion of a backfill record: once per title per 12 h.
+const OMDB_REFRESH_TTL = 12 * 3600;
+
 export async function loadEnrichment({ store, type, cbxId, enabled, omdbEnabled = false, fanout = null, inline = null, waitMs = ENRICH.waitMs, background = null }) {
   if (!enabled) return { record: null, pending: false };
   let stale = null;
   try {
     const stored = await store.get(enrichKey(type, cbxId));
     if (isCurrent(stored, omdbEnabled)) return { record: stored, pending: false };
+    // Built without OMDb (backfill): TMDB cast, crew and person ids are all
+    // there, so the record is used at once; the OMDb part (IMDb rating,
+    // awards) is added in the background, at most once per OMDB_REFRESH_TTL.
+    if (isCurrent(stored, false) && fanout && background) {
+      const { edge } = storeParts(store);
+      const lock = `x1omdb:${type}:${cbxId}`;
+      if (!(await edge.get(lock).catch(() => null))) {
+        await edge.put(lock, 1, OMDB_REFRESH_TTL).catch(() => {});
+        background(fanout(`/_cbx/enrich/${type}/${cbxId}.json`).catch(() => null));
+      }
+      return { record: stored, pending: false };
+    }
     // Older records (previous version) stay on screen while the new one is built.
     if (stored && Number(stored.v) >= 2 && !stored.none) stale = stored;
   } catch {

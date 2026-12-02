@@ -17,6 +17,7 @@ import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
+import { isRecordKey, recordStore } from "./records.js";
 import { backfillStep } from "./backfill.js";
 
 const CORS = {
@@ -244,7 +245,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     if (opts) {
       // Backfill options: admin only, and never served from the edge cache.
       if (!admin?.token || admin.given !== admin.token) return json({ error: "forbidden" }, 403);
-      const { record } = await runEnrichment(client, opts.edge ? edgeWrites(store) : store, registry, opts.omdb ? sources : { ...sources, omdb: null }, type, showId, null, { force: opts.refresh, republish: opts.republish });
+      const { record } = await runEnrichment(client, opts.edge ? edgeWrites(store) : store, registry, opts.omdb ? sources : { ...sources, omdb: null }, type, showId, null, { force: opts.refresh, republish: opts.republish, persist: opts.persist });
       return json({ record: linkSummary(record) }, 200, 0);
     }
     const { record } = await runEnrichment(client, store, registry, sources, type, showId);
@@ -309,22 +310,25 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
 
 // Backfill options of /_cbx/enrich (null when none is given).
 function enrichOptions(searchParams) {
-  const has = ["refresh", "republish", "omdb", "edge"].some((k) => searchParams.has(k));
+  const has = ["refresh", "republish", "omdb", "edge", "persist"].some((k) => searchParams.has(k));
   if (!has) return null;
   return {
     refresh: searchParams.get("refresh") === "1",
     republish: searchParams.get("republish") === "1",
     omdb: searchParams.get("omdb") !== "0",
     edge: searchParams.get("edge") === "1",
+    persist: searchParams.get("persist") === "1",
   };
 }
 
 // The store, with writes kept in the edge cache only (reads still see KV), so
 // the backfill does not use the KV write quota (free plan: 1000/day). The link
-// itself is kept by the identity registry (D1).
+// itself is kept by the identity registry (D1), the enrichment record by the
+// D1 record store (records.js), which every data center reads.
 function edgeWrites(store) {
   const { edge } = storeParts(store);
-  return { kind: "edge-writes", edge, kv: null, get: (k) => store.get(k), put: (k, v, ttl) => edge.put(k, v, ttl) };
+  const put = (k, v, ttl) => (store.records === "d1" && isRecordKey(k) ? store.put(k, v, ttl) : edge.put(k, v, ttl));
+  return { kind: "edge-writes", edge, kv: null, records: store.records, get: (k) => store.get(k), put };
 }
 
 // What the backfill needs to know of a record.
@@ -359,15 +363,15 @@ async function readListRange({ client, fanout, store, type, key, from, to }) {
 }
 
 // One title of the backfill, in its own invocation (own subrequest budget).
-async function backfillEnrich({ client, store, registry, sources, fanout, admin, type, id, force = false, republish = false }) {
+async function backfillEnrich({ client, store, registry, sources, fanout, admin, type, id, force = false, republish = false, persist = false }) {
   let record;
   if (fanout) {
     const nonce = Date.now().toString(36);
-    const res = await fanout(`/_cbx/enrich/${type}/${id}.json?refresh=${force ? 1 : 0}&republish=${republish ? 1 : 0}&omdb=0&edge=1&n=${nonce}`, { "X-CBX-Admin": admin.token });
+    const res = await fanout(`/_cbx/enrich/${type}/${id}.json?refresh=${force ? 1 : 0}&republish=${republish ? 1 : 0}&omdb=0&edge=1${persist ? "&persist=1" : ""}&n=${nonce}`, { "X-CBX-Admin": admin.token });
     if (!res?.ok) return { status: "error", error: `http_${res?.status ?? "none"}` };
     record = (await res.json().catch(() => null))?.record;
   } else {
-    record = (await runEnrichment(client, edgeWrites(store), registry, { ...sources, omdb: null }, type, id, null, { force, republish })).record;
+    record = (await runEnrichment(client, edgeWrites(store), registry, { ...sources, omdb: null }, type, id, null, { force, republish, persist })).record;
   }
   if (!record) return { status: "error", error: "no_record" };
   return record.none ? { status: "none" } : { status: "linked", ...(record.ids?.imdb ? { imdb: record.ids.imdb } : {}) };
@@ -377,7 +381,9 @@ async function backfillEnrich({ client, store, registry, sources, fanout, admin,
 // force: link again even when a current record is stored (backfill).
 // republish: publish the stored link again under the current rules (copy
 // rank of Phase 2); a record without the language of the work is linked again.
-async function runEnrichment(client, store, registry, sources, type, showId, details = null, { force = false, republish = false } = {}) {
+// persist: a current record found in another layer (edge cache, KV) is written
+// to the record store again (D1 when bound: global, records.js).
+async function runEnrichment(client, store, registry, sources, type, showId, details = null, { force = false, republish = false, persist = false } = {}) {
   let stored = force ? null : await store.get(enrichKey(type, showId));
   if (republish && stored && !stored.none && !stored.originalLanguageCode) stored = null;
   if (republish && isCurrent(stored, false)) {
@@ -392,6 +398,7 @@ async function runEnrichment(client, store, registry, sources, type, showId, det
       const title = details?.post_info?.title ?? (stored.none ? "" : (await client.details(showId).catch(() => null))?.post_info?.title);
       await publishLink(registry, type, showId, stored, title || "");
     }
+    if (persist) await store.put(enrichKey(type, showId), stored, stored.none ? ENRICH.ttl.none : ENRICH.ttl.linked);
     return { record: stored };
   }
   const d = details || (await client.details(showId));
@@ -485,8 +492,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    const store = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
-    const registry = createRegistry({ d1: fixedD1 || env?.CBX_IDS || null, store });
+    const baseStore = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
+    const d1 = fixedD1 || env?.CBX_IDS || null;
+    const registry = createRegistry({ d1, store: baseStore });
+    // Enrichment records in D1 (global), the rest in the store (records.js).
+    const store = recordStore(baseStore, d1);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 

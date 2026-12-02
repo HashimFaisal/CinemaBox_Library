@@ -400,13 +400,15 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
       const rows = (await db
         .prepare(
           `SELECT j.value AS cbx, t.status AS status, t.linker AS linker, t.imdb AS imdb, t.updated_at AS updated_at,
-             (c.cbx IS NOT NULL AND c.type = t.type AND c.cbx <> t.cbx AND c.dubbed > t.dubbed) AS outranked
+             (c.cbx IS NOT NULL AND c.type = t.type AND c.cbx <> t.cbx AND c.dubbed > t.dubbed) AS outranked,
+             (r.cbx IS NOT NULL) AS stored
            FROM json_each(?2) j
            LEFT JOIN titles t ON t.type = ?1 AND t.cbx = j.value
            LEFT JOIN claims c ON c.scheme = 'imdb' AND c.ext = t.imdb
+           LEFT JOIN enrich_records r ON r.type = ?1 AND r.cbx = j.value AND r.expires_at > ?3
            ORDER BY j.key`,
         )
-        .bind(type, JSON.stringify(ids))
+        .bind(type, JSON.stringify(ids), Math.floor(now / 1000))
         .all()).results || [];
       const older = (at, days) => !(Date.parse(at) > now - days * 86400e3);
       const out = [];
@@ -417,6 +419,9 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
         else if (r.status === "linked" && !r.imdb && older(r.updated_at, tmdbOnlyDays)) out.push({ cbx: r.cbx, force: true, why: "no_imdb" });
         else if (r.status === "linked" && (Number(r.linker) || 1) < linker) out.push({ cbx: r.cbx, force: false, republish: true, why: "old_rank" });
         else if (r.status === "linked" && r.outranked) out.push({ cbx: r.cbx, force: false, republish: true, why: "reclaim" });
+        // Linked, but its enrichment record (cast, crew, person ids) is not in
+        // the global record store yet (records.js): stored again, or rebuilt.
+        else if (r.status === "linked" && !r.stored) out.push({ cbx: r.cbx, force: false, persist: true, why: "record" });
       }
       return out;
     },

@@ -5,7 +5,7 @@ import { runBackfill } from "./backfill-scheduler.mjs";
 
 const base = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/$/, "");
 const token = process.env.CBX_ADMIN_TOKEN;
-const budget = Number(process.env.CBX_BACKFILL_BUDGET) || 400;
+const budget = Number(process.env.CBX_BACKFILL_BUDGET) || 600;
 const modes = (process.env.CBX_BACKFILL_MODES || "recent,popular,full").split(",").map((m) => m.trim()).filter(Boolean);
 const deadline = Date.now() + (Number(process.env.CBX_BACKFILL_MINUTES) || 20) * 60e3;
 if (!token) {

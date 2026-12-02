@@ -164,8 +164,15 @@ d1test("needsLink: unknown, old rules, expired none, TMDB-only; current links sk
   ins(6, "linked", null, 6, LINKER_VERSION, 20); // TMDB only, old
   ins(7, "linked", null, 7, LINKER_VERSION, 2); // TMDB only, fresh
   ins(8, "linked", "tt0000008", 8, LINKER_VERSION, 100); // current
-  const got = await reg.needsLink("movie", [8, 7, 6, 5, 4, 3, 2, 1], { linker: LINKER_VERSION, now });
-  assert.deepEqual(got.map((r) => [r.cbx, r.force, r.why]), [[6, true, "no_imdb"], [5, true, "none_expired"], [3, true, "old_rules"], [2, false, "old_rank"], [1, false, "unknown"]]);
+  ins(9, "linked", "tt0000009", 9, LINKER_VERSION, 100); // current link, record not in D1
+  ins(10, "linked", "tt0000010", 10, LINKER_VERSION, 100); // current link, record expired
+  const rec = (cbx, expires) =>
+    d1.db.prepare("INSERT INTO enrich_records (type, cbx, v, none, data, updated_at, expires_at) VALUES ('movie', ?, 3, 0, '{}', 0, ?)").run(cbx, expires);
+  for (const cbx of [2, 6, 7, 8]) rec(cbx, now / 1000 + 86400);
+  rec(10, now / 1000 - 60);
+  const got = await reg.needsLink("movie", [10, 9, 8, 7, 6, 5, 4, 3, 2, 1], { linker: LINKER_VERSION, now });
+  assert.deepEqual(got.map((r) => [r.cbx, r.force, r.why]), [[10, false, "record"], [9, false, "record"], [6, true, "no_imdb"], [5, true, "none_expired"], [3, true, "old_rules"], [2, false, "old_rank"], [1, false, "unknown"]]);
+  assert.ok(got.filter((r) => r.why === "record").every((r) => r.persist === true));
 });
 
 d1test("backfill step: full mode moves a saved cursor, honors max, wraps at the end", async () => {
@@ -177,6 +184,8 @@ d1test("backfill step: full mode moves a saved cursor, honors max, wraps at the 
   const enrichOne = async (type, id, force) => {
     handled.push(id);
     await reg.publish(type, id, id % 2 ? { status: "linked", imdb: `tt${String(id).padStart(7, "0")}`, tmdb: id, method: "t", evidence: null, linker: LINKER_VERSION } : { status: "none", reason: "x", linker: LINKER_VERSION });
+    // the enrichment record lands in the D1 record store (records.js)
+    if (id % 2) d1.db.prepare("INSERT OR REPLACE INTO enrich_records (type, cbx, v, none, data, updated_at, expires_at) VALUES ('movie', ?, 3, 0, '{}', 0, ?)").run(id, Math.floor(Date.now() / 1000) + 86400);
     return id % 2 ? { status: "linked", imdb: `tt${id}` } : { status: "none" };
   };
   const step = (o = {}) => backfillStep({ registry: reg, readEntries, enrichOne, type: "movie", mode: "full", scan: 3, max: 2, ...o });
@@ -229,7 +238,8 @@ d1test("backfill endpoint: admin only, D1 only", async () => {
   assert.equal(typeof r.error, "number");
   const bad = await adminGet(addon, "/_cbx/registry/backfill.json?type=movie&mode=everything");
   assert.equal(bad.status, 400);
-  assert.equal(BACKFILL.lists.recent, "screated_at.p3");
+  assert.equal(BACKFILL.lists.recent, "screated_at.p10");
+  assert.ok(lookupList("movie", "screated_at.p10") && lookupList("series", "screated_at.p10"), "the recently added lists are indexable");
   assert.equal(BACKFILL.lists.popular, "sviews.p20");
   assert.ok(lookupList("movie", "sviews.p20") && lookupList("series", "sviews.p20"), "the most viewed lists are indexable");
 });
