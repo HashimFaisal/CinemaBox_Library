@@ -9,6 +9,7 @@ import { validateCatalogResponse, validateManifest } from "./nuvio-schema.mjs";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = join(ROOT, "public");
 const BASE = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+const ADMIN_TOKEN = process.env.CBX_ADMIN_TOKEN || "";
 
 export function catalogSnapshotPath(row) {
   const type = String(row?.type || "");
