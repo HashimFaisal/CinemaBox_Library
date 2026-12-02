@@ -98,7 +98,7 @@ jobs:
         run: |
           set -o pipefail
           npx wrangler pages deploy public --project-name cinemabox-library --branch main 2>&1 | tee /tmp/cbx-deploy.log
-          DEPLOY_URL="$(grep -Eo 'https://[a-zA-Z0-9-]+\\.cinemabox-library\\.pages\\.dev' /tmp/cbx-deploy.log | tail -n 1)"
+          DEPLOY_URL="$(grep -Eo 'https://[a-zA-Z0-9-]+\.cinemabox-library\.pages\.dev' /tmp/cbx-deploy.log | tail -n 1)"
           if [ -z "$DEPLOY_URL" ]; then echo "Could not extract deployment URL"; exit 1; fi
           echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
       - name: Compare deployment URL with production alias
