@@ -28,9 +28,9 @@ export function withSnapshotRoutes(current, snapshotPaths) {
   return { version: 1, include, exclude };
 }
 
-async function getJson(path) {
+async function getJson(path, { admin = false } = {}) {
   const response = await fetch(`${BASE}${path}`, {
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...(admin ? { "X-CBX-Admin": ADMIN_TOKEN } : {}) },
     signal: AbortSignal.timeout(30000),
   });
   const contentType = response.headers.get("content-type") || "";
@@ -46,6 +46,7 @@ async function getJson(path) {
 }
 
 async function main() {
+  if (!ADMIN_TOKEN) throw new Error("CBX_ADMIN_TOKEN is required to refresh snapshots");
   const manifest = await getJson("/manifest.json");
   const manifestErrors = validateManifest(manifest);
   if (manifestErrors.length) throw new Error(`Invalid manifest: ${manifestErrors.join("; ")}`);
@@ -68,7 +69,8 @@ async function main() {
     const catalog = manifest.catalogs.find((item) => item.type === row.type && item.id === id);
     if (!catalog) throw new Error(`Home row missing from manifest: ${id}`);
 
-    const body = await getJson(path);
+    const refreshPath = `/_cbx/snapshot/${row.type}/${id}.json`;
+    const body = await getJson(refreshPath, { admin: true });
     const problems = validateCatalogResponse(body, row.type);
     if (problems.length) throw new Error(`${path}: ${problems.join("; ")}`);
     if (!Array.isArray(body.metas) || body.metas.length === 0) throw new Error(`${path}: empty home row`);
