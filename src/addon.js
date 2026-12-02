@@ -154,6 +154,25 @@ function stripJson(segment) {
 //                                    link again, without OMDb, record kept in
 //                                    the edge cache only (no KV write)
 async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null, background = null) {
+  // Snapshot refresh is admin-only and uses the same catalog resolver as Nuvio.
+  // Its URL is deliberately outside /catalog/* so the published static snapshot
+  // can be refreshed without routing the request back to itself.
+  if (parts[1] === "snapshot" && parts.length === 4) {
+    if (!admin?.token || admin.given !== admin.token) return null;
+    const type = parts[2];
+    const id = stripJson(parts[3]);
+    if ((type !== "movie" && type !== "series") || !findSnapshotCatalog(type, id)) return null;
+    const result = await resolveCatalog(client, store, type, id, {}, {
+      fanout,
+      background,
+      linking: Boolean(sources.tmdb),
+      registry,
+      posterFetch: sources.posterFetch,
+      tmdb: sources.tmdb,
+    });
+    if (!result) return json({ error: "catalog_not_found" }, 404);
+    return json({ metas: result.metas }, 200, 0);
+  }
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
