@@ -28,6 +28,7 @@ jobs:
       - name: Validate and refresh static home rows
         env:
           CBX_BASE: https://cinemabox-library.pages.dev
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
         run: node scripts/catalog-snapshots.mjs
       - name: Commit changed snapshots
         id: commit
