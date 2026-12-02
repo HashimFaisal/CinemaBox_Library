@@ -161,7 +161,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     if (!admin?.token || admin.given !== admin.token) return null;
     const type = parts[2];
     const id = stripJson(parts[3]);
-    if ((type !== "movie" && type !== "series") || !findSnapshotCatalog(type, id)) return null;
+    if (type !== "movie" && type !== "series") return null;
     const result = await resolveCatalog(client, store, type, id, {}, {
       fanout,
       background,
