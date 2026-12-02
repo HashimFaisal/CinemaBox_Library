@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { catalogSnapshotPath, withSnapshotRoutes } from "../scripts/catalog-snapshots.mjs";
+import { createAddon } from "../src/addon.js";
 
 test("home catalog snapshots use the exact Nuvio catalog route", () => {
   assert.equal(catalogSnapshotPath({ type: "movie", id: "latest-movies" }), "/catalog/movie/cbx-latest-movies.json");
@@ -36,4 +37,24 @@ test("Pages Functions router remains enabled and Advanced Mode worker is absent"
   const routes = JSON.parse(readFileSync(new URL("../public/_routes.json", import.meta.url), "utf8"));
   assert.deepEqual(routes.include, ["/*"]);
   assert.ok(routes.exclude.includes("/"));
+});
+
+test("snapshot refresh route is admin-only and uses the live catalog resolver", async () => {
+  const calls = [];
+  const addon = createAddon({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return Response.json({ pagination: { current_page: 1, total_pages: 0 }, results: [] });
+    },
+  });
+  const env = { CBX_ADMIN_TOKEN: "snapshot-test-token" };
+  const url = "https://library.test/_cbx/snapshot/movie/cbx-latest-movies.json";
+  const denied = await addon.handle(new Request(url), env);
+  assert.equal(denied.status, 404);
+  assert.equal(calls.length, 0);
+
+  const allowed = await addon.handle(new Request(url, { headers: { "X-CBX-Admin": "snapshot-test-token" } }), env);
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(await allowed.json(), { metas: [] });
+  assert.equal(calls.length, 1);
 });
