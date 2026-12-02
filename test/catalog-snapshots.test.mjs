@@ -55,6 +55,8 @@ test("snapshot refresh route is admin-only and uses the live catalog resolver", 
 
   const allowed = await addon.handle(new Request(url, { headers: { "X-CBX-Admin": "snapshot-test-token" } }), env);
   assert.equal(allowed.status, 200);
-  assert.deepEqual(await allowed.json(), { metas: [] });
+  const body = await allowed.json();
+  assert.ok(Array.isArray(body.metas));
+  assert.equal(typeof body.complete, "boolean");
   assert.equal(calls.length, 1);
 });
