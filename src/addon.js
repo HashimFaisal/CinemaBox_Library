@@ -5,7 +5,7 @@ import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
 import { resolveCatalog } from "./catalogs.js";
-import { indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
+import { epochLeft, indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
 import { canonicalId, parseAnyId } from "./ids.js";
@@ -614,7 +614,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
-        const maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
+        let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
+        // Stable pages: every page of a row expires at the end of the hour,
+        // when the next index build is served (catindex.js servedHead).
+        if (result.kind !== "search") maxAge = Math.min(maxAge, epochLeft());
         return json({ metas: result.metas }, 200, maxAge);
       }
 
