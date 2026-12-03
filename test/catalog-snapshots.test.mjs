@@ -2,13 +2,36 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { catalogSnapshotPath, withSnapshotRoutes } from "../scripts/catalog-snapshots.mjs";
-import { createAddon } from "../src/addon.js";
+import { buildManifest, createAddon } from "../src/addon.js";
 
 test("home catalog snapshots use the exact Nuvio catalog route", () => {
-  assert.equal(catalogSnapshotPath({ type: "movie", id: "latest-movies" }), "/catalog/movie/cbx-latest-movies.json");
-  assert.equal(catalogSnapshotPath({ type: "series", id: "cbx-latest-series" }), "/catalog/series/cbx-latest-series.json");
+  assert.equal(catalogSnapshotPath({ type: "movie", id: "latest-movies" }), "/catalog/movie/cbx-home-latest-movies.json");
+  assert.equal(catalogSnapshotPath({ type: "series", id: "cbx-latest-series" }), "/catalog/series/cbx-home-latest-series.json");
   assert.throws(() => catalogSnapshotPath({ type: "person", id: "latest" }), /Invalid home catalog row/);
   assert.throws(() => catalogSnapshotPath({ type: "movie", id: "../manifest" }), /Invalid home catalog row/);
+});
+
+
+test("static home aliases do not advertise pagination, while original IDs remain dynamic in Discover", () => {
+  const manifest = buildManifest("https://library.test", { staticHome: true });
+  const snapshot = manifest.catalogs.find((item) => item.id === "cbx-home-trending");
+  const dynamic = manifest.catalogs.find((item) => item.id === "cbx-trending");
+  assert.ok(snapshot);
+  assert.deepEqual(snapshot.extra, []);
+  assert.ok(dynamic);
+  assert.match(dynamic.name, /^تصفح كامل:/);
+  assert.ok(dynamic.extra.some((item) => item.name === "skip"));
+  assert.ok(dynamic.extra.some((item) => item.name === "genre"));
+  assert.ok(dynamic.extra.some((item) => item.name === "search"));
+  assert.equal(manifest.catalogs.some((item) => item.id === "cbx-home-latest-movies"), true);
+});
+
+test("configured manifests retain the original paginated home catalog IDs", () => {
+  const manifest = buildManifest("https://library.test", { staticHome: false });
+  const original = manifest.catalogs.find((item) => item.id === "cbx-trending");
+  assert.ok(original);
+  assert.ok(original.extra.some((item) => item.name === "skip"));
+  assert.equal(manifest.catalogs.some((item) => item.id === "cbx-home-trending"), false);
 });
 
 test("snapshot routes exclude only exact static pages and preserve existing rules", () => {
