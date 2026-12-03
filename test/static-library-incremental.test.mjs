@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizePageRows, shouldStopAfterPage, uniqueRows } from "../scripts/build-static-library-incremental.mjs";
+import { filterStaticRows, mergeStaticRows, normalizePageRows, shouldStopAfterPage, uniqueRows } from "../scripts/build-static-library-incremental.mjs";
 
 test("inventory keeps only the requested CinemaBox type", () => {
   const rows = normalizePageRows({
@@ -34,4 +34,32 @@ test("inventory removes duplicate and invalid ids without mixing types", () => {
     { id: 3, type: "MOVIE" },
   ], "movie");
   assert.deepEqual(rows.map((row) => row.id), [1, 3]);
+});
+
+
+test("static home rank rows alternate movies and series without losing type", () => {
+  const merged = mergeStaticRows([
+    [{ id: 1, type: "MOVIE" }, { id: 2, type: "MOVIE" }],
+    [{ id: 3, type: "SERIES" }, { id: 4, type: "SERIES" }],
+  ], "rank");
+  assert.deepEqual(merged.map((row) => row.id), [1, 3, 2, 4]);
+  assert.deepEqual(merged.map((row) => row.type), ["MOVIE", "SERIES", "MOVIE", "SERIES"]);
+});
+
+test("static year-ordered mixed rows sort newest first and keep stable ties", () => {
+  const merged = mergeStaticRows([
+    [{ id: 1, type: "MOVIE", year: 2022 }, { id: 2, type: "MOVIE", year: 2020 }],
+    [{ id: 3, type: "SERIES", year: 2024 }, { id: 4, type: "SERIES", year: 2022 }],
+  ], "year");
+  assert.deepEqual(merged.map((row) => row.id), [3, 1, 4, 2]);
+});
+
+test("static section filtering keeps only its type, removes duplicates, and applies year window", () => {
+  const rows = filterStaticRows([
+    { id: 1, type: "MOVIE", year: 2026 },
+    { id: 2, type: "MOVIE", year: 2021 },
+    { id: 3, type: "SERIES", year: 2026 },
+    { id: 1, type: "MOVIE", year: 2026 },
+  ], "movie", { years: 3 }, new Date("2026-12-03T00:00:00Z"));
+  assert.deepEqual(rows.map((row) => row.id), [1]);
 });
