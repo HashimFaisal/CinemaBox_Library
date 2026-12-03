@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "../src/cinemabox.js";
 import { withTransientRetry } from "./retry-transient.mjs";
 import { addonType, buildVideos, extractSeasons, toCatalogItems, toMeta } from "../src/mappers.js";
+import { HOME_CATALOGS } from "../src/config.js";
 
 const ROOT = new URL("../static-library/", import.meta.url);
 const STATE_PATH = new URL("sync-state.json", ROOT);
@@ -123,16 +124,108 @@ async function readInventoryRows(type) {
   try {
     names = await readdir(dir);
   } catch (error) {
-    if (error?.code === "ENOENT") return [];
-    throw error;
+    if (error?.code !== "ENOENT") throw error;
   }
-  names = names.filter((name) => /^page-\d{5}\.json$/.test(name)).sort();
+  names = names.filter((name) => /^page-\\d{5}\\.json$/.test(name)).sort();
   const rows = [];
   for (const name of names) {
     const page = await readJson(new URL(name, dir));
     if (Array.isArray(page?.rows)) rows.push(...page.rows);
   }
+  // Include section-only titles in the metadata queue as well.
+  const homeDir = new URL("work/home-catalogs/", ROOT);
+  let homeNames = [];
+  try {
+    homeNames = await readdir(homeDir);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  for (const name of homeNames.filter((value) => /^cbx-[a-z0-9-]+\\.json$/.test(value)).sort()) {
+    const snapshot = await readJson(new URL(name, homeDir));
+    if (Array.isArray(snapshot?.rows)) rows.push(...snapshot.rows);
+  }
   return uniqueRows(rows, type);
+}
+export function mergeStaticRows(sources, mode = "rank") {
+  const lists = (Array.isArray(sources) ? sources : []).map((rows) => Array.isArray(rows) ? rows : []);
+  if (mode === "year") {
+    return lists.flat().map((row, index) => ({ row, index }))
+      .sort((a, b) => (Number(b.row?.year) || 0) - (Number(a.row?.year) || 0) || a.index - b.index)
+      .map(({ row }) => row);
+  }
+  const output = [];
+  const max = Math.max(0, ...lists.map((rows) => rows.length));
+  for (let index = 0; index < max; index++) {
+    for (const rows of lists) if (rows[index]) output.push(rows[index]);
+  }
+  return output;
+}
+
+export function filterStaticRows(rows, type, params = {}, now = new Date()) {
+  let output = uniqueRows(Array.isArray(rows) ? rows : [], type);
+  if (Number(params.years) > 0) {
+    const cutoff = now.getUTCFullYear() - Number(params.years) + 1;
+    output = output.filter((row) => {
+      const year = Number(row?.year);
+      return !Number.isInteger(year) || year <= 1900 || year >= cutoff;
+    });
+  }
+  if (params.newest) {
+    output = output.map((row, index) => ({ row, index }))
+      .sort((a, b) => (Number(b.row?.year) || 0) - (Number(a.row?.year) || 0) || a.index - b.index)
+      .map(({ row }) => row);
+  }
+  return output;
+}
+
+async function fetchStaticList(type, params = {}) {
+  const requested = Number(params.pages) > 0 ? Number(params.pages) : 3;
+  // Static preview caps each section; the primary addon retains live search
+  // and full pagination.
+  const pageLimit = Math.max(1, Math.min(requested, 3));
+  const collected = [];
+  for (let page = 1; page <= pageLimit; page++) {
+    const data = await withTransientRetry(() => client.search({
+      type: type === "movie" ? "MOVIE" : "SERIES",
+      categoryId: params.categoryId,
+      genre: params.genre,
+      sort: params.sort || "release_date",
+      page,
+      pageSize: PAGE_SIZE,
+    }));
+    const rows = normalizePageRows(data, type);
+    collected.push(...rows);
+    if (shouldStopAfterPage(data, rows, page, PAGE_SIZE)) break;
+  }
+  return filterStaticRows(collected, type, params);
+}
+
+async function fetchStaticCollection(type, collectionId, order = "year") {
+  const collected = [];
+  for (let page = 1; page <= 6; page++) {
+    const data = await withTransientRetry(() => client.collectionPage(collectionId, page, PAGE_SIZE));
+    const results = Array.isArray(data?.results) ? data.results : [];
+    collected.push(...results.filter((row) => addonType(row?.type) === type));
+    const total = Number(data?.pagination?.total_pages);
+    if (!results.length || (Number.isInteger(total) && total > 0 && page >= total)) break;
+  }
+  let rows = uniqueRows(collected, type);
+  if (order !== "source") {
+    rows = rows.map((row, index) => ({ row, index }))
+      .sort((a, b) => (Number(b.row?.year) || 0) - (Number(a.row?.year) || 0) || a.index - b.index)
+      .map(({ row }) => row);
+  }
+  return rows;
+}
+
+async function fetchHomeCatalog(def) {
+  if (def.kind === "list") return fetchStaticList(def.type, def.params || {});
+  if (def.kind === "collection") return fetchStaticCollection(def.type, def.value, def.order);
+  if (def.kind === "mixed") {
+    const sources = await Promise.all((def.sources || []).map(({ type, params }) => fetchStaticList(type, params || {})));
+    return mergeStaticRows(sources, def.mode);
+  }
+  throw new Error("unsupported_home_catalog_kind:" + def.id);
 }
 
 async function publishCatalogs(state) {
@@ -145,9 +238,42 @@ async function publishCatalogs(state) {
     await saveJson(file, { metas });
     state.inventory[type].count = rows.length;
   }
-  state.stage = "metadata";
+  const manifest = {
+    id: "tv.hashimfaisal.cinemabox.library.static",
+    version: "0.2.0",
+    name: "CinemaBox Library (Static Preview)",
+    description: "معاينة ثابتة لأقسام CinemaBox الرئيسية. البحث والصفحات الديناميكية تبقى في المكتبة الأساسية.",
+    types: ["movie", "series"],
+    idPrefixes: ["cbx_"],
+    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: ["cbx_"] }],
+    catalogs: HOME_CATALOGS.map(({ type, id, name }) => ({ type, id, name })),
+    behaviorHints: { configurable: false, configurationRequired: false },
+  };
+  await saveJson("manifest.json", manifest);
+  state.homeCatalogCursor = 0;
+  state.homeCatalogsDone = false;
+  state.stage = "home";
 }
 
+async function processHomeCatalogs(state) {
+  const batchSize = 4;
+  const start = Number(state.homeCatalogCursor) || 0;
+  const end = Math.min(HOME_CATALOGS.length, start + batchSize);
+  for (let index = start; index < end; index++) {
+    const def = HOME_CATALOGS[index];
+    const rows = await fetchHomeCatalog(def);
+    if (!rows.length) throw new Error("home_catalog_empty:" + def.id);
+    const metas = toCatalogItems(rows);
+    if (!metas.length) throw new Error("home_catalog_mapping_empty:" + def.id);
+    await saveJson("work/home-catalogs/" + def.id + ".json", { rows });
+    await saveJson("catalog/" + def.type + "/" + def.id + ".json", { metas });
+    state.homeCatalogCursor = index + 1;
+  }
+  if (state.homeCatalogCursor >= HOME_CATALOGS.length) {
+    state.homeCatalogsDone = true;
+    state.stage = "metadata";
+  }
+}
 async function mapLimit(items, limit, fn) {
   const output = new Array(items.length);
   let cursor = 0;
@@ -253,10 +379,13 @@ async function writeSummary(state) {
 
 async function main() {
   const state = await loadState();
+  if (state.stage === "metadata" && state.homeCatalogsDone !== true) state.stage = "home";
   if (state.stage === "inventory") {
     await inventoryType("movie", state);
     await inventoryType("series", state);
     if (state.inventory.movie.done && state.inventory.series.done) await publishCatalogs(state);
+  } else if (state.stage === "home") {
+    await processHomeCatalogs(state);
   } else if (state.stage === "metadata") {
     await processMetadataType("movie", state);
     await processMetadataType("series", state);
