@@ -34,7 +34,7 @@ jobs:
         timeout-minutes: 5
         env:
           ADDON_URL: https://cinemabox-library.pages.dev
-          SEARCH_BENCH_ROUNDS: "2"
+          SEARCH_BENCH_ROUNDS: "10"
         run: npm run bench:search
       - name: Bind KV store (optional)
         continue-on-error: true
@@ -65,5 +65,5 @@ jobs:
         timeout-minutes: 5
         env:
           ADDON_URL: https://perf-search-latency-20261203.cinemabox-library.pages.dev
-          SEARCH_BENCH_ROUNDS: "2"
+          SEARCH_BENCH_ROUNDS: "10"
         run: npm run bench:search
