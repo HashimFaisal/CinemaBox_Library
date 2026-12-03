@@ -1,0 +1,51 @@
+name: Build static CinemaBox library
+
+on:
+  push:
+    branches:
+      - experiment/github-static-library
+    paths:
+      - 'scripts/build-static-library.mjs'
+      - 'src/**'
+      - 'test/static-library.test.mjs'
+      - '.github/workflows/static-library-sync.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: static-library-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experiment/github-static-library
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check syntax
+        run: npm run check
+      - name: Run project tests
+        run: npm test
+      - name: Generate static JSON snapshot
+        env:
+          STATIC_PAGE_SIZE: '30'
+        run: node scripts/build-static-library.mjs
+      - name: Commit generated snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add static-library/
+          if git diff --cached --quiet; then
+            echo 'No static data changes to commit.'
+          else
+            git commit -m 'Build static CinemaBox library snapshot'
+            git push origin HEAD:experiment/github-static-library
+          fi
