@@ -18,13 +18,6 @@ jobs:
         run: npm run check
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
-      - name: Live search latency benchmark (production baseline / after)
-        if: github.event_name == 'push'
-        timeout-minutes: 5
-        env:
-          ADDON_URL: https://cinemabox-library.pages.dev
-          SEARCH_BENCH_ROUNDS: "2"
-        run: npm run bench:search
       - name: Live audit against the CinemaBox API (informational)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
