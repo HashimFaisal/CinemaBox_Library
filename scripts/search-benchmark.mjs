@@ -2,12 +2,12 @@
 // Run: ADDON_URL=https://cinemabox-library.pages.dev node scripts/search-benchmark.mjs
 const BASE = (process.env.ADDON_URL || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
 const samples = [
-  ["movie", "cbx-search-movies", "Avatar"],
-  ["movie", "cbx-search-movies", "The Matrix"],
-  ["series", "cbx-search-series", "Game of Thrones"],
-  ["movie", "cbx-trending", "Dune"],
-  ["movie", "cbx-popular-horror", "Scream"],
-  ["series", "cbx-series-horror", "The Walking Dead"],
+  ["movie", "cbx-search-movies", "The Godfather"],
+  ["movie", "cbx-search-movies", "Interstellar"],
+  ["series", "cbx-search-series", "The Sopranos"],
+  ["movie", "cbx-trending", "Oppenheimer"],
+  ["movie", "cbx-popular-horror", "It"],
+  ["series", "cbx-series-horror", "Stranger Things"],
 ];
 const rounds = Number(process.env.SEARCH_BENCH_ROUNDS || 2);
 const results = [];
