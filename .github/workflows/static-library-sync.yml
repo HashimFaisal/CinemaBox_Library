@@ -8,6 +8,7 @@ on:
       - 'scripts/build-static-library.mjs'
       - 'src/**'
       - 'test/static-library.test.mjs'
+      - 'experiments/github-static-library/**'
       - '.github/workflows/static-library-sync.yml'
   pull_request:
     branches:
