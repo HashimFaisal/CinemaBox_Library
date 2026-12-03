@@ -26,7 +26,7 @@ jobs:
           SEARCH_BENCH_ROUNDS: "2"
         run: npm run bench:search
       - name: Live audit against the CinemaBox API (informational)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 10
         env:
