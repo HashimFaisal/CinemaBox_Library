@@ -167,3 +167,30 @@ test("pages of a query read the kept list (skip)", async () => {
   assert.equal(client.calls.length, before, "second page from the kept list");
   assert.equal(new Set([...p1, ...p2].map((r) => r.id)).size, 70);
 });
+
+
+test("unlinked TMDB title bridges are looked up concurrently without changing result order", async () => {
+  const hits = Array.from({ length: 4 }, (_, i) => ({
+    id: 800 + i,
+    title: `Film ${i + 1}`,
+    original_title: `Film ${i + 1}`,
+    release_date: "2020-06-01",
+  }));
+  let active = 0;
+  let maxActive = 0;
+  const client = {
+    async search({ q }) {
+      if (q === "mystery query") return { pagination: { total_pages: 1 }, results: [] };
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      active--;
+      const n = Number(/Film (\\d+)/.exec(q)?.[1]);
+      return { pagination: { total_pages: 1 }, results: n ? [M(200 + n, q)] : [] };
+    },
+  };
+  const tmdb = fakeTmdb({ movies: { "mystery query": hits } });
+  const out = await smartSearch({ client, tmdb, registry: fakeRegistry(), type: "movie", query: "mystery query" });
+  assert.deepEqual(out.map((r) => r.id), [201, 202, 203, 204]);
+  assert.ok(maxActive >= 3, `TMDB bridge lookups should overlap (max concurrency: ${maxActive})`);
+});
