@@ -185,7 +185,7 @@ test("unlinked TMDB title bridges are looked up concurrently without changing re
       maxActive = Math.max(maxActive, active);
       await new Promise((resolve) => setTimeout(resolve, 40));
       active--;
-      const n = Number(/Film (\\d+)/.exec(q)?.[1]);
+      const n = Number(q.slice("Film ".length));
       return { pagination: { total_pages: 1 }, results: n ? [M(200 + n, q)] : [] };
     },
   };
