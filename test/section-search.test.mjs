@@ -358,5 +358,5 @@ test("cold ranked-row search returns immediately and caches the provisional row 
   const response = await addon.handle(new Request("https://x.dev/catalog/movie/cbx-popular-horror/search=love.json"));
   assert.equal(response.status, 200);
   assert.ok(Date.now() - started < 1000, "cold index must not hold the search request");
-  assert.match(response.headers.get("cache-control"), /s-maxage=15\\b/);
+  assert.ok(response.headers.get("cache-control").includes("s-maxage=15"));
 });
