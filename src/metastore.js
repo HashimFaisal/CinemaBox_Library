@@ -121,7 +121,9 @@ export function tierOf(type, meta, complete, now = Date.now(), hints = null) {
   } else {
     const status = String(hints?.status || "").trim().toLowerCase();
     if (!ENDED.has(status) || nextAir(meta, hints, now) != null) return "hot";
-    end = lastAired(meta, hints, now);
+    // Ended series can arrive without episode dates. Fall back to the title's
+    // first known release so old, settled series do not remain hot forever.
+    end = lastAired(meta, hints, now) ?? firstRelease(type, meta, hints);
     if (end == null || now - end < META_STORE.settleSeriesDays * DAY) return "hot";
   }
   if (!ARABIC.test(String(meta?.name || "")) || !ARABIC.test(String(meta?.description || ""))) return "partial";

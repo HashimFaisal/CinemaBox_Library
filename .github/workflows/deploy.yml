@@ -129,7 +129,7 @@ jobs:
           # addon behaves exactly like before (no enrichment, no tt ids).
           if [ -n "$TMDB_API_KEY" ]; then printf '%s' "$TMDB_API_KEY" | npx wrangler pages secret put TMDB_API_KEY --project-name cinemabox-library; else echo "TMDB_API_KEY not set: enrichment stays off"; fi
           if [ -n "$OMDB_API_KEY" ]; then printf '%s' "$OMDB_API_KEY" | npx wrangler pages secret put OMDB_API_KEY --project-name cinemabox-library; fi
-      - name: Deploy Pages site and Functions
+      - name: Deploy Pages Advanced Worker and static assets
         id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

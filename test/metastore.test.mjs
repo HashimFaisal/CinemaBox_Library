@@ -14,7 +14,8 @@ import { cachedHandle, dueForRefresh, REFRESH_AHEAD } from "../src/worker.js";
 import { memoryStore } from "../src/store.js";
 import { fakeD1, hasSqlite } from "./d1-fake.mjs";
 
-const d1test = hasSqlite ? test : test.skip;
+if (!hasSqlite) throw new Error("D1 tests require Node.js 22.13+ with node:sqlite enabled; refusing to silently skip the D1 suite.");
+const d1test = test;
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const quiet = { error() {} };
 
@@ -93,6 +94,10 @@ test("tiers as AIOMetadata: frozen 180 days, stable 60, partial 14, recent / ong
   assert.equal(tierOf("series", ended, true, now), "hot", "status unknown: not settled");
   assert.equal(tierOf("series", { ...ar, videos: [{ released: iso(now - 200 * day) }] }, true, now, { status: "Canceled" }), "stable");
   assert.equal(tierOf("series", { ...ar, videos: [{ released: iso(now - 30 * day) }] }, true, now, { status: "Ended" }), "hot", "last episode < 90 days");
+  assert.equal(tierOf("series", { ...ar, releaseInfo: "2015", videos: [] }, true, now, { status: "Ended" }), "frozen", "ended series without episode dates uses its old first release");
+  assert.equal(tierOf("series", { ...ar, videos: [] }, true, now, { status: "Ended", released: iso(now - 30 * day) }), "hot", "ended series without episode dates but recent release stays hot");
+  assert.equal(tierOf("series", { ...ar, videos: [] }, true, now, { status: "Ended" }), "hot", "no episode dates and no release date remains hot");
+  assert.equal(tierOf("series", { ...ar, releaseInfo: "2015", videos: [{ released: iso(now + day) }] }, true, now, { status: "Ended" }), "hot", "a future episode prevents settling");
   const rec = metaRecord({ type: "movie", meta: { ...ar, releaseInfo: "1999" }, publicId: "cbx_1", version: "x", sources: "", complete: true, now });
   assert.equal(rec.tier, "frozen");
   assert.equal(rec.keep - rec.at, 180 * day);
