@@ -295,4 +295,18 @@ test("search membership never waits 25 seconds for a cold index", async () => {
   assert.equal(calls.length, 1);
   assert.ok(calls[0].includes("/_cbx/index/movie/"));
   assert.equal(background.length, 1, "the index is still requested in the background");
+  const second = await indexedIds({
+    store,
+    type: def.type,
+    params: def.params,
+    waitForIndex: false,
+    fanout: (path) => {
+      calls.push(path);
+      return new Promise(() => {});
+    },
+    background: (promise) => background.push(promise),
+  });
+  assert.equal(second, null);
+  assert.equal(calls.length, 1, "concurrent searches share one index warmup");
+  assert.equal(background.length, 1);
 });
