@@ -17,6 +17,7 @@ ENRICH.omdbTimeoutMs = 250;
 
 const ENV = { TMDB_API_KEY: "test-key", OMDB_API_KEY: "omdb-key" };
 const IMDB_PATH = /^\/poster-q\/imdb\/poster-default\/(tt[0-9]{5,})\.jpg$/;
+const posterUrl = (id, now = Date.now()) => `${IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id)}?t=${Math.floor(now / 86400000)}`;
 
 function setup() {
   const store = memoryStore();
@@ -40,8 +41,17 @@ function posterSource(poster) {
 
 test("template is the requested IMDb poster URL", () => {
   assert.equal(IMDB_POSTER_TEMPLATE, "https://btttr.cc/poster-q/imdb/poster-default/{imdb_id}.jpg");
-  assert.equal(imdbPosterUrl("tt1234567"), "https://btttr.cc/poster-q/imdb/poster-default/tt1234567.jpg");
-  assert.equal(imdbPosterUrl(" tt0903747 "), "https://btttr.cc/poster-q/imdb/poster-default/tt0903747.jpg");
+  assert.equal(imdbPosterUrl("tt1234567"), posterUrl("tt1234567"));
+  assert.equal(imdbPosterUrl(" tt0903747 "), posterUrl("tt0903747"));
+});
+
+test("poster URL refresh token is stable within a UTC day and changes the next day", () => {
+  const day = Date.UTC(2026, 0, 1);
+  const token = Math.floor(day / 86400000);
+  const expected = `https://btttr.cc/poster-q/imdb/poster-default/tt1234567.jpg?t=${token}`;
+  assert.equal(imdbPosterUrl("tt1234567", day), expected);
+  assert.equal(imdbPosterUrl("tt1234567", day + 86400000 - 1), expected);
+  assert.notEqual(imdbPosterUrl("tt1234567", day + 86400000), expected);
 });
 
 test("no id is guessed: malformed or missing ids give no IMDb poster", () => {
@@ -66,7 +76,7 @@ test("only poster fields change: name, description, year, rating and episodes ar
   const { poster: _p, ...restBefore } = before;
   assert.deepEqual(rest, restBefore);
   assert.equal(posterShape, "poster");
-  assert.equal(poster, "https://btttr.cc/poster-q/imdb/poster-default/tt0903747.jpg");
+  assert.equal(poster, posterUrl("tt0903747"));
 });
 
 test("each title gets the poster of its own id (same name, different ids)", () => {
@@ -74,8 +84,8 @@ test("each title gets the poster of its own id (same name, different ids)", () =
   const b = { type: "movie", name: "Dune", poster: "https://cbx.example/b.jpg" };
   applyImdbPoster(a, "tt0087182");
   applyImdbPoster(b, "tt1160419");
-  assert.equal(a.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt0087182.jpg");
-  assert.equal(b.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt1160419.jpg");
+  assert.equal(a.poster, posterUrl("tt0087182"));
+  assert.equal(b.poster, posterUrl("tt1160419"));
 });
 
 test("movie and series title pages use the IMDb poster of their verified id", async () => {
@@ -83,13 +93,13 @@ test("movie and series title pages use the IMDb poster of their verified id", as
   const movie = (await get("/meta/movie/cbx_3413.json")).body;
   assert.deepEqual(validateMetaResponse(movie, "movie", "cbx_3413"), []);
   assert.equal(movie.meta.imdb_id, "tt4154796");
-  assert.equal(movie.meta.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt4154796.jpg");
+  assert.equal(movie.meta.poster, posterUrl("tt4154796"));
 
   const series = (await get("/meta/series/cbx_21315.json")).body;
   assert.deepEqual(validateMetaResponse(series, "series", "cbx_21315"), []);
   const id = series.meta.imdb_id;
   assert.match(id, /^tt[0-9]{5,}$/);
-  assert.equal(series.meta.poster, `https://btttr.cc/poster-q/imdb/poster-default/${id}.jpg`);
+  assert.equal(series.meta.poster, posterUrl(id));
   assert.ok(series.meta.videos.length > 0, "episodes are kept");
   for (const v of series.meta.videos) {
     assert.ok(Number.isInteger(v.season) && Number.isInteger(v.episode), "integer season/episode");
@@ -98,7 +108,7 @@ test("movie and series title pages use the IMDb poster of their verified id", as
 
   // Opened by its IMDb id: same poster, same episodes.
   const byImdb = (await get(`/meta/series/${id}.json`)).body.meta;
-  assert.equal(byImdb.poster, `https://btttr.cc/poster-q/imdb/poster-default/${id}.jpg`);
+  assert.equal(byImdb.poster, posterUrl(id));
   assert.equal(byImdb.videos.length, series.meta.videos.length);
 });
 
@@ -131,7 +141,7 @@ test("every catalog: linked cards use their own IMDb poster, unlinked cards keep
       if (/^tt[0-9]{5,}$/.test(m.id)) {
         assert.ok(imdb, `${path} ${m.id}: linked card uses the IMDb poster`);
         assert.equal(imdb[1], m.id, `${path}: poster id matches the card id`);
-        assert.equal(m.poster, `https://btttr.cc/poster-q/imdb/poster-default/${m.id}.jpg`, `${path}: exact template, not proxied`);
+        assert.equal(m.poster, posterUrl(m.id), `${path}: exact template, not proxied`);
         imdbCards++;
       } else {
         assert.ok(!(source.hostname === "btttr.cc" && source.pathname.includes("/imdb/")), `${path} ${m.id}: no IMDb poster without a verified id`);
@@ -230,7 +240,7 @@ test("all sections (home rows, collections, browse, search): poster follows each
       if (/^tt\d+$/.test(m.id)) {
         assert.ok(imdbMatch, `${path} ${m.id}: IMDb poster`);
         assert.equal(imdbMatch[1], m.id, `${path}: poster id == card id`);
-        assert.equal(m.poster, `https://btttr.cc/poster-q/imdb/poster-default/${m.id}.jpg`, `${path}: exact template, not proxied`);
+        assert.equal(m.poster, posterUrl(m.id), `${path}: exact template, not proxied`);
         seen.imdb++;
       } else if (/^tmdb:\d+$/.test(m.id)) {
         const k = [...expected.keys()].find((x) => expected.get(x).tmdb && `tmdb:${expected.get(x).tmdb}` === m.id);
