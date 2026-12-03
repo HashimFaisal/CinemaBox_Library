@@ -49,7 +49,7 @@ export async function packRecord(record, codec = "lz4") {
   // D1 keeps text: base64 adds a third, so a payload lz4 barely shrinks (short
   // Arabic text) is kept plain when that is smaller.
   const packed = `l:${json.length}:${toBase64(lz4Compress(json))}`;
-  return packed.length < text.length ? packed : text;
+  return packed.length < json.length ? packed : text;
 }
 
 export async function unpackRecord(text) {
