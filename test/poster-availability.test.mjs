@@ -132,7 +132,7 @@ test("series page: episodes are the same with or without the IMDb poster", async
   const withImage = (await setup(fakeBtttr()).get("/meta/series/cbx_21315.json")).body.meta;
   const tt = withImage.imdb_id;
   const without = (await setup(fakeBtttr({ missing: [tt] })).get("/meta/series/cbx_21315.json")).body.meta;
-  assert.equal(withImage.poster, `https://btttr.cc/poster-q/imdb/poster-default/${tt}.jpg`);
+  assert.equal(withImage.poster, posterUrl(tt));
   assert.ok(!String(without.poster || "").includes("btttr.cc"), "no BTTTR poster (this fake series has no library image)");
   const { poster: _a, posterShape: _c, ...restA } = withImage;
   const { poster: _b, posterShape: _d, ...restB } = without;
