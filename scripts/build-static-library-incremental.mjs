@@ -9,6 +9,7 @@ const ROOT = new URL("../static-library/", import.meta.url);
 const STATE_PATH = new URL("sync-state.json", ROOT);
 const PAGE_SIZE = clampEnv("STATIC_PAGE_SIZE", 100, 20, 100);
 const LIST_PAGES_PER_RUN = clampEnv("STATIC_LIST_PAGES_PER_RUN", 40, 1, 100);
+const LIST_CONCURRENCY = clampEnv("STATIC_LIST_PAGE_CONCURRENCY", 6, 1, 12);
 const MOVIE_BATCH = clampEnv("STATIC_MOVIE_BATCH", 150, 1, 500);
 const SERIES_BATCH = clampEnv("STATIC_SERIES_BATCH", 30, 1, 100);
 const RETRY_BATCH = clampEnv("STATIC_RETRY_BATCH", 50, 1, 200);
@@ -82,22 +83,37 @@ async function inventoryType(type, state) {
   const progress = state.inventory[type];
   if (progress.done) return;
   const pageDir = "work/catalog-pages/" + type + "/";
-  for (let count = 0; count < LIST_PAGES_PER_RUN && !progress.done; count++) {
-    const page = progress.nextPage;
-    if (page > MAX_PAGES) throw new Error("catalog_page_safety_limit:" + type);
-    const data = await withTransientRetry(() => client.search({
-      type: type === "movie" ? "MOVIE" : "SERIES",
-      sort: "release_date",
-      page,
-      pageSize: PAGE_SIZE,
-    }));
-    const rows = normalizePageRows(data, type);
-    if (rows.length) {
-      await saveJson(pageDir + "page-" + String(page).padStart(5, "0") + ".json", { page, rows });
-      progress.count += rows.length;
+  let processed = 0;
+  while (processed < LIST_PAGES_PER_RUN && !progress.done) {
+    const batchSize = Math.min(LIST_CONCURRENCY, LIST_PAGES_PER_RUN - processed);
+    const firstPage = progress.nextPage;
+    const pageNumbers = Array.from({ length: batchSize }, (_, index) => firstPage + index);
+    if (pageNumbers.some((page) => page > MAX_PAGES)) throw new Error("catalog_page_safety_limit:" + type);
+    const results = await mapLimit(pageNumbers, LIST_CONCURRENCY, async (page) => {
+      const data = await withTransientRetry(() => client.search({
+        type: type === "movie" ? "MOVIE" : "SERIES",
+        sort: "release_date",
+        page,
+        pageSize: PAGE_SIZE,
+      }));
+      const rows = normalizePageRows(data, type);
+      return { page, data, rows, stop: shouldStopAfterPage(data, rows, page, PAGE_SIZE) };
+    });
+    for (const result of results) {
+      if (result.rows.length) {
+        await saveJson(pageDir + "page-" + String(result.page).padStart(5, "0") + ".json", {
+          page: result.page,
+          rows: result.rows,
+        });
+        progress.count += result.rows.length;
+      }
+      progress.nextPage = result.page + 1;
+      processed += 1;
+      if (result.stop) {
+        progress.done = true;
+        break;
+      }
     }
-    progress.nextPage = page + 1;
-    progress.done = shouldStopAfterPage(data, rows, page, PAGE_SIZE);
   }
 }
 
