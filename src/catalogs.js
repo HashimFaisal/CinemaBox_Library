@@ -621,5 +621,5 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
   const metas = toCatalogItems(raw, cards);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
-  return { kind, metas, complete, linksPending: unlinked > 0 };
+  return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
 }
