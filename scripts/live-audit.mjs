@@ -87,7 +87,7 @@ await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
       return !m || Number(m[1]) >= 2015 || Number(m[1]) % 10 === 0;
     });
     await mapLimit(options, AUDIT_CONCURRENCY, async (option) => {
-      const yearMatch = /^(\\d{4})$/.exec(option);
+      const yearMatch = /^(\d{4})$/.exec(option);
       if (yearMatch) {
         const metas = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`, { mustHaveItems: Number(yearMatch[1]) >= 1980 });
         const wrong = metas.filter((m) => m.releaseInfo !== yearMatch[1]).length;
