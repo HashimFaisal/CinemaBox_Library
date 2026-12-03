@@ -11,10 +11,28 @@ const BASE = (process.env.ADDON_URL || "").replace(/\/+$/, "");
 const addon = BASE ? null : createAddon({ selfFetch: (req) => addon.handle(req) });
 const failures = [];
 const report = [];
+const REQUEST_TIMEOUT_MS = Number(process.env.AUDIT_REQUEST_TIMEOUT_MS || 15_000);
+const AUDIT_CONCURRENCY = Math.max(1, Number(process.env.AUDIT_CONCURRENCY || 4));
+
+async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}
 
 async function call(path) {
   const started = Date.now();
-  const res = BASE ? await fetch(`${BASE}${path}`) : await addon.handle(new Request(`https://local.test${path}`));
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const request = new Request(`${BASE || "https://local.test"}${path}`, { signal });
+  const res = BASE ? await fetch(request) : await addon.handle(request);
   const ms = Date.now() - started;
   const text = await res.text();
   let body = null;
@@ -47,17 +65,16 @@ async function auditCatalog(catalog, extraSegment, label, { mustHaveItems = true
   return r.body?.metas || [];
 }
 
-for (const catalog of manifest.catalogs) {
+await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
   const extras = catalog.extra || [];
   const genre = extras.find((e) => e.name === "genre");
   const search = extras.find((e) => e.name === "search");
   const hasSkip = extras.some((e) => e.name === "skip");
   if (search) {
-    for (const q of catalog.type === "movie" ? ["batman", "الكلاب"] : ["one piece", "حب"]) {
-      await auditCatalog(catalog, `search=${enc(q)}`, `${catalog.id} search "${q}"`);
-    }
+    await mapLimit(catalog.type === "movie" ? ["batman", "الكلاب"] : ["one piece", "حب"], 2,
+      (q) => auditCatalog(catalog, `search=${enc(q)}`, `${catalog.id} search "${q}"`));
     await auditCatalog(catalog, `search=${enc("zzqxqzzxq")}`, `${catalog.id} search no-result`, { mustHaveItems: false });
-    continue;
+    return;
   }
   if (genre) {
     // Year options: audit recent years plus a sample of older ones.
@@ -105,49 +122,49 @@ for (const catalog of manifest.catalogs) {
     const overlap = next.filter((m) => first.some((f) => f.id === m.id)).length;
     check(`${catalog.id} page 2 distinct`, overlap === 0, `${overlap} repeated`);
   }
-}
+});
 
 // Meta: sample up to 2 items from each catalog (deduped), plus known titles.
 // One Piece first: >1000 episodes including episode 0.
 const metaIds = [["cbx_21105", "series"], ...[...metaSamples.entries()].filter(([id]) => id !== "cbx_21105")].slice(0, Number(process.env.AUDIT_MAX_META || 120));
 let metaOk = 0;
-for (const [id, type] of metaIds) {
+await mapLimit(metaIds, AUDIT_CONCURRENCY, async ([id, type]) => {
   const r = await call(`/meta/${type}/${enc(id)}.json`);
   const problems = r.status === 200 ? validateMetaResponse(r.body, type, id) : [`HTTP ${r.status} ${JSON.stringify(r.body)}`];
   if (type === "series" && r.status === 200 && !(r.body.meta.videos || []).length) problems.push("series without episodes");
   if (problems.length) check(`meta ${type}/${id}`, false, problems.slice(0, 5).join("; "));
   else metaOk++;
-}
+});
 check(`meta samples`, metaOk === metaIds.length, `${metaOk}/${metaIds.length} valid`);
 
 // Seasons hidden from non-Iraqi IPs must still be listed (verified minimum counts).
-for (const [id, name, minSeasons] of [["cbx_21315", "Breaking Bad", 5], ["cbx_16789", "Supernatural", 15], ["cbx_14413", "The Simpsons", 30], ["cbx_17094", "Peaky Blinders", 5]]) {
+await mapLimit([["cbx_21315", "Breaking Bad", 5], ["cbx_16789", "Supernatural", 15], ["cbx_14413", "The Simpsons", 30], ["cbx_17094", "Peaky Blinders", 5]], AUDIT_CONCURRENCY, async ([id, name, minSeasons]) => {
   const r = await call(`/meta/series/${id}.json`);
   const seasons = new Set((r.body?.meta?.videos || []).map((v) => v.season).filter((n) => n > 0));
   check(`seasons ${name}`, r.status === 200 && seasons.size >= minSeasons, `${seasons.size} seasons, ${r.ms}ms`);
-}
+});
 
 // Cast with photos (CinemaBox omits cast in cached responses).
-for (const [id, type, name] of [["cbx_21315", "series", "Breaking Bad"], ["cbx_17412", "series", "Stranger Things"], ["cbx_10040", "movie", "Fifty Shades Freed"]]) {
+await mapLimit([["cbx_21315", "series", "Breaking Bad"], ["cbx_17412", "series", "Stranger Things"], ["cbx_10040", "movie", "Fifty Shades Freed"]], AUDIT_CONCURRENCY, async ([id, type, name]) => {
   const r = await call(`/meta/${type}/${id}.json`);
   const cast = r.body?.meta?.app_extras?.cast || [];
   const photos = cast.filter((c) => c.photo).length;
   check(`cast ${name}`, cast.length > 0 && photos > 0, `${cast.length} cast, ${photos} photos`);
   const trailers = r.body?.meta?.trailers || [];
   check(`trailer ${name}`, trailers.length > 0 && trailers.every((t) => /^[A-Za-z0-9_-]{11}$/.test(t.source)), `${trailers.length} trailers`);
-}
+});
 
 // Images: posters must be small resized images that load quickly.
 {
   const r = await call("/catalog/movie/cbx-latest-movies.json");
   const posters = (r.body?.metas || []).slice(0, 5).map((m) => m.poster).filter(Boolean);
-  for (const url of posters) {
+  await mapLimit(posters, AUDIT_CONCURRENCY, async (url) => {
     const started = Date.now();
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     const bytes = (await res.arrayBuffer()).byteLength;
     const type = res.headers.get("content-type") || "";
     check(`poster image ${url.slice(0, 60)}...`, res.ok && type.startsWith("image/") && bytes < 250000, `${type} ${Math.round(bytes / 1024)}KB ${Date.now() - started}ms`);
-  }
+  });
 }
 
 const notFound = await call("/meta/movie/cbx_999999999.json");
