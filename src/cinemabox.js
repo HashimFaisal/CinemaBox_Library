@@ -102,13 +102,32 @@ export function createClient({
     collectionPage: (id, page, pageSize) =>
       get(`shows/collections/${id}/more?${qs({ page_size: pageSize, page_number: page })}`),
     async collectionAll(id) {
-      const all = [];
-      for (let page = 1; page <= MAX_COLLECTION_PAGES; page++) {
+      const first = await get(`shows/collections/${id}/more?${qs({ page_size: 100, page_number: 1 })}`);
+      const firstResults = Array.isArray(first?.results) ? first.results : [];
+      const all = [...firstResults];
+      const total = Number(first?.pagination?.total_pages);
+      if (!firstResults.length || (Number.isFinite(total) && total <= 1)) return all;
+      if (Number.isFinite(total)) {
+        // The first page tells us the bounded page count: fetch the remaining
+        // collection pages together instead of serially waiting on each one.
+        const lastPage = Math.min(MAX_COLLECTION_PAGES, Math.max(1, total));
+        const rest = await Promise.all(Array.from({ length: lastPage - 1 }, (_, i) =>
+          get(`shows/collections/${id}/more?${qs({ page_size: 100, page_number: i + 2 })}`),
+        ));
+        for (const data of rest) {
+          const results = Array.isArray(data?.results) ? data.results : [];
+          if (!results.length) break;
+          all.push(...results);
+        }
+        return all;
+      }
+      // Older responses without pagination metadata retain safe sequential
+      // stop-on-empty behavior.
+      for (let page = 2; page <= MAX_COLLECTION_PAGES; page++) {
         const data = await get(`shows/collections/${id}/more?${qs({ page_size: 100, page_number: page })}`);
         const results = Array.isArray(data?.results) ? data.results : [];
+        if (!results.length) break;
         all.push(...results);
-        const total = Number(data?.pagination?.total_pages);
-        if (!results.length || (Number.isFinite(total) && page >= total)) break;
       }
       return all;
     },
