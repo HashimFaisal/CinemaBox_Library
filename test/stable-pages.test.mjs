@@ -57,12 +57,17 @@ test("a rebuild during the hour does not shift the next page; the new build is s
     addon = createAddon({ fetchImpl: upstream(state), store: memoryStore(), selfFetch: (req) => addon.handle(req) });
     const page = async (skip) => {
       const res = await addon.handle(new Request(`https://x.dev/catalog/series/cbx-series-arabic/skip=${skip}.json`));
-      return { ids: (await res.json()).metas.map((m) => m.id), cc: res.headers.get("Cache-Control") };
+      return {
+        ids: (await res.json()).metas.map((m) => m.id),
+        cc: res.headers.get("Cache-Control"),
+        refreshTtl: res.headers.get("X-CBX-Refresh-TTL"),
+      };
     };
     const p1 = await page(0);
     assert.equal(p1.ids.length, 50);
     assert.match(p1.cc, /max-age=(\d+)/);
     assert.ok(Number(/s-maxage=(\d+)/.exec(p1.cc)[1]) <= 50 * 60, "cached until the end of the hour at most");
+    assert.equal(p1.refreshTtl, "1800", "refresh-ahead keeps the real 30-minute catalog TTL");
 
     // 10 new titles at the top, and the index is rebuilt during the same hour.
     for (let i = 0; i < 10; i++) state.list.unshift({ id: 5000 + i, type: "SERIES", title: `N${i}`, year: 2026 });
