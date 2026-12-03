@@ -29,7 +29,8 @@ export function normalizePageRows(data, type) {
 
 export function shouldStopAfterPage(data, rows, page, pageSize) {
   const totalPages = Number(data?.pagination?.total_pages);
-  if (rows.length === 0 || rows.length < pageSize) return true;
+  const rawCount = Array.isArray(data?.results) ? data.results.length : rows.length;
+  if (rawCount === 0 || rawCount < pageSize) return true;
   return Number.isInteger(totalPages) && totalPages > 0 && page >= totalPages;
 }
 
@@ -70,6 +71,7 @@ async function loadState() {
       series: { nextPage: 1, done: false, count: 0 },
     },
     metadata: { movie: 0, series: 0 },
+    metadataSaved: { movie: 0, series: 0 },
     failures: [],
     terminalErrors: [],
     startedAt: new Date().toISOString(),
@@ -178,12 +180,13 @@ async function processMetadataType(type, state) {
   const results = await mapLimit(batch, CONCURRENCY, async (row) => {
     try {
       await writeMeta(type, row);
-      return null;
+      return { saved: true };
     } catch (error) {
       return { type, id: Number(row?.id) || null, error: String(error?.message || error), attempts: 1 };
     }
   });
-  state.failures.push(...results.filter(Boolean));
+  state.metadataSaved[type] += results.filter((result) => result?.saved).length;
+  state.failures.push(...results.filter((result) => result && !result.saved));
   state.metadata[type] = Math.min(rows.length, start + batch.length);
 }
 
@@ -192,7 +195,7 @@ async function retryFailures(state) {
   const results = await mapLimit(batch, CONCURRENCY, async (failure) => {
     try {
       await writeMeta(failure.type, { id: failure.id });
-      return null;
+      return { saved: true, type: failure.type };
     } catch (error) {
       return {
         ...failure,
@@ -201,9 +204,14 @@ async function retryFailures(state) {
       };
     }
   });
-  for (const failure of results.filter(Boolean)) {
-    if (failure.attempts >= 3) state.terminalErrors.push(failure);
-    else state.failures.push(failure);
+  for (const result of results) {
+    if (result?.saved) {
+      state.metadataSaved[result.type] += 1;
+      continue;
+    }
+    if (!result) continue;
+    if (result.attempts >= 3) state.terminalErrors.push(result);
+    else state.failures.push(result);
   }
 }
 
@@ -213,7 +221,8 @@ async function writeSummary(state) {
     stage: state.stage,
     pageSize: PAGE_SIZE,
     inventory: state.inventory,
-    metadata: state.metadata,
+    metadataCursor: state.metadata,
+    metadataSaved: state.metadataSaved,
     pendingRetries: state.failures.length,
     terminalErrors: state.terminalErrors.length,
     errors: state.terminalErrors,
