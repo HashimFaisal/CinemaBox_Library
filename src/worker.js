@@ -24,7 +24,11 @@ const sharedMaxAge = (response) => {
 // True when a cached catalog is due for a rebuild (now and built in ms).
 export function dueForRefresh(response, now = Date.now()) {
   const built = Number(response.headers.get(BUILT));
-  const ttl = sharedMaxAge(response);
+  // Catalog Cache-Control may be shortened to the end of the current hour so
+  // all pages stay on one index build. That boundary is not the refresh
+  // interval: use the original catalog TTL to avoid a shrinking refresh loop.
+  const hintedTtl = Number(response.headers.get("X-CBX-Refresh-TTL"));
+  const ttl = Number.isFinite(hintedTtl) && hintedTtl > 0 ? hintedTtl : sharedMaxAge(response);
   if (!built || !ttl) return false;
   return now - built >= ttl * 1000 * (1 - REFRESH_AHEAD.fraction);
 }
