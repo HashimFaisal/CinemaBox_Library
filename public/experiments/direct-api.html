@@ -51,7 +51,7 @@ async function request(test){
    test:test.label,url:API+test.path,status:response.status,ok:response.ok,
    elapsedMs,contentType:response.headers.get("content-type"),
    responseBytes:new TextEncoder().encode(body).length,
-   json:!parseError,parseError,bodyPreview:parseError?preview(body):undefined,
+   json:!parseError,parseError,bodyPreview:(!response.ok||parseError)?preview(body):undefined,
    data
   };
  }catch(error){
@@ -106,6 +106,7 @@ async function run(which){
  for(const key of selected){
   const result=await request(tests[key]);
   result.summary=summarize(result);
+  delete result.data;
   report.results.push(result);
   show(report);
  }
