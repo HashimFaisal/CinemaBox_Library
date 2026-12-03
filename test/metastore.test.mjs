@@ -14,7 +14,8 @@ import { cachedHandle, dueForRefresh, REFRESH_AHEAD } from "../src/worker.js";
 import { memoryStore } from "../src/store.js";
 import { fakeD1, hasSqlite } from "./d1-fake.mjs";
 
-const d1test = hasSqlite ? test : test.skip;
+if (!hasSqlite) throw new Error("D1 tests require Node.js 22.13+ with node:sqlite enabled; refusing to silently skip the D1 suite.");
+const d1test = test;
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const quiet = { error() {} };
 
