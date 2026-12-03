@@ -172,9 +172,16 @@ export function imageChain(candidates, kind = "poster", finalUrl = "") {
 const IMDB_ID = /^tt[0-9]{5,}$/;
 
 // Poster URL of a verified IMDb id, or "" (never guessed: malformed ids give "").
-export function imdbPosterUrl(imdbId) {
+// BTTTR renders live trend/rating badges, but Nuvio may cache images by URL.
+// A UTC-day token changes the URL once daily, refreshing the poster without
+// generating a new image URL on every catalog request.
+const POSTER_REFRESH_DAY_MS = 24 * 60 * 60 * 1000;
+export function imdbPosterUrl(imdbId, now = Date.now()) {
   const id = typeof imdbId === "string" ? imdbId.trim() : "";
-  return IMDB_ID.test(id) ? IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id) : "";
+  if (!IMDB_ID.test(id)) return "";
+  const base = IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id);
+  const day = Math.floor(now / POSTER_REFRESH_DAY_MS);
+  return `${base}?t=${day}`;
 }
 
 // Central poster source for every catalog card (catalogs.js) and every title
