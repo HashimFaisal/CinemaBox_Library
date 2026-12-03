@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { packRecord, unpackRecord } from "../src/records.js";
 import { createMetaStore, metaRecord } from "../src/metastore.js";
-import { REFRESH_AHEAD, scheduleRefresh } from "../src/worker.js";
+import { dueForRefresh, REFRESH_AHEAD, scheduleRefresh } from "../src/worker.js";
 import { fakeD1, hasSqlite } from "./d1-fake.mjs";
 
 test("record compression compares packed text against UTF-8 JSON bytes", async () => {
@@ -44,6 +44,23 @@ d1test("an expired metadata read deletes the page and its parts immediately", as
   assert.equal(await store.get("movie", 9901, now), null);
   assert.equal(d1.rows("SELECT COUNT(*) AS n FROM meta_store WHERE type = 'movie' AND cbx = 9901")[0].n, 0);
   assert.equal(d1.rows("SELECT COUNT(*) AS n FROM meta_parts WHERE type = 'movie' AND cbx = 9901")[0].n, 0);
+});
+
+
+test("hour-boundary cache TTL does not trigger a shrinking refresh-ahead loop", () => {
+  const built = 1_800_000;
+  const response = new Response("catalog", {
+    headers: {
+      "Cache-Control": "public, max-age=60, s-maxage=60",
+      "X-CBX-Built": String(built),
+      "X-CBX-Refresh-TTL": "1800",
+    },
+  });
+
+  // At the old 90%-of-60s threshold, the cache was refreshed again and again
+  // as epochLeft shrank. The real catalog TTL is 30 minutes, not 60 seconds.
+  assert.equal(dueForRefresh(response, built + 55_000), false);
+  assert.equal(dueForRefresh(response, built + 1_620_000), true);
 });
 
 test("refresh-ahead queues a fourth due catalog and starts it when a slot frees", async () => {
