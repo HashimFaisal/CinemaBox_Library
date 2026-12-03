@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تجربة اتصال CinemaBox المباشر</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101512;color:#eef5ef}
+body{max-width:850px;margin:32px auto;padding:0 16px}
+h1{font-size:1.5rem}p{color:#bdc9bf;line-height:1.7}
+button{border:0;border-radius:10px;padding:12px 16px;margin:5px;background:#237b4b;color:white;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#19231c;border:1px solid #35453a;border-radius:12px;padding:14px;min-height:120px}
+small{color:#a8b8ac}.ok{color:#70e39a}.bad{color:#ff9a9a}
+</style>
+</head>
+<body>
+<h1>اختبار الاتصال المباشر بـ CinemaBox API</h1>
+<p>هذه صفحة اختبار فقط على فرع تجريبي. ترسل طلبات قراءة إلى CinemaBox مباشرة من المتصفح، ولا تستخدم Cloudflare Function أو KV أو D1 لمعالجة هذه الطلبات. لا تغيّر بيانات ولا إعدادات.</p>
+<p><small>إذا ظهر خطأ CORS فهذا يعني أن المتصفح منع القراءة من هذا النطاق. هذا الاختبار لا يثبت وحده سلوك تطبيق Nuvio الأصلي على Android، لأن قيود المتصفح تختلف عن طلبات التطبيق native.</small></p>
+<div>
+<button id="home">اختبر الرئيسية</button>
+<button id="search">اختبر البحث</button>
+<button id="details">اختبر التفاصيل (603)</button>
+<button id="all">شغّل الكل</button>
+</div>
+<pre id="out">جاهز. اضغط أحد أزرار الاختبار.</pre>
+<script type="module">
+const API="https://pucinema.albox.co/api/v4";
+const out=document.querySelector("#out");
+const write=(s)=>{out.textContent=s};
+async function request(label,path){
+ const started=performance.now();
+ try{
+  const response=await fetch(API+path,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{Accept:"application/json"}});
+  const elapsed=Math.round(performance.now()-started);
+  const text=await response.text();
+  let data;try{data=JSON.parse(text)}catch{throw new Error(label+": استجابة ليست JSON (HTTP "+response.status+")")}
+  if(!response.ok)throw new Error(label+": HTTP "+response.status);
+  return {label,elapsed,data,bytes:new TextEncoder().encode(text).length};
+ }catch(error){
+  const msg=String(error?.message||error);
+  if(error instanceof TypeError||/Failed to fetch|NetworkError|CORS/i.test(msg))
+   throw new Error(label+": فشل fetch من المتصفح؛ قد يكون CORS أو حجب شبكة. "+msg);
+  throw error;
+ }
+}
+function toMeta(item){
+ const type=String(item.type||"").toUpperCase()==="SERIES"?"series":"movie";
+ const meta={id:"cbx_"+item.id,type,name:String(item.title||"").trim()};
+ if(item.year)meta.releaseInfo=String(item.year);
+ if(item.style?.image)meta.poster=item.style.image;
+ if(item.description)meta.description=item.description;
+ return meta;
+}
+async function run(which){
+ write("جارٍ الاختبار...");
+ const tests=[];
+ if(which==="home"||which==="all")tests.push(["الرئيسية","/home"]);
+ if(which==="search"||which==="all")tests.push(["البحث","/search?page_size=5&page_number=1&type=MOVIE"]);
+ if(which==="details"||which==="all")tests.push(["التفاصيل","/shows/shows/dynamic/603"]);
+ const results=[];
+ for(const [label,path] of tests){
+  const r=await request(label,path);
+  let summary;
+  if(label==="الرئيسية")summary={sections:Array.isArray(r.data.sections)?r.data.sections.length:0,firstSection:r.data.sections?.[0]?.title||null,firstSectionItems:r.data.sections?.[0]?.data?.length||0};
+  if(label==="البحث"){
+   const metas=(r.data.results||[]).map(toMeta);
+   summary={results:r.data.results?.length||0,totalPages:r.data.pagination?.total_pages||null,firstMeta:metas[0]||null,validNuvioMeta:!!(metas[0]?.id&&metas[0]?.type&&metas[0]?.name)};
+  }
+  if(label==="التفاصيل")summary={hasPostInfo:!!r.data.post_info,title:r.data.post_info?.title||null,sections:r.data.sections?.length||0,genres:r.data.post_info?.genres||[]};
+  results.push({test:label,status:"HTTP 200",elapsedMs:r.elapsed,responseBytes:r.bytes,summary});
+ }
+ write(JSON.stringify({origin:location.origin,api:API,tests:results,note:"نجاح المتصفح لا يعني أن API يدعم جميع وظائف المكتبة. نحتاج بعد ذلك مقارنة تفاصيل المواسم والحلقات والصور."},null,2));
+}
+for(const id of ["home","search","details"])document.getElementById(id).addEventListener("click",()=>run(id).catch(e=>write("فشل الاختبار:\n"+e.message)));
+document.getElementById("all").addEventListener("click",()=>run("all").catch(e=>write("فشل الاختبار:\n"+e.message)));
+</script>
+</body>
+</html>
