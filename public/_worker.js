@@ -1,7 +1,8 @@
 import worker from "../src/worker.js";
 
-// Cloudflare Pages Advanced mode: this is the sole request entry point. Pages
-// Functions and _routes.json are intentionally not used with this worker.
+// Cloudflare Pages Advanced mode: this is the sole production request entry point.
+// The legacy Pages Functions and _routes.json files are retained for local/dev
+// workflows; production deploys only the public directory and uses this worker.
 // This entry point owns routing, avoiding SPA fallback
 // for addon endpoints such as /manifest.json. Static site files are delegated
 // to the Pages ASSETS binding; all addon/API paths go to the addon worker.
