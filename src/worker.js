@@ -47,21 +47,25 @@ async function build(request, env, ctx, cache, key) {
   return response;
 }
 
-// One drain promise is registered with waitUntil. It keeps taking queued jobs
-// as slots become free, including jobs added while an earlier rebuild is in
-// flight. A key can be active or queued only once in this isolate.
+// Start queued work immediately whenever a slot is available. The drain
+// promise remains registered with waitUntil until both active and queued work
+// finish, so jobs added during a rebuild are included as well.
+function startQueuedRefreshes() {
+  while (refreshing.size < REFRESH_AHEAD.maxConcurrent && refreshQueue.size) {
+    const [id, run] = refreshQueue.entries().next().value;
+    refreshQueue.delete(id);
+    const task = Promise.resolve()
+      .then(run)
+      .catch(() => {})
+      .finally(() => refreshing.delete(id));
+    refreshing.set(id, task);
+  }
+}
+
 async function drainRefreshQueue() {
   try {
     while (refreshQueue.size || refreshing.size) {
-      while (refreshing.size < REFRESH_AHEAD.maxConcurrent && refreshQueue.size) {
-        const [id, run] = refreshQueue.entries().next().value;
-        refreshQueue.delete(id);
-        const task = Promise.resolve()
-          .then(run)
-          .catch(() => {})
-          .finally(() => refreshing.delete(id));
-        refreshing.set(id, task);
-      }
+      startQueuedRefreshes();
       if (refreshing.size) await Promise.race(refreshing.values());
     }
   } finally {
@@ -77,6 +81,8 @@ export function scheduleRefresh(id, run, ctx) {
     const drain = drainRefreshQueue();
     refreshDrain = drain;
     ctx.waitUntil(drain);
+  } else {
+    startQueuedRefreshes();
   }
   return true;
 }
