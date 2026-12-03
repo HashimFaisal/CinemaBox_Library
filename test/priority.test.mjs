@@ -13,7 +13,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon } from "../src/addon.js";
-import { ENRICH } from "../src/config.js";
+import { ENRICH, IMDB_POSTER_TEMPLATE } from "../src/config.js";
+const posterUrl = (id) => `${IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id)}?t=${Math.floor(Date.now() / 86400000)}`;
 import { memoryStore } from "../src/store.js";
 import { validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 import { fakeCinemaBox, fakeSources } from "./enrich-fakes.mjs";
@@ -84,7 +85,7 @@ test("2. movie on OMDb only: linked on OMDb with the same rules, OMDb data takes
   assert.equal(m.name, "Desert Echoes");
   assert.equal(story(m), "\u202AA sound engineer records the desert and hears a voice from the past.\u202C");
   assert.ok(!m.description.includes("وصف CinemaBox"));
-  assert.equal(m.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt7700001.jpg");
+  assert.equal(m.poster, posterUrl("tt7700001"));
   assert.deepEqual(m.genres, ["Drama", "Thriller"]);
   assert.equal(m.imdbRating, "7.1");
   assert.equal(m.imdb_id, "tt7700001");
@@ -154,7 +155,7 @@ test("3b. title TMDB lists under another name: OMDb link, then TMDB through the 
   assert.equal(m.name, "القطار الأخير");
   assert.equal(story(m), "نبذة عربية للقطار");
   assert.equal(m.imdbRating, "6.8");
-  assert.equal(m.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt7700002.jpg");
+  assert.equal(m.poster, posterUrl("tt7700002"));
   assert.match(m.description, /الميزانية: \$2,000,000/);
 });
 
@@ -234,7 +235,7 @@ test("6. complete CinemaBox data never blocks the enrichment", async () => {
   // ...and the enrichment still replaces each one it has.
   const m = (await get("/meta/movie/cbx_3413.json")).body.meta;
   assert.notEqual(m.name, plain.name);
-  assert.equal(m.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt4154796.jpg");
+  assert.equal(m.poster, posterUrl("tt4154796"));
   assert.equal(m.background, "https://image.tmdb.org/t/p/w1280/endgame_b.jpg");
   assert.equal(m.logo, "https://image.tmdb.org/t/p/w500/logo_en.png", "PNG logo (the Arabic one is SVG)");
   assert.ok(!m.description.includes("وصف سينمابوكس"));

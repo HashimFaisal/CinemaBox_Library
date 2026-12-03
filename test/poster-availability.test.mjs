@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon } from "../src/addon.js";
-import { ENRICH, POSTER_CHECK } from "../src/config.js";
+import { ENRICH, IMDB_POSTER_TEMPLATE, POSTER_CHECK } from "../src/config.js";
 import { annotateLinks, posterAvailability, probePoster } from "../src/posters.js";
 import { createRegistry, storeRegistry } from "../src/registry.js";
 import { memoryStore } from "../src/store.js";
@@ -16,6 +16,7 @@ ENRICH.imdbLookupWaitMs = 400;
 ENRICH.tmdbTimeoutMs = 250;
 ENRICH.omdbTimeoutMs = 250;
 const ENV = { TMDB_API_KEY: "test-key", OMDB_API_KEY: "omdb-key" };
+const posterUrl = (id, now = Date.now()) => `${IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id)}?t=${Math.floor(now / 86400000)}`;
 const d1test = hasSqlite ? test : test.skip;
 
 // Fake BTTTR: answers like the real service (checked live): 200 image/webp,
@@ -106,7 +107,7 @@ test("title page: BTTTR poster when it has an image", async () => {
   const btttr = fakeBtttr();
   const { get } = setup(btttr);
   const { body } = await get("/meta/movie/cbx_3413.json");
-  assert.equal(body.meta.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt4154796.jpg");
+  assert.equal(body.meta.poster, posterUrl("tt4154796"));
 });
 
 test("title page: library poster when BTTTR has no image for the IMDb id", async () => {
@@ -131,7 +132,7 @@ test("series page: episodes are the same with or without the IMDb poster", async
   const withImage = (await setup(fakeBtttr()).get("/meta/series/cbx_21315.json")).body.meta;
   const tt = withImage.imdb_id;
   const without = (await setup(fakeBtttr({ missing: [tt] })).get("/meta/series/cbx_21315.json")).body.meta;
-  assert.equal(withImage.poster, `https://btttr.cc/poster-q/imdb/poster-default/${tt}.jpg`);
+  assert.equal(withImage.poster, posterUrl(tt));
   assert.ok(!String(without.poster || "").includes("btttr.cc"), "no BTTTR poster (this fake series has no library image)");
   const { poster: _a, posterShape: _c, ...restA } = withImage;
   const { poster: _b, posterShape: _d, ...restB } = without;
@@ -146,7 +147,7 @@ test("catalog: linked card uses BTTTR only when it has an image", async () => {
     const card = metas.find((m) => m.id === "tt4154796");
     assert.ok(card, "linked card");
     assert.ok(card.poster, "card has a poster");
-    assert.equal(card.poster === "https://btttr.cc/poster-q/imdb/poster-default/tt4154796.jpg", expectBtttr);
+    assert.equal(card.poster === posterUrl("tt4154796"), expectBtttr);
     if (!expectBtttr) assert.ok(!card.poster.includes("btttr.cc"), "library poster");
   }
 });
