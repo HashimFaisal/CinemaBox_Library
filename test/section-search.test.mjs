@@ -332,9 +332,9 @@ test("section search fetches known remaining pages concurrently", async () => {
         results: all.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
       }), { status: 200 });
     }
-    const match = /\\/shows\\/shows\\/dynamic\\/(\\d+)$/.exec(u.pathname);
-    if (match) {
-      const id = Number(match[1]);
+    const prefix = "/shows/shows/dynamic/";
+    if (u.pathname.includes(prefix)) {
+      const id = Number(u.pathname.slice(u.pathname.lastIndexOf("/") + 1));
       return new Response(JSON.stringify({
         post_info: { id, type: "MOVIE", title: `Love ${id}`, release_date: String(Date.UTC(2020, 0, 1)) },
         sections: [],
