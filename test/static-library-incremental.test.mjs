@@ -21,7 +21,8 @@ test("pagination stops on empty, short, or final declared page", () => {
   assert.equal(shouldStopAfterPage({ pagination: { total_pages: 10 } }, [], 1, 100), true);
   assert.equal(shouldStopAfterPage({}, [{ id: 1 }], 1, 100), true);
   assert.equal(shouldStopAfterPage({ pagination: { total_pages: 4 } }, Array(100).fill({}), 4, 100), true);
-  assert.equal(shouldStopAfterPage({ pagination: { total_pages: 4 } }, Array(100).fill({}), 3, 100), false);
+  assert.equal(shouldStopAfterPage({ pagination: { total_pages: 4 }, results: Array(100).fill({}) }, Array(100).fill({}), 3, 100), false);
+  assert.equal(shouldStopAfterPage({ results: Array(100).fill({}) }, [{ id: 1 }], 3, 100), false);
 });
 
 test("inventory removes duplicate and invalid ids without mixing types", () => {
