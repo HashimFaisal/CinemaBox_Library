@@ -348,3 +348,15 @@ test("section search fetches known remaining pages concurrently", async () => {
   assert.deepEqual(requestedPages.sort((a, b) => a - b), [1, 2, 3]);
   assert.ok(maxActive >= 2, `remaining search pages should overlap (max concurrency: ${maxActive})`);
 });
+
+
+test("cold ranked-row search returns immediately and caches the provisional row briefly", async () => {
+  const details = { 1: { type: "MOVIE", year: 2025 }, 2: { type: "MOVIE", year: 2024 } };
+  const list = [item(1, "MOVIE", "Love Horror", 2025), item(2, "MOVIE", "Love Mystery", 2024)];
+  const addon = addonFor(upstream({ "MOVIE|gHorror|views": list, "MOVIE|all": list }, details));
+  const started = Date.now();
+  const response = await addon.handle(new Request("https://x.dev/catalog/movie/cbx-popular-horror/search=love.json"));
+  assert.equal(response.status, 200);
+  assert.ok(Date.now() - started < 1000, "cold index must not hold the search request");
+  assert.match(response.headers.get("cache-control"), /s-maxage=15\\b/);
+});
