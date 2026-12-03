@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { createClient } from "../src/cinemabox.js";
+import { withTransientRetry } from "./retry-transient.mjs";
 import { buildVideos, extractSeasons, toCatalogItems, toMeta } from "../src/mappers.js";
 
 const OUT = new URL("../static-library/", import.meta.url);
@@ -35,14 +36,14 @@ async function list(type) {
 async function metadata(type, row) {
   const id = Number(row?.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`invalid_${type}_id`);
-  const details = await client.details(id);
+  const details = await withTransientRetry(() => client.details(id));
   if (!details?.post_info || Number(details.post_info.id) !== id) throw new Error(`invalid_details_${id}`);
   let videos = [];
   let seasons = [];
   if (type === "series") {
     seasons = extractSeasons(details);
     const seasonPayloads = await mapLimit(seasons, 2, async (season) => {
-      const payload = await client.seasonPlayer(season.id);
+      const payload = await withTransientRetry(() => client.seasonPlayer(season.id));
       return { season, episodes: Array.isArray(payload?.episodes) ? payload.episodes : [] };
     });
     videos = buildVideos(`cbx_${id}`, seasonPayloads);
