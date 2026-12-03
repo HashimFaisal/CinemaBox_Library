@@ -1,7 +1,7 @@
 // Live search latency benchmark against the deployed Nuvio addon.
 // Compares unique-URL requests (to reduce edge-cache reuse) with repeated identical
 // requests (warm-cache behavior). Unique URLs do not guarantee an origin-cold cache.
-const BASE = (process.env.ADDON_URL || "https://cinemabox-library.pages.dev").replace(/\\/+$/, "");
+const BASE = (process.env.ADDON_URL || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
 const samples = [
   ["movie", "cbx-search-movies", "The Godfather"],
   ["movie", "cbx-search-movies", "Interstellar"],
