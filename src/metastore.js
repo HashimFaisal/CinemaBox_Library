@@ -205,7 +205,25 @@ export function createMetaStore(db) {
           db.prepare("SELECT part, data FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
         ]);
         const row = head?.results?.[0];
-        if (!row || Number(row.expires_at) * 1000 <= now) return null;
+        if (!row) return null;
+        if (Number(row.expires_at) * 1000 <= now) {
+          const id = Number(cbx);
+          const expiredAt = Math.floor(now / 1000);
+          // Delete parts first, but only while the parent is still expired.
+          // The predicate also protects a row refreshed between the initial
+          // read and this cleanup batch.
+          try {
+            await db.batch([
+              db.prepare(
+                "DELETE FROM meta_parts WHERE type = ? AND cbx = ? AND EXISTS (SELECT 1 FROM meta_store WHERE type = ? AND cbx = ? AND expires_at <= ?)",
+              ).bind(type, id, type, id, expiredAt),
+              db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ? AND expires_at <= ?").bind(type, id, expiredAt),
+            ]);
+          } catch {
+            // Upkeep remains the fallback if read-time cleanup is unavailable.
+          }
+          return null;
+        }
         const core = await unpackRecord(row.data);
         const parts = await unpackParts(rest?.results);
         if (!core || !parts) return null;
