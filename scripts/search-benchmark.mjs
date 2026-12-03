@@ -59,3 +59,43 @@ for (const mode of ["unique-key", "warm-repeat"]) {
     console.log(`SUMMARY mode=${mode} group=${group}: p50=${percentile(times, 0.50)}ms p95=${percentile(times, 0.95)}ms max=${times.at(-1) || 0}ms min=${times[0] || 0}ms samples=${rows.length} successful=${ok.length} result-counts=${counts.join(",")}`);
   }
 }
+
+
+// Simulate Nuvio's search screen: it requests every catalog that advertises
+// a search extra at once. The single-catalog samples above cannot expose
+// contention or a slow row holding up the screen.
+async function screenFanout(mode, round, query = "The") {
+  const manifestResponse = await fetch(`${BASE}/manifest.json`, { signal: AbortSignal.timeout(35000) });
+  if (!manifestResponse.ok) throw new Error(`manifest HTTP ${manifestResponse.status}`);
+  const manifest = await manifestResponse.json();
+  const catalogs = (manifest.catalogs || []).filter((c) =>
+    Array.isArray(c.extra) && c.extra.some((e) => e.name === "search"),
+  );
+  const suffix = mode === "unique-key" ? `screen-${round}-${Date.now()}` : "screen-warm";
+  const started = performance.now();
+  const rows = await Promise.all(catalogs.map(async (c) => {
+    const path = `${BASE}/catalog/${c.type}/${c.id}/search=${encodeURIComponent(query)}.json`;
+    const t = performance.now();
+    try {
+      const response = await fetch(`${path}?bench=${suffix}`, { signal: AbortSignal.timeout(35000) });
+      const body = await response.json().catch(() => null);
+      return { catalog: c.id, ms: Math.round(performance.now() - t), status: response.status, results: body?.metas?.length ?? 0 };
+    } catch (error) {
+      return { catalog: c.id, ms: Math.round(performance.now() - t), status: 0, results: 0, error: error.name };
+    }
+  }));
+  const elapsed = Math.round(performance.now() - started);
+  const times = rows.map((r) => r.ms).sort((a, b) => a - b);
+  const failed = rows.filter((r) => r.status !== 200);
+  const slowest = [...rows].sort((a, b) => b.ms - a.ms).slice(0, 5);
+  console.log(JSON.stringify({
+    mode, group: "full Nuvio search-screen fanout", round, query,
+    catalogs: rows.length, elapsed, p50: percentile(times, 0.50),
+    p95: percentile(times, 0.95), max: times.at(-1) || 0,
+    failed: failed.length, slowest,
+  }));
+}
+const screenRounds = Math.max(1, Math.min(10, Number(process.env.SEARCH_SCREEN_ROUNDS || 5)));
+for (let round = 1; round <= screenRounds; round++) await screenFanout("unique-key", round);
+await screenFanout("warm-repeat", 0);
+for (let round = 1; round <= screenRounds; round++) await screenFanout("warm-repeat", round);
