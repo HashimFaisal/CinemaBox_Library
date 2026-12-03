@@ -1,30 +1,28 @@
 # GitHub Static Library Experiment
 
-This prototype lives only on `experiment/github-static-library`; it does not change `main`, Cloudflare settings, production deployments, or the existing addon.
+This prototype lives only on `experiment/github-static-library`. It does not change `main`, Cloudflare settings, production deployments, or the existing addon.
 
-## Current prototype
-- `scripts/build-static-library.mjs` fetches the latest 30 movies and 30 series from the CinemaBox API.
-- It reuses the existing CinemaBox client and Stremio mappers.
-- It writes a static manifest, two catalog JSON files, and one metadata JSON file per title.
-- Series metadata includes season and episode video entries from the CinemaBox season-player endpoint.
-- `test/static-library.test.mjs` covers catalog IDs, movie metadata, series seasons, and episode numbering.
-- `.github/workflows/static-library-sync.yml` runs syntax checks and the full test suite, then generates a snapshot. It is isolated from the production deploy workflow.
+## What is included
 
-## Static URL shape
-Once the generated files exist, the manifest is intended to be read from:
+- The manifest exposes the **25 primary home sections** defined by `HOME_CATALOGS` in `src/config.js`, reusing the same section IDs, labels, types, CinemaBox category/genre filters, and collection IDs as the main addon.
+- Sections include trending, recently added, latest movies/series, Arabic, Ramadan, Turkish, Asian, foreign, Indian, genre/popular, anime, animation, cartoon, Marvel, Top 250, documentaries, and TV programs.
+- Mixed rows retain each result's actual `movie` or `series` type and preserve the main addon's alternating/ranked behavior.
+- The sync writes one catalog JSON per section and includes section-only titles in the metadata queue, so published cards can resolve to static metadata.
+- Movie and series metadata reuse the existing CinemaBox client and Stremio/Nuvio mappers. Series metadata includes season and episode video entries.
 
-`https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/experiment/github-static-library/static-library/manifest.json`
+## Static limits
 
-The add-on then resolves static paths under `static-library/`, for example `catalog/movie/static-latest-movies.json` and `meta/series/cbx_ID.json`. Raw GitHub hosting, CORS, MIME handling, and Nuvio path resolution still require real-device verification.
+- This is a periodic snapshot, not a live API. List sections are capped at the first three upstream pages per sync; collections are capped at six pages.
+- Search, live pagination/skip, Discover option selection, year filters, row genre filters, and personalized home-row configuration are not implemented by the static files. Those remain in the primary Cloudflare addon.
+- Streams are not snapshotted; playback still requires the existing on-demand stream addon.
+- Raw GitHub hosting, CORS/MIME behavior, Nuvio route resolution, image delivery, and playback must be tested in Nuvio before considering a user-facing switch.
 
-## Known limits
-- This is a first snapshot: 30 latest movies and 30 latest series only.
-- Search, dynamic pagination, personalized configuration, and the full set of existing catalog categories are not included yet.
-- The prototype is not a production replacement until Nuvio successfully opens the manifest, catalog pages, movie metadata, series episodes, and search behavior.
-- GitHub is the sync source and static file host here; it is not being used as a live database or per-user write API.
+## Workflow
+
+GitHub Actions processes the inventory, home sections, and metadata in resumable batches. The static branch is the only sync target. The draft PR must remain unmerged until all acceptance checks pass.
 
 ## Safety
+
 - No changes to `main`.
 - No Cloudflare configuration, secrets, bindings, or production deployment changes.
 - No production deployment is triggered by this branch or draft PR.
-- Keep this PR draft and do not merge until all acceptance tests pass.
