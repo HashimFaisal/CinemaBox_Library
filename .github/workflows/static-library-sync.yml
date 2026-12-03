@@ -10,22 +10,10 @@ on:
       - 'test/static-library.test.mjs'
       - 'experiments/github-static-library/**'
       - '.github/workflows/static-library-sync.yml'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'scripts/build-static-library.mjs'
-      - 'src/**'
-      - 'test/static-library.test.mjs'
-      - '.github/workflows/static-library-sync.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
-
-concurrency:
-  group: static-library-preview
-  cancel-in-progress: false
 
 jobs:
   build:
@@ -48,7 +36,6 @@ jobs:
           STATIC_PAGE_SIZE: '30'
         run: node scripts/build-static-library.mjs
       - name: Commit generated snapshot
-        if: github.event_name != 'pull_request'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
