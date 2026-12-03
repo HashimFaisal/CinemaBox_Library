@@ -33,9 +33,9 @@ class Statement {
     this.d1.check(this.sql);
     // node:sqlite has no columns(): infer whether the statement returns rows.
     // Normalize D1's numbered positional placeholders for node:sqlite.
-    const sql = this.sql.replace(/\\?\\d+/g, "?");
+    const sql = this.sql.replace(/\?\d+/g, "?");
     const stmt = this.d1.db.prepare(sql);
-    if (/^\\s*(select|with|pragma)\\b/i.test(sql) || /\\breturning\\b/i.test(sql)) {
+    if (/^\s*(select|with|pragma)\b/i.test(sql) || /\breturning\b/i.test(sql)) {
       return stmt.all(...this.params).map((r) => ({ ...r }));
     }
     stmt.run(...this.params);
