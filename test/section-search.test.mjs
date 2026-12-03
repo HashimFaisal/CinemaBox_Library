@@ -360,3 +360,45 @@ test("cold ranked-row search returns immediately and caches the provisional row 
   assert.ok(Date.now() - started < 1000, "cold index must not hold the search request");
   assert.ok(response.headers.get("cache-control").includes("s-maxage=15"));
 });
+
+
+test("collection search fetches known remaining collection pages concurrently", async () => {
+  const requested = [];
+  let active = 0;
+  let maxActive = 0;
+  const members = Array.from({ length: 201 }, (_, i) => ({ id: i + 1, type: "MOVIE", title: `Member ${i + 1}` }));
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search")) {
+      return new Response(JSON.stringify({
+        pagination: { current_page: 1, total_pages: 1 },
+        results: [{ id: 1, type: "MOVIE", title: "Love", year: 2020 }],
+      }), { status: 200 });
+    }
+    const collection = /\/shows\/collections\/19\/more$/.test(u.pathname);
+    if (collection) {
+      const pageNumber = Number(u.searchParams.get("page_number"));
+      requested.push(pageNumber);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active--;
+      const pageSize = Number(u.searchParams.get("page_size"));
+      return new Response(JSON.stringify({
+        pagination: { current_page: pageNumber, total_pages: 3 },
+        results: members.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+      }), { status: 200 });
+    }
+    const match = /\/shows\/shows\/dynamic\/(\d+)$/.exec(u.pathname);
+    if (match) return new Response(JSON.stringify({
+      post_info: { id: Number(match[1]), type: "MOVIE", title: "Love", release_date: String(Date.UTC(2020, 0, 1)) },
+      sections: [],
+    }), { status: 200 });
+    return new Response("not found", { status: 404 });
+  };
+  const addon = createAddon({ fetchImpl, store: memoryStore() });
+  const metas = await page(addon, "movie", "cbx-col-top250", "search=Love");
+  assert.deepEqual(metas.map((m) => m.id), ["cbx_1"]);
+  assert.deepEqual(requested.sort((a, b) => a - b), [1, 2, 3]);
+  assert.ok(maxActive >= 2, `remaining collection pages should overlap (max concurrency: ${maxActive})`);
+});
