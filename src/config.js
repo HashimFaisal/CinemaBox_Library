@@ -520,6 +520,7 @@ export const CACHE = {
   manifest: 3600,
   catalog: 1800,
   search: 600,
+  searchPartial: 15,
   meta: 3600,
   metaPartial: 120,
   // Apps (Nuvio) keep a series page only briefly, so seasons sent by the
