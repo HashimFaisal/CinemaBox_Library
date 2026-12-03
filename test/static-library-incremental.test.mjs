@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { filterStaticRows, mergeStaticRows, normalizePageRows, shouldStopAfterPage, uniqueRows } from "../scripts/build-static-library-incremental.mjs";
+import { HOME_CATALOGS } from "../src/config.js";
 
 test("inventory keeps only the requested CinemaBox type", () => {
   const rows = normalizePageRows({
@@ -62,4 +63,12 @@ test("static section filtering keeps only its type, removes duplicates, and appl
     { id: 1, type: "MOVIE", year: 2026 },
   ], "movie", { years: 3 }, new Date("2026-12-03T00:00:00Z"));
   assert.deepEqual(rows.map((row) => row.id), [1]);
+});
+
+
+test("static manifest source preserves every primary home catalog id exactly once", () => {
+  const ids = HOME_CATALOGS.map((catalog) => catalog.id);
+  assert.ok(ids.length > 2);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(HOME_CATALOGS.every((catalog) => ["movie", "series"].includes(catalog.type)));
 });
