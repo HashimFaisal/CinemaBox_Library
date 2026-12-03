@@ -15,7 +15,7 @@ test("home catalog snapshots use the exact Nuvio catalog route", () => {
 test("static home aliases do not advertise pagination, while original IDs remain dynamic in Discover", () => {
   const manifest = buildManifest("https://library.test", { staticHome: true });
   const snapshot = manifest.catalogs.find((item) => item.id === "cbx-home-trending");
-  const dynamic = manifest.catalogs.find((item) => item.id === "cbx-trending");
+  const dynamic = manifest.catalogs.find((item) => item.id === "cbx-latest-movies");
   assert.ok(snapshot);
   assert.deepEqual(snapshot.extra, []);
   assert.ok(dynamic);
