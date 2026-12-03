@@ -37,15 +37,15 @@ test("configured manifests retain the original paginated home catalog IDs", () =
 test("snapshot routes exclude only exact static pages and preserve existing rules", () => {
   const current = { version: 1, include: ["/*"], exclude: ["/", "/index.html"] };
   const next = withSnapshotRoutes(current, [
-    "/catalog/movie/cbx-latest-movies.json",
-    "/catalog/series/cbx-latest-series.json",
-    "/catalog/movie/cbx-latest-movies.json",
+    "/catalog/movie/cbx-home-latest-movies.json",
+    "/catalog/series/cbx-home-latest-series.json",
+    "/catalog/movie/cbx-home-latest-movies.json",
   ]);
   assert.deepEqual(next.include, ["/*"]);
   assert.deepEqual(next.exclude, [
     "/",
-    "/catalog/movie/cbx-latest-movies.json",
-    "/catalog/series/cbx-latest-series.json",
+    "/catalog/movie/cbx-home-latest-movies.json",
+    "/catalog/series/cbx-home-latest-series.json",
     "/index.html",
   ]);
 });
@@ -60,6 +60,20 @@ test("Pages Functions router remains enabled and Advanced Mode worker is absent"
   const routes = JSON.parse(readFileSync(new URL("../public/_routes.json", import.meta.url), "utf8"));
   assert.deepEqual(routes.include, ["/*"]);
   assert.ok(routes.exclude.includes("/"));
+});
+
+test("home alias falls back to the original dynamic resolver before its static file is deployed", async () => {
+  const calls = [];
+  const addon = createAddon({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return Response.json({ pagination: { current_page: 1, total_pages: 0 }, results: [] });
+    },
+  });
+  const response = await addon.handle(new Request("https://library.test/catalog/movie/cbx-home-latest-movies.json"));
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray((await response.json()).metas));
+  assert.equal(calls.length, 1);
 });
 
 test("snapshot refresh route is admin-only and uses the live catalog resolver", async () => {
