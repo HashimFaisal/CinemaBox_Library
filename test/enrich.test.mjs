@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { ENRICH, SMART_SEARCH } from "../src/config.js";
+import { IMDB_POSTER_TEMPLATE } from "../src/config.js";
 import { linkTitle, normalizeName } from "../src/linker.js";
 import { ageAt, splitPlace } from "../src/people.js";
 import { memoryStore } from "../src/store.js";
@@ -19,6 +20,7 @@ ENRICH.omdbTimeoutMs = 250;
 import { fakeCinemaBox, fakeSources, OMDB } from "./enrich-fakes.mjs";
 
 const ENV = { TMDB_API_KEY: "test-key", OMDB_API_KEY: "omdb-key" };
+const posterUrl = (id) => `${IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id)}?t=${Math.floor(Date.now() / 86400000)}`;
 
 function setup({ fail = null, env = ENV, store = memoryStore() } = {}) {
   const cbx = fakeCinemaBox();
@@ -52,7 +54,7 @@ test("movie with budget, revenue and crew: verified link and full metadata", asy
   assert.ok(m.description.startsWith("نبذة"), "enrichment overview first");
   assert.ok(!m.description.includes("وصف سينمابوكس"), "CinemaBox description is only a fallback");
   assert.equal(m.name, "المنتقمون: نهاية اللعبة", "enrichment title");
-  assert.equal(m.poster, "https://btttr.cc/poster-q/imdb/poster-default/tt4154796.jpg", "BTTTR poster from verified IMDb id");
+  assert.equal(m.poster, posterUrl("tt4154796"), "BTTTR poster from verified IMDb id");
   assert.match(m.description, /الميزانية: \$356,000,000/);
   assert.match(m.description, /الإيرادات العالمية \(الإجمالي\): \$2,799,439,100/);
   assert.match(m.description, /الإيرادات المحلية \(الولايات المتحدة وكندا\): \$858,373,000/);
