@@ -742,6 +742,19 @@ async function fetchIndex(fanout, type, key, want, timeoutMs) {
   }
 }
 
+// Coalesce cold-index and missing-segment fetches across concurrent searches.
+// The background invocation builds/warms the index; search itself never waits.
+async function scheduleIndexFetch({ store, fanout, background, type, key, want }) {
+  if (!background) return;
+  const { edge } = storeParts(store);
+  if (await edge.get(lockKey(type, key))) return;
+  await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+  const pending = fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`)
+    .catch(() => null)
+    .finally(() => edge.put(lockKey(type, key), null, 60).catch(() => {}));
+  background(pending);
+}
+
 const segmentsFor = (from, to, size) => {
   const out = [];
   if (to <= from) return out;
@@ -787,7 +800,7 @@ async function loadIndex({ store, fanout, background, type, key, want = [], newe
   let head = await edge.get(headKey(type, key));
   if (!head) {
     if (waitMs <= 0) {
-      if (background) background(fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`).catch(() => null));
+      await scheduleIndexFetch({ store, fanout, background, type, key, want });
       return null;
     }
     const got = await fetchIndex(fanout, type, key, want, waitMs);
@@ -823,7 +836,7 @@ async function readRangeNow({ store, fanout, background, type, key, head, segmen
   ]));
   const missing = loaded.filter(([, seg]) => !Array.isArray(seg)).map(([n]) => n);
   if (missing.length) {
-    if (background) background(fanout(`/_cbx/index/${type}/${key}.json?seg=${missing.join(",")}`).catch(() => null));
+    await scheduleIndexFetch({ store, fanout, background, type, key, want: missing });
     return null;
   }
   return loaded.flatMap(([n, seg]) => {
