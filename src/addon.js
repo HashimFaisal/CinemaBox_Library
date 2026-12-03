@@ -794,7 +794,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
-        const base = !result.complete ? CACHE.catalogPartial : result.kind === "search" ? CACHE.search : CACHE.catalog;
+        const base = result.kind === "search"
+          ? (result.complete ? CACHE.search : CACHE.searchPartial)
+          : (result.complete ? CACHE.catalog : CACHE.catalogPartial);
         let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
         // Stable pages: every page of a row expires at the end of the hour,
         // when the next index build is served (catindex.js servedHead).
