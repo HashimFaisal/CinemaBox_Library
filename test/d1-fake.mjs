@@ -31,9 +31,25 @@ class Statement {
   }
   exec() {
     this.d1.check(this.sql);
-    const stmt = this.d1.db.prepare(this.sql);
-    if (stmt.columns().length > 0) return stmt.all(...this.params).map((r) => ({ ...r }));
-    stmt.run(...this.params);
+    // node:sqlite has no columns(): infer whether the statement returns rows.
+    // node:sqlite's positional arguments bind in SQL appearance order.
+    // D1's ?N placeholders bind by index, which may appear out of order
+    // (for example ?2 before ?1). Rewrite them and reorder/duplicate values.
+    const ordered = [];
+    const sql = this.sql.replace(/\?(\d+)/g, (_match, index) => {
+      const position = Number(index) - 1;
+      if (position < 0 || position >= this.params.length) {
+        throw new Error(`D1 fake: missing binding for ?${index}`);
+      }
+      ordered.push(this.params[position]);
+      return "?";
+    });
+    const params = ordered.length ? ordered : this.params;
+    const stmt = this.d1.db.prepare(sql);
+    if (/^\s*(select|with|pragma)\b/i.test(sql) || /\breturning\b/i.test(sql)) {
+      return stmt.all(...params).map((r) => ({ ...r }));
+    }
+    stmt.run(...params);
     return [];
   }
   async first(column) {
