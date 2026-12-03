@@ -1,24 +1,27 @@
-name: Build static CinemaBox library
+name: Build full static CinemaBox library
 
 on:
   push:
     branches:
       - experiment/github-static-library
     paths:
-      - 'scripts/build-static-library.mjs'
+      - 'scripts/build-static-library-incremental.mjs'
       - 'src/**'
       - 'test/**'
-      - 'experiments/github-static-library/**'
       - '.github/workflows/static-library-sync.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: static-cinemabox-library-sync
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,18 +34,23 @@ jobs:
         run: npm run check
       - name: Run project tests
         run: npm test
-      - name: Generate static JSON snapshot
+      - name: Process one resumable sync batch
         env:
-          STATIC_PAGE_SIZE: '30'
-        run: node scripts/build-static-library.mjs
-      - name: Commit generated snapshot
+          STATIC_PAGE_SIZE: '100'
+          STATIC_LIST_PAGES_PER_RUN: '40'
+          STATIC_MOVIE_BATCH: '150'
+          STATIC_SERIES_BATCH: '30'
+          STATIC_RETRY_BATCH: '50'
+          STATIC_METADATA_CONCURRENCY: '6'
+        run: node scripts/build-static-library-incremental.mjs
+      - name: Commit generated snapshot and checkpoint
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add static-library/
           if git diff --cached --quiet; then
-            echo 'No static data changes to commit.'
+            echo 'No static library changes to commit.'
           else
-            git commit -m 'Build static CinemaBox library snapshot'
+            git commit -m 'Advance resumable static CinemaBox library sync'
             git push origin HEAD:experiment/github-static-library
           fi
