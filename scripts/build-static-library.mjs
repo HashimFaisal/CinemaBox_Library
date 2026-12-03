@@ -91,4 +91,6 @@ await saveJson("sync-manifest.json", summary);
 console.log(JSON.stringify(summary, null, 2));
 if (summary.catalogs.movie === 0 || summary.catalogs.series === 0) throw new Error("one_or_more_catalogs_empty");
 if (summary.metadata.movie === 0 || summary.metadata.series === 0) throw new Error("one_or_more_metadata_types_empty");
-if (summary.errors.length > Math.ceil(PAGE_SIZE * 0.2)) throw new Error(`too_many_metadata_errors:${summary.errors.length}`);
+const totalCatalogItems = summary.catalogs.movie + summary.catalogs.series;
+// The snapshot contains both movies and series; measure failures against all requested metadata.
+if (summary.errors.length > Math.ceil(totalCatalogItems * 0.2)) throw new Error(`too_many_metadata_errors:${summary.errors.length}/${totalCatalogItems}`);
