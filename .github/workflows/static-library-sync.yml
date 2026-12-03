@@ -13,10 +13,11 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: static-cinemabox-library-sync
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -54,4 +55,18 @@ jobs:
             git commit -m 'Advance resumable static CinemaBox library sync'
             git pull --rebase origin experiment/github-static-library
             git push origin HEAD:experiment/github-static-library
+          fi
+      - name: Queue the next batch automatically
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stage="$(node -e "const s=require('./static-library/sync-state.json'); process.stdout.write(s.stage)")"
+          echo "Current sync stage: $stage"
+          if [ "$stage" != "complete" ]; then
+            gh api --method POST \
+              repos/HashimFaisal/CinemaBox_Library/actions/workflows/static-library-sync.yml/dispatches \
+              -f ref=experiment/github-static-library
+            echo 'Next batch queued.'
+          else
+            echo 'Full static library sync is complete; no further run queued.'
           fi
