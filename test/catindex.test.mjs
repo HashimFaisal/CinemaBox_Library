@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { HOME_CATALOGS } from "../src/config.js";
-import { indexKey, lookupList, newestFirst, orderEntries } from "../src/catindex.js";
+import { indexKey, indexedIds, lookupList, newestFirst, orderEntries } from "../src/catindex.js";
 import { memoryStore } from "../src/store.js";
 
 const ms = (y) => String(Date.UTC(y, 5, 1));
@@ -270,4 +270,29 @@ test("indexYears: titles a batch missed are asked again in small batches, within
   const r2 = await iy(null, fan2, many);
   assert.equal(r2.complete, false);
   assert.equal(calls.length, 48);
+});
+
+
+test("search membership never waits 25 seconds for a cold index", async () => {
+  const store = memoryStore();
+  const def = HOME_CATALOGS.find((row) => row.id === "cbx-popular-horror");
+  const calls = [];
+  const background = [];
+  const started = Date.now();
+  const ids = await indexedIds({
+    store,
+    type: def.type,
+    params: def.params,
+    waitForIndex: false,
+    fanout: (path) => {
+      calls.push(path);
+      return new Promise(() => {});
+    },
+    background: (promise) => background.push(promise),
+  });
+  assert.equal(ids, null, "a cold index falls back to CinemaBox search results");
+  assert.ok(Date.now() - started < 1000, "search does not wait for the index timeout");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^\\/_cbx\\/index\\/movie\\//);
+  assert.equal(background.length, 1, "the index is still requested in the background");
 });
