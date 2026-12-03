@@ -30,6 +30,12 @@ jobs:
         run: |
           npm run check
           npm test
+      - name: Benchmark search latency on the production baseline
+        timeout-minutes: 5
+        env:
+          ADDON_URL: https://cinemabox-library.pages.dev
+          SEARCH_BENCH_ROUNDS: "2"
+        run: npm run bench:search
       - name: Bind KV store (optional)
         continue-on-error: true
         env:
