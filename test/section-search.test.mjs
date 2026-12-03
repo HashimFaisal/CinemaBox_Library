@@ -402,3 +402,35 @@ test("collection search fetches known remaining collection pages concurrently", 
   assert.deepEqual(requested.sort((a, b) => a - b), [1, 2, 3]);
   assert.ok(maxActive >= 2, `remaining collection pages should overlap (max concurrency: ${maxActive})`);
 });
+
+
+test("collection search reuses cached membership across different queries", async () => {
+  const collectionCalls = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.includes("/shows/collections/")) {
+      collectionCalls.push(u.searchParams.get("page_number"));
+      return new Response(JSON.stringify({
+        pagination: { current_page: 1, total_pages: 1 },
+        results: [item(1, "MOVIE", "Love Story", 2025), item(2, "MOVIE", "Lost World", 2024)],
+      }), { status: 200 });
+    }
+    if (u.pathname.endsWith("/search")) {
+      const q = u.searchParams.get("q").toLowerCase();
+      const results = [item(1, "MOVIE", "Love Story", 2025), item(2, "MOVIE", "Lost World", 2024)]
+        .filter((entry) => entry.title.toLowerCase().includes(q));
+      return new Response(JSON.stringify({ pagination: { current_page: 1, total_pages: 1 }, results }), { status: 200 });
+    }
+    if (u.pathname.includes("/shows/shows/dynamic/")) {
+      const id = Number(u.pathname.split("/").at(-1));
+      return new Response(JSON.stringify({ post_info: { id, type: "MOVIE", title: id === 1 ? "Love Story" : "Lost World", release_date: "2025-01-01" } }), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const addon = createAddon({ fetchImpl, store: memoryStore() });
+  const first = await page(addon, "movie", "cbx-col-top250", "search=Love");
+  const second = await page(addon, "movie", "cbx-col-top250", "search=Lost");
+  assert.deepEqual(first.map((m) => m.id), ["cbx_1"]);
+  assert.deepEqual(second.map((m) => m.id), ["cbx_2"]);
+  assert.deepEqual(collectionCalls, ["1"], "collection pages should be fetched once and reused for subsequent search terms");
+});
