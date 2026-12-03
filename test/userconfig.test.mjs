@@ -89,9 +89,15 @@ test("config: default manifest is unchanged, configurable, setup redirect", asyn
   const addon = addonFor(upstream({}, {}));
   const plain = await manifestOf(addon);
   assert.equal(plain.behaviorHints.configurable, true);
-  assert.deepEqual(plain.catalogs.slice(0, HOME_CATALOGS.length).map((c) => c.id), HOME_CATALOGS.map((c) => c.id));
+  assert.deepEqual(
+    plain.catalogs.slice(0, HOME_CATALOGS.length).map((c) => c.id),
+    HOME_CATALOGS.map((c) => `cbx-home-${c.id.replace(/^cbx-/, "")}`),
+  );
+  // Original catalog IDs remain available as dynamic full-browse entries.
+  for (const def of HOME_CATALOGS) assert.ok(plain.catalogs.some((c) => c.id === def.id));
   const empty = await manifestOf(addon, configSegment({}));
-  assert.deepEqual(empty.catalogs, plain.catalogs);
+  assert.deepEqual(empty.catalogs.slice(0, HOME_CATALOGS.length).map((c) => c.id), HOME_CATALOGS.map((c) => c.id));
+  assert.notDeepEqual(empty.catalogs, plain.catalogs);
   const r = await addon.handle(new Request("https://x.dev/configure"));
   assert.equal(r.status, 302);
   assert.equal(r.headers.get("location"), "https://x.dev/setup");

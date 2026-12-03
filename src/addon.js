@@ -32,8 +32,9 @@ const CORS = {
 // when their TMDB/IMDb link is verified, and meta requests for those ids are
 // answered (enabled only with a TMDB key; ids.js).
 // config: user settings (userconfig.js); the default addon without them.
-export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG } = {}) {
-  const homeCatalog = ({ def: c, hidden }) => {
+export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG, staticHome = false } = {}) {
+  const homeRows = configuredRows(config);
+  const homeExtras = ({ def: c, hidden }) => {
     const extra = [];
     const genres = config.genreFilter && rowHasGenreFilter(c);
     // A row taken off the home screen stays in Discover: a required filter
@@ -44,10 +45,24 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     if (c.paged) extra.push({ name: "skip", isRequired: false });
     // Optional search: results of this row only (catalogs.js sectionSearch).
     if (config.rowSearch) extra.push({ name: "search", isRequired: false });
-    return { type: c.type, id: c.id, name: c.name, extra };
+    return extra;
   };
+  const homeCatalog = ({ def: c, hidden }) => ({
+    type: c.type,
+    id: staticHome ? `cbx-home-${c.id.replace(/^cbx-/, "")}` : c.id,
+    name: c.name,
+    // Static first pages are deliberately non-paged: query-string extras share
+    // the same pathname and would otherwise receive the first-page asset.
+    extra: staticHome ? [] : homeExtras({ def: c, hidden }),
+  });
+  const fullHomeCatalog = ({ def: c, hidden }) => ({
+    type: c.type,
+    id: c.id,
+    name: `تصفح كامل: ${c.name}`,
+    extra: homeExtras({ def: c, hidden }),
+  });
   const catalogs = [
-    ...configuredRows(config).map(homeCatalog),
+    ...homeRows.map(homeCatalog),
     ...DISCOVER_CATALOGS.map((c) => ({
       type: c.type,
       id: c.id,
@@ -57,6 +72,9 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
         { name: "skip", isRequired: false },
       ],
     })),
+    // Keep every original paginated home-row ID available in Discover. This
+    // preserves the existing dynamic routes, filters, search, and pagination.
+    ...(staticHome ? homeRows.map(fullHomeCatalog) : []),
     ...SEARCH_CATALOGS.filter((c) => !c.people || imdb).map((c) => ({
       type: c.type,
       id: c.id,
@@ -154,6 +172,25 @@ function stripJson(segment) {
 //                                    link again, without OMDb, record kept in
 //                                    the edge cache only (no KV write)
 async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null, background = null) {
+  // Snapshot refresh is admin-only and uses the same catalog resolver as Nuvio.
+  // Its URL is deliberately outside /catalog/* so the published static snapshot
+  // can be refreshed without routing the request back to itself.
+  if (parts[1] === "snapshot" && parts.length === 4) {
+    if (!admin?.token || admin.given !== admin.token) return null;
+    const type = parts[2];
+    const id = stripJson(parts[3]);
+    if (type !== "movie" && type !== "series") return null;
+    const result = await resolveCatalog(client, store, type, id, {}, {
+      fanout,
+      background,
+      linking: Boolean(sources.tmdb),
+      registry,
+      posterFetch: sources.posterFetch,
+      tmdb: sources.tmdb,
+    });
+    if (!result) return json({ error: "catalog_not_found" }, 404);
+    return json({ metas: result.metas, complete: result.complete !== false }, 200, 0);
+  }
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
@@ -599,7 +636,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     }
 
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "manifest.json")) {
-      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }), 200, CACHE.manifest);
+      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config, staticHome: !configured }), 200, CACHE.manifest);
     }
     // Settings page (Nuvio opens {addon}/configure).
     if (parts.length === 1 && parts[0] === "configure") {
@@ -788,7 +825,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     try {
       if (resource === "catalog" && (rest.length === 1 || rest.length === 2)) {
-        const id = safeDecode(rest.length === 1 ? stripJson(rest[0]) : rest[0]);
+        const requestedId = safeDecode(rest.length === 1 ? stripJson(rest[0]) : rest[0]);
+        // Before a static snapshot is published, its non-paged home alias
+        // safely falls back to the original dynamic catalog resolver.
+        const id = requestedId.startsWith("cbx-home-") ? `cbx-${requestedId.slice("cbx-home-".length)}` : requestedId;
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;

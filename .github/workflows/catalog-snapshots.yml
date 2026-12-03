@@ -1,0 +1,51 @@
+name: Refresh static home catalog snapshots
+
+on:
+  schedule:
+    # Offset from the six-hour metadata sync to avoid overlapping workloads.
+    - cron: "17 3,9,15,21 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: static-home-catalog-snapshots
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Validate and refresh static home rows
+        env:
+          CBX_BASE: https://cinemabox-library.pages.dev
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
+        run: node scripts/catalog-snapshots.mjs
+      - name: Commit changed snapshots
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/catalog public/_routes.json
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Static snapshots are already current."
+          else
+            git commit -m "Refresh static home catalog snapshots"
+            git push origin HEAD:main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy refreshed static assets
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy.yml --ref main
