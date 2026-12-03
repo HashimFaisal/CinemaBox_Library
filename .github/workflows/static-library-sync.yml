@@ -7,7 +7,7 @@ on:
     paths:
       - 'scripts/build-static-library.mjs'
       - 'src/**'
-      - 'test/static-library.test.mjs'
+      - 'test/**'
       - 'experiments/github-static-library/**'
       - '.github/workflows/static-library-sync.yml'
   workflow_dispatch:
