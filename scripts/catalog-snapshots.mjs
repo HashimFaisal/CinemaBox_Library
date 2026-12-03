@@ -17,7 +17,7 @@ export function catalogSnapshotPath(row) {
   if (!["movie", "series"].includes(type) || !/^[a-z0-9-]+$/.test(rawId)) {
     throw new Error(`Invalid home catalog row: ${JSON.stringify(row)}`);
   }
-  return `/catalog/${type}/cbx-${rawId}.json`;
+  return `/catalog/${type}/cbx-home-${rawId}.json`;
 }
 
 export function withSnapshotRoutes(current, snapshotPaths) {
@@ -66,11 +66,14 @@ async function main() {
     const path = catalogSnapshotPath(row);
     if (seen.has(path)) throw new Error(`Duplicate home row path: ${path}`);
     seen.add(path);
-    const id = path.split("/").at(-1).replace(/\.json$/, "");
-    const catalog = manifest.catalogs.find((item) => item.type === row.type && item.id === id);
-    if (!catalog) throw new Error(`Home row missing from manifest: ${id}`);
+    const snapshotId = path.split("/").at(-1).replace(/\.json$/, "");
+    const originalId = `cbx-${String(row.id).replace(/^cbx-/, "")}`;
+    const catalog = manifest.catalogs.find((item) => item.type === row.type && item.id === snapshotId);
+    if (!catalog) throw new Error(`Static home row missing from manifest: ${snapshotId}`);
 
-    const refreshPath = `/_cbx/snapshot/${row.type}/${id}.json`;
+    // Refresh through the original dynamic catalog ID; only the public home
+    // alias is static and excluded from Pages Functions.
+    const refreshPath = `/_cbx/snapshot/${row.type}/${originalId}.json`;
     const body = await getJson(refreshPath, { admin: true });
     if (body.complete !== true) throw new Error(`${path}: resolver returned an incomplete catalog page`);
     const snapshot = { metas: body.metas };
