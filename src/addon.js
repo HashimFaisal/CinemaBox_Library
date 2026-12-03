@@ -32,8 +32,9 @@ const CORS = {
 // when their TMDB/IMDb link is verified, and meta requests for those ids are
 // answered (enabled only with a TMDB key; ids.js).
 // config: user settings (userconfig.js); the default addon without them.
-export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG } = {}) {
-  const homeCatalog = ({ def: c, hidden }) => {
+export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG, staticHome = false } = {}) {
+  const homeRows = configuredRows(config);
+  const homeExtras = ({ def: c, hidden }) => {
     const extra = [];
     const genres = config.genreFilter && rowHasGenreFilter(c);
     // A row taken off the home screen stays in Discover: a required filter
@@ -44,10 +45,24 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     if (c.paged) extra.push({ name: "skip", isRequired: false });
     // Optional search: results of this row only (catalogs.js sectionSearch).
     if (config.rowSearch) extra.push({ name: "search", isRequired: false });
-    return { type: c.type, id: c.id, name: c.name, extra };
+    return extra;
   };
+  const homeCatalog = ({ def: c, hidden }) => ({
+    type: c.type,
+    id: staticHome ? `cbx-home-${c.id.replace(/^cbx-/, "")}` : c.id,
+    name: c.name,
+    // Static first pages are deliberately non-paged: query-string extras share
+    // the same pathname and would otherwise receive the first-page asset.
+    extra: staticHome ? [] : homeExtras({ def: c, hidden }),
+  });
+  const fullHomeCatalog = ({ def: c, hidden }) => ({
+    type: c.type,
+    id: c.id,
+    name: `تصفح كامل: ${c.name}`,
+    extra: homeExtras({ def: c, hidden }),
+  });
   const catalogs = [
-    ...configuredRows(config).map(homeCatalog),
+    ...homeRows.map(homeCatalog),
     ...DISCOVER_CATALOGS.map((c) => ({
       type: c.type,
       id: c.id,
@@ -57,6 +72,9 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
         { name: "skip", isRequired: false },
       ],
     })),
+    // Keep every original paginated home-row ID available in Discover. This
+    // preserves the existing dynamic routes, filters, search, and pagination.
+    ...(staticHome ? homeRows.map(fullHomeCatalog) : []),
     ...SEARCH_CATALOGS.filter((c) => !c.people || imdb).map((c) => ({
       type: c.type,
       id: c.id,
@@ -618,7 +636,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     }
 
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "manifest.json")) {
-      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }), 200, CACHE.manifest);
+      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config, staticHome: !configured }), 200, CACHE.manifest);
     }
     // Settings page (Nuvio opens {addon}/configure).
     if (parts.length === 1 && parts[0] === "configure") {
