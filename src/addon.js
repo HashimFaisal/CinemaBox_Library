@@ -825,7 +825,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     try {
       if (resource === "catalog" && (rest.length === 1 || rest.length === 2)) {
-        const id = safeDecode(rest.length === 1 ? stripJson(rest[0]) : rest[0]);
+        const requestedId = safeDecode(rest.length === 1 ? stripJson(rest[0]) : rest[0]);
+        // Before a static snapshot is published, its non-paged home alias
+        // safely falls back to the original dynamic catalog resolver.
+        const id = requestedId.startsWith("cbx-home-") ? `cbx-${requestedId.slice("cbx-home-".length)}` : requestedId;
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
