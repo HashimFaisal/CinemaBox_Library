@@ -310,3 +310,9 @@ CinemaBox لا يوفّر معرّفات IMDb/TMDB، لذلك يُربط الع�
 ```
 
 > This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## Cloudflare Pages: الإنتاج والتطوير المحلي
+
+- **الإنتاج (Advanced Mode):** نقطة الدخول الوحيدة للطلبات هي `public/_worker.js`. سير عمل النشر يشغّل `wrangler pages deploy public`، لذلك يرفع مجلد `public` فقط؛ مجلد `functions/` ليس جزءاً من هذا النشر.
+- **التوجيه في الإنتاج:** `public/_worker.js` يمرّر الملفات الثابتة إلى `env.ASSETS.fetch` وباقي المسارات إلى `src/worker.js`. لا تغيّر هذا المسار إلى Pages Functions من دون تغيير نمط النشر واختباره.
+- **ملفات التطوير:** نحتفظ بـ `functions/[[path]].js` و`public/_routes.json` في المستودع للتجارب المحلية/النمط التقليدي عند الحاجة. وجودهما لا يعني أنهما يُستخدمان في نشر الإنتاج أعلاه. عند تشغيل `wrangler pages dev` يجب التحقق من سلوك النسخة المثبتة من Wrangler مع Advanced Worker وPages Functions؛ إذا ظهر تعارض، شغّل وضع التطوير بإعداد منفصل أو استخدم Worker entrypoint نفسه، ولا تحذف ملفات البيئة المحلية بصمت.
