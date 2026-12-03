@@ -32,12 +32,16 @@ async function call(path) {
   const started = Date.now();
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const request = new Request(`${BASE || "https://local.test"}${path}`, { signal });
-  const res = BASE ? await fetch(request) : await addon.handle(request);
-  const ms = Date.now() - started;
-  const text = await res.text();
-  let body = null;
-  try { body = JSON.parse(text); } catch { /* keep null */ }
-  return { status: res.status, body, ms, cors: res.headers.get("access-control-allow-origin") };
+  try {
+    const res = BASE ? await fetch(request) : await addon.handle(request);
+    const ms = Date.now() - started;
+    const text = await res.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* keep null */ }
+    return { status: res.status, body, ms, cors: res.headers.get("access-control-allow-origin") };
+  } catch (error) {
+    return { status: 0, body: { error: error.name === "TimeoutError" || error.name === "AbortError" ? "request timed out" : String(error) }, ms: Date.now() - started, cors: null };
+  }
 }
 
 function check(label, ok, detail = "") {
@@ -82,13 +86,13 @@ await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
       const m = /^(\d{4})$/.exec(o);
       return !m || Number(m[1]) >= 2015 || Number(m[1]) % 10 === 0;
     });
-    for (const option of options) {
-      const yearMatch = /^(\d{4})$/.exec(option);
+    await mapLimit(options, AUDIT_CONCURRENCY, async (option) => {
+      const yearMatch = /^(\\d{4})$/.exec(option);
       if (yearMatch) {
         const metas = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`, { mustHaveItems: Number(yearMatch[1]) >= 1980 });
         const wrong = metas.filter((m) => m.releaseInfo !== yearMatch[1]).length;
         check(`${catalog.id} [${option}] only that year`, wrong === 0, `${wrong} other-year items`);
-        continue;
+        return;
       }
       const first = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`);
       if (hasSkip && first.length >= 50) {
@@ -96,8 +100,8 @@ await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
         const overlap = next.filter((m) => first.some((f) => f.id === m.id)).length;
         check(`${catalog.id} [${option}] page 2 distinct`, overlap === 0, `${overlap} repeated`);
       }
-    }
-    continue;
+    });
+    return;
   }
   const first = await auditCatalog(catalog, "", `${catalog.id}`);
   // Home rows: Nuvio shows "View all" only when skip is declared; every card
@@ -106,12 +110,12 @@ await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
   // A card may lack a field only when CinemaBox has none for that title
   // (the meta of the title lacks it too).
   const lacking = async (field) => {
-    const out = [];
-    for (const m of first.filter((x) => !x[field])) {
+    const missing = first.filter((x) => !x[field]);
+    const checked = await mapLimit(missing, AUDIT_CONCURRENCY, async (m) => {
       const meta = (await call(`/meta/${m.type}/${enc(m.id)}.json`)).body?.meta;
-      if (!meta || meta[field]) out.push(m.id);
-    }
-    return out;
+      return !meta || meta[field] ? m.id : null;
+    });
+    return checked.filter(Boolean);
   };
   const noPoster = await lacking("poster");
   const noYear = await lacking("releaseInfo");
@@ -160,10 +164,14 @@ await mapLimit([["cbx_21315", "series", "Breaking Bad"], ["cbx_17412", "series",
   const posters = (r.body?.metas || []).slice(0, 5).map((m) => m.poster).filter(Boolean);
   await mapLimit(posters, AUDIT_CONCURRENCY, async (url) => {
     const started = Date.now();
-    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    const bytes = (await res.arrayBuffer()).byteLength;
-    const type = res.headers.get("content-type") || "";
-    check(`poster image ${url.slice(0, 60)}...`, res.ok && type.startsWith("image/") && bytes < 250000, `${type} ${Math.round(bytes / 1024)}KB ${Date.now() - started}ms`);
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const bytes = (await res.arrayBuffer()).byteLength;
+      const type = res.headers.get("content-type") || "";
+      check(`poster image ${url.slice(0, 60)}...`, res.ok && type.startsWith("image/") && bytes < 250000, `${type} ${Math.round(bytes / 1024)}KB ${Date.now() - started}ms`);
+    } catch (error) {
+      check(`poster image ${url.slice(0, 60)}...`, false, `${error.name}: ${Date.now() - started}ms`);
+    }
   });
 }
 
