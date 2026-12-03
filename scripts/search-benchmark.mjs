@@ -1,6 +1,7 @@
 // Live search latency benchmark against the deployed Nuvio addon.
-// Run: ADDON_URL=https://cinemabox-library.pages.dev node scripts/search-benchmark.mjs
-const BASE = (process.env.ADDON_URL || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+// Compares unique-URL requests (to reduce edge-cache reuse) with repeated identical
+// requests (warm-cache behavior). Unique URLs do not guarantee an origin-cold cache.
+const BASE = (process.env.ADDON_URL || "https://cinemabox-library.pages.dev").replace(/\\/+$/, "");
 const samples = [
   ["movie", "cbx-search-movies", "The Godfather"],
   ["movie", "cbx-search-movies", "Interstellar"],
@@ -9,30 +10,52 @@ const samples = [
   ["movie", "cbx-popular-horror", "It"],
   ["series", "cbx-series-horror", "Stranger Things"],
 ];
-const rounds = Number(process.env.SEARCH_BENCH_ROUNDS || 2);
+const rounds = Math.max(1, Math.min(20, Number(process.env.SEARCH_BENCH_ROUNDS || 10)));
 const results = [];
-for (let round = 1; round <= rounds; round++) {
-  for (const [type, catalog, query] of samples) {
-    const url = `${BASE}/catalog/${type}/${catalog}/search=${encodeURIComponent(query)}.json?bench=${round}`;
-    const started = performance.now();
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(35000) });
-      const body = await response.json().catch(() => null);
-      results.push({
-        round, type, catalog, query, ms: Math.round(performance.now() - started),
-        status: response.status, results: body?.metas?.length ?? 0,
-        cache: response.headers.get("cf-cache-status") || response.headers.get("cache-control") || "",
-      });
-    } catch (error) {
-      results.push({ round, type, catalog, query, ms: Math.round(performance.now() - started), status: 0, results: 0, error: error.name });
-    }
+async function measure(type, catalog, query, mode, round, url) {
+  const started = performance.now();
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(35000) });
+    const body = await response.json().catch(() => null);
+    const row = {
+      mode, round, type, catalog, query,
+      ms: Math.round(performance.now() - started),
+      status: response.status,
+      results: body?.metas?.length ?? 0,
+      cacheStatus: response.headers.get("cf-cache-status") || "",
+      cacheControl: response.headers.get("cache-control") || "",
+    };
+    results.push(row);
+  } catch (error) {
+    results.push({
+      mode, round, type, catalog, query,
+      ms: Math.round(performance.now() - started),
+      status: 0, results: 0, error: error.name,
+    });
+  }
+}
+for (const [type, catalog, query] of samples) {
+  const path = `${BASE}/catalog/${type}/${catalog}/search=${encodeURIComponent(query)}.json`;
+  for (let round = 1; round <= rounds; round++) {
+    await measure(type, catalog, query, "unique-key", round, `${path}?bench=unique-${round}-${Date.now()}`);
+  }
+  const warmUrl = `${path}?bench=warm-repeat`;
+  await fetch(warmUrl, { signal: AbortSignal.timeout(35000) }).catch(() => {});
+  for (let round = 1; round <= rounds; round++) {
+    await measure(type, catalog, query, "warm-repeat", round, warmUrl);
   }
 }
 for (const row of results) console.log(JSON.stringify(row));
-for (const group of ["dedicated search", "home row search"]) {
-  const rows = results.filter((r) => group === "dedicated search" ? r.catalog.startsWith("cbx-search-") : !r.catalog.startsWith("cbx-search-"));
-  const times = rows.map((r) => r.ms).sort((a, b) => a - b);
-  const median = times.length ? times[Math.floor(times.length / 2)] : 0;
-  const max = times.length ? Math.max(...times) : 0;
-  console.log(`SUMMARY ${group}: median=${median}ms max=${max}ms samples=${times.length}`);
+function percentile(sorted, p) {
+  return sorted.length ? sorted[Math.max(0, Math.ceil(sorted.length * p) - 1)] : 0;
+}
+for (const mode of ["unique-key", "warm-repeat"]) {
+  for (const group of ["dedicated search", "home row search"]) {
+    const rows = results.filter((r) => r.mode === mode &&
+      (group === "dedicated search" ? r.catalog.startsWith("cbx-search-") : !r.catalog.startsWith("cbx-search-")));
+    const times = rows.map((r) => r.ms).sort((a, b) => a - b);
+    const ok = rows.filter((r) => r.status === 200);
+    const counts = [...new Set(ok.map((r) => r.results))].sort((a, b) => a - b);
+    console.log(`SUMMARY mode=${mode} group=${group}: p50=${percentile(times, 0.50)}ms p95=${percentile(times, 0.95)}ms max=${times.at(-1) || 0}ms min=${times[0] || 0}ms samples=${rows.length} successful=${ok.length} result-counts=${counts.join(",")}`);
+  }
 }
