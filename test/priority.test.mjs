@@ -13,7 +13,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon } from "../src/addon.js";
-import { ENRICH } from "../src/config.js";
+import { ENRICH, IMDB_POSTER_TEMPLATE } from "../src/config.js";
+const posterUrl = (id) => `${IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id)}?t=${Math.floor(Date.now() / 86400000)}`;
 import { memoryStore } from "../src/store.js";
 import { validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 import { fakeCinemaBox, fakeSources } from "./enrich-fakes.mjs";
