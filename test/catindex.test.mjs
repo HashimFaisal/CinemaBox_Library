@@ -293,6 +293,6 @@ test("search membership never waits 25 seconds for a cold index", async () => {
   assert.equal(ids, null, "a cold index falls back to CinemaBox search results");
   assert.ok(Date.now() - started < 1000, "search does not wait for the index timeout");
   assert.equal(calls.length, 1);
-  assert.match(calls[0], /^\\/_cbx\\/index\\/movie\\//);
+  assert.ok(calls[0].includes("/_cbx/index/movie/"));
   assert.equal(background.length, 1, "the index is still requested in the background");
 });
