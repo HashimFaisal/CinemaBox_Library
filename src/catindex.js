@@ -742,6 +742,19 @@ async function fetchIndex(fanout, type, key, want, timeoutMs) {
   }
 }
 
+// Coalesce cold-index and missing-segment fetches across concurrent searches.
+// The background invocation builds/warms the index; search itself never waits.
+async function scheduleIndexFetch({ store, fanout, background, type, key, want }) {
+  if (!background) return;
+  const { edge } = storeParts(store);
+  if (await edge.get(lockKey(type, key))) return;
+  await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+  const pending = fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`)
+    .catch(() => null)
+    .finally(() => edge.put(lockKey(type, key), null, 60).catch(() => {}));
+  background(pending);
+}
+
 const segmentsFor = (from, to, size) => {
   const out = [];
   if (to <= from) return out;
@@ -782,11 +795,15 @@ export function servedHead(hist, newest, now = Date.now()) {
 // A stale index is still used while a rebuild runs in the background.
 // Returns { head (served build), newest, segments }. newest: true -> the
 // newest build (used when a segment of the served build is not available).
-async function loadIndex({ store, fanout, background, type, key, want = [], newest: useNewest = false }) {
+async function loadIndex({ store, fanout, background, type, key, want = [], newest: useNewest = false, waitMs = INDEX.waitMs }) {
   const { edge, kv } = storeParts(store);
   let head = await edge.get(headKey(type, key));
   if (!head) {
-    const got = await fetchIndex(fanout, type, key, want, INDEX.waitMs);
+    if (waitMs <= 0) {
+      await scheduleIndexFetch({ store, fanout, background, type, key, want });
+      return null;
+    }
+    const got = await fetchIndex(fanout, type, key, want, waitMs);
     if (got) return { head: got.head, newest: got.head, segments: got.segments || {} };
     head = INDEX.useKv && kv && kv !== edge ? await kv.get(kvHeadKey(type, key)) : null;
     return head ? { head, newest: head, segments: {} } : null;
@@ -806,6 +823,26 @@ async function loadIndex({ store, fanout, background, type, key, want = [], newe
   if (useNewest) return { head, newest: head, segments: {} };
   const hist = await edge.get(histKey(type, key)).catch(() => null);
   return { head: servedHead(hist, head) || head, newest: head, segments: {} };
+}
+
+// Read an index range without making the search wait for missing segments.
+// Search can use CinemaBox's matching titles while the missing index segments
+// are fetched in the background; catalog browsing keeps the strict wait path.
+async function readRangeNow({ store, fanout, background, type, key, head, segments }, from, to) {
+  const numbers = segmentsFor(from, to, head.segSize);
+  const loaded = await Promise.all(numbers.map(async (n) => [
+    n,
+    segments[n] || await readSegment(store, head, n),
+  ]));
+  const missing = loaded.filter(([, seg]) => !Array.isArray(seg)).map(([n]) => n);
+  if (missing.length) {
+    await scheduleIndexFetch({ store, fanout, background, type, key, want: missing });
+    return null;
+  }
+  return loaded.flatMap(([n, seg]) => {
+    const base = n * head.segSize;
+    return seg.slice(Math.max(from, base) - base, Math.min(to, base + seg.length) - base);
+  });
 }
 
 // Entries [from, to) of an index, or null when a segment is unavailable.
@@ -998,16 +1035,29 @@ export async function reportGone(store, type, params, ids) {
 // Every id of a list (search inside a home row, catalogs.js): the complete
 // index without the titles found gone since it was built. null when no index
 // is available (no internal invocations, or a segment could not be read).
-export async function indexedIds({ store, fanout, background, type, params }) {
+export async function indexedIds({ store, fanout, background, type, params, waitForIndex = true }) {
   if (!fanout) return null;
   const key = indexKey(params);
   if (!lookupList(type, key)) return null;
-  let ix = await loadIndex({ store, fanout, background, type, key, want: segmentsFor(0, INDEX.segmentSize, INDEX.segmentSize) });
+  const waitMs = waitForIndex ? INDEX.waitMs : 0;
+  let ix = await loadIndex({
+    store, fanout, background, type, key,
+    want: segmentsFor(0, INDEX.segmentSize, INDEX.segmentSize),
+    waitMs,
+  });
   if (!ix) return null;
-  let raw = ix.head.count ? await readRange({ store, fanout, type, key, ...ix }, 0, ix.head.count) : [];
-  if (!raw && ix.newest && ix.newest.built !== ix.head.built) {
+  const read = (current) => current.head.count
+    ? (waitForIndex
+      ? readRange({ store, fanout, type, key, ...current }, 0, current.head.count)
+      : readRangeNow({ store, fanout, background, type, key, ...current }, 0, current.head.count))
+    : [];
+  let raw = await read(ix);
+  if (!raw && waitForIndex && ix.newest && ix.newest.built !== ix.head.built) {
     ix = await loadIndex({ store, fanout, background: null, type, key, newest: true });
     raw = ix?.head.count ? await readRange({ store, fanout, type, key, ...ix }, 0, ix.head.count) : ix ? [] : null;
+  } else if (!raw && !waitForIndex && ix.newest && ix.newest.built !== ix.head.built) {
+    ix = await loadIndex({ store, fanout, background, type, key, newest: true, waitMs: 0 });
+    raw = ix ? await read(ix) : null;
   }
   if (!raw) return null;
   const { head } = ix;

@@ -67,6 +67,34 @@ async function pagedSlice(skip, fetchPage) {
   return resultsOf(data).slice(offset);
 }
 
+// Collection membership changes much less often than search queries. Keep the
+// compact id/type list at the edge so each search query does not re-download all
+// pages of the same collection. A short TTL keeps new additions visible promptly.
+const COLLECTION_MEMBERS_TTL = 300;
+const collectionFlights = new Map();
+
+async function collectionMembers(client, store, collectionId) {
+  const { edge } = storeParts(store);
+  const key = `col-members:v1:${collectionId}`;
+  const cached = await edge?.get(key);
+  if (Array.isArray(cached)) return cached;
+
+  let pending = collectionFlights.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const items = await client.collectionAll(collectionId);
+      const members = items
+        .filter((raw) => Number.isInteger(Number(raw?.id)) && Number(raw.id) > 0)
+        .map((raw) => ({ id: Number(raw.id), type: addonType(raw?.type) }))
+        .filter((raw) => raw.type === "movie" || raw.type === "series");
+      if (edge) await edge.put(key, members, COLLECTION_MEMBERS_TTL);
+      return members;
+    })().finally(() => collectionFlights.delete(key));
+    collectionFlights.set(key, pending);
+  }
+  return pending;
+}
+
 // Collections carry no release date: every title of the collection is completed
 // from its details, then the collection is ordered newest release date first
 // (year when the details have no date; CinemaBox order for equal or unknown
@@ -390,19 +418,47 @@ async function searchCandidates(client, store, type, q, filters) {
   if (Array.isArray(cached)) return { items: cached, complete: true };
   const items = [];
   let complete = true;
-  for (let page = 1; page <= SECTION_SEARCH.pages; page++) {
-    let data;
-    try {
-      data = await client.search({ q, type: upstreamType(type), ...filters, page, pageSize: SECTION_SEARCH.pageSize });
-    } catch (err) {
-      if (page === 1) throw err;
-      complete = false;
-      break;
+  let first;
+  try {
+    first = await client.search({ q, type: upstreamType(type), ...filters, page: 1, pageSize: SECTION_SEARCH.pageSize });
+  } catch (err) {
+    throw err;
+  }
+  const firstResults = resultsOf(first);
+  items.push(...firstResults.filter(ofType(type)));
+  const total = Number(first?.pagination?.total_pages);
+  if (firstResults.length && Number.isFinite(total)) {
+    // The total is known after page 1: fetch the remaining bounded pages in
+    // parallel instead of paying one upstream round-trip per page.
+    const lastPage = Math.min(SECTION_SEARCH.pages, Math.max(1, total));
+    const rest = await Promise.all(Array.from({ length: lastPage - 1 }, (_, i) =>
+      client.search({ q, type: upstreamType(type), ...filters, page: i + 2, pageSize: SECTION_SEARCH.pageSize })
+        .then((data) => ({ data }))
+        .catch(() => ({ data: null })),
+    ));
+    for (const entry of rest) {
+      if (!entry.data) {
+        complete = false;
+        break;
+      }
+      const results = resultsOf(entry.data);
+      if (!results.length) break;
+      items.push(...results.filter(ofType(type)));
     }
-    const results = resultsOf(data);
-    items.push(...results.filter(ofType(type)));
-    const total = Number(data?.pagination?.total_pages);
-    if (!results.length || (Number.isFinite(total) && page >= total)) break;
+  } else if (firstResults.length && !Number.isFinite(total)) {
+    // Older upstream responses without pagination metadata retain the safe
+    // sequential stop-on-empty behavior.
+    for (let page = 2; page <= SECTION_SEARCH.pages; page++) {
+      try {
+        const data = await client.search({ q, type: upstreamType(type), ...filters, page, pageSize: SECTION_SEARCH.pageSize });
+        const results = resultsOf(data);
+        if (!results.length) break;
+        items.push(...results.filter(ofType(type)));
+      } catch {
+        complete = false;
+        break;
+      }
+    }
   }
   if (complete && edge) await edge.put(key, items, SECTION_SEARCH.ttl);
   return { items, complete };
@@ -412,7 +468,7 @@ async function sourceMatches(client, store, source, q, ctx) {
   if (source.collection !== undefined) {
     const [found, members] = await Promise.all([
       searchCandidates(client, store, source.type, q, {}),
-      client.collectionAll(source.collection),
+      collectionMembers(client, store, source.collection),
     ]);
     const ids = new Set(members.filter(ofType(source.type)).map((r) => Number(r.id)));
     return { items: found.items.filter((r) => ids.has(Number(r.id))), complete: found.complete };
@@ -427,7 +483,10 @@ async function sourceMatches(client, store, source, q, ctx) {
   if (!params.genre && !isRanked(params) && !params.pages && !params.years && !params.strict) return found;
   // Ranked rows hold only part of the filtered list, strict rows leave some of
   // its titles out: keep the row's titles.
-  const members = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: source.type, params });
+  const members = await indexedIds({
+    store, fanout: ctx.fanout, background: ctx.background,
+    type: source.type, params, waitForIndex: false,
+  });
   if (!members) {
     // Index not ready yet: CinemaBox's own genre filter (without the recent
     // titles) rather than unfiltered results.
@@ -590,5 +649,5 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
   const metas = toCatalogItems(raw, cards);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
-  return { kind, metas, complete, linksPending: unlinked > 0 };
+  return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
 }

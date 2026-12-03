@@ -499,7 +499,8 @@ export const SMART_SEARCH = {
   arabicPersonPopularity: 8, // Arabic name query: top TMDB person accepted from this popularity
   cbxPages: 2, // CinemaBox search pages (50 titles each)
   max: 150, // results kept per query
-  tmdbWaitMs: 2500, // longest wait for TMDB; then CinemaBox's results alone
+  tmdbWaitMs: 2500, // longest wait for TMDB title results; then CinemaBox's results alone
+  personWaitMs: 900, // optional person-name side path in title search; people catalogs keep the full wait
   ttl: 600,
 };
 
@@ -519,6 +520,7 @@ export const CACHE = {
   manifest: 3600,
   catalog: 1800,
   search: 600,
+  searchPartial: 15,
   meta: 3600,
   metaPartial: 120,
   // Apps (Nuvio) keep a series page only briefly, so seasons sent by the

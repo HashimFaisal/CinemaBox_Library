@@ -19,7 +19,7 @@ jobs:
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
       - name: Live audit against the CinemaBox API (informational)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 10
         env:

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { DISCOVER_CATALOGS, HOME_CATALOGS, rowHasGenreFilter, SEARCH_CATALOGS } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
+import { indexKey } from "../src/catindex.js";
 
 const ms = (y) => String(Date.UTC(y, 5, 1));
 
@@ -165,6 +166,11 @@ test("search in a ranked row keeps only the titles of that row (window of years 
   const D = item(4, "MOVIE", "Scream", 2025);
   const up = upstream({ "MOVIE|all": [A, B, C, D], "MOVIE|gHorror": [A, B, C, D], "MOVIE|gHorror|views": [A, B, D] }, details);
   const addon = addonFor(up);
+  // Prime the row index: once present, search can filter ranked membership
+  // locally without waiting for a cold-index build.
+  const row = HOME_CATALOGS.find((c) => c.id === "cbx-popular-horror");
+  const warmed = await addon.handle(new Request(`https://x.dev/_cbx/index/movie/${indexKey(row.params)}.json`));
+  assert.equal(warmed.status, 200);
   const found = await page(addon, "movie", "cbx-popular-horror", "search=love");
   assert.deepEqual(found.map((m) => m.id), ["cbx_1"]);
 });
@@ -202,7 +208,7 @@ test("every home row answers a search (only its own type, cached like a search)"
     assert.ok(metas.length >= 1, `${def.id}: no result`);
     const types = def.kind === "mixed" ? def.sources.map((s) => s.type) : [def.type];
     assert.ok(metas.every((m) => types.includes(m.type)), def.id);
-    assert.match(res.headers.get("cache-control"), /s-maxage=(600|120)\b/, def.id);
+    assert.match(res.headers.get("cache-control"), /s-maxage=(600|120|15)/, def.id);
   }
 });
 
@@ -303,4 +309,128 @@ test("genre names of the details: verified CinemaBox labels, not the display lab
   assert.ok(has(["رعب"], "Horror") && has([" Horror"], "Horror") && !has(["غموض"], "Horror"));
   assert.ok(has(["Science Fiction"], "Sci-Fi") && has(["خيال علمي"], "Sci-Fi"));
   assert.ok(!has(["دراما"], "Comedy") && !has([], "Comedy") && !has(undefined, "Comedy"));
+});
+
+
+test("section search fetches known remaining pages concurrently", async () => {
+  const all = Array.from({ length: 201 }, (_, i) => item(i + 1, "MOVIE", `Love ${i + 1}`, 2020));
+  let active = 0;
+  let maxActive = 0;
+  const requestedPages = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search")) {
+      const pageNumber = Number(u.searchParams.get("page_number"));
+      requestedPages.push(pageNumber);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active--;
+      const pageSize = Number(u.searchParams.get("page_size"));
+      return new Response(JSON.stringify({
+        pagination: { current_page: pageNumber, total_pages: 3 },
+        results: all.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+      }), { status: 200 });
+    }
+    const prefix = "/shows/shows/dynamic/";
+    if (u.pathname.includes(prefix)) {
+      const id = Number(u.pathname.slice(u.pathname.lastIndexOf("/") + 1));
+      return new Response(JSON.stringify({
+        post_info: { id, type: "MOVIE", title: `Love ${id}`, release_date: String(Date.UTC(2020, 0, 1)) },
+        sections: [],
+      }), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const addon = createAddon({ fetchImpl, store: memoryStore() });
+  const metas = await page(addon, "movie", "cbx-movies-foreign", "search=Love");
+  assert.equal(metas.length, 50);
+  assert.deepEqual(requestedPages.sort((a, b) => a - b), [1, 2, 3]);
+  assert.ok(maxActive >= 2, `remaining search pages should overlap (max concurrency: ${maxActive})`);
+});
+
+
+test("cold ranked-row search returns immediately and caches the provisional row briefly", async () => {
+  const details = { 1: { type: "MOVIE", year: 2025 }, 2: { type: "MOVIE", year: 2024 } };
+  const list = [item(1, "MOVIE", "Love Horror", 2025), item(2, "MOVIE", "Love Mystery", 2024)];
+  const addon = addonFor(upstream({ "MOVIE|gHorror|views": list, "MOVIE|all": list }, details));
+  const started = Date.now();
+  const response = await addon.handle(new Request("https://x.dev/catalog/movie/cbx-popular-horror/search=love.json"));
+  assert.equal(response.status, 200);
+  assert.ok(Date.now() - started < 1000, "cold index must not hold the search request");
+  assert.ok(response.headers.get("cache-control").includes("s-maxage=15"));
+});
+
+
+test("collection search fetches known remaining collection pages concurrently", async () => {
+  const requested = [];
+  let active = 0;
+  let maxActive = 0;
+  const members = Array.from({ length: 201 }, (_, i) => ({ id: i + 1, type: "MOVIE", title: `Member ${i + 1}` }));
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search")) {
+      return new Response(JSON.stringify({
+        pagination: { current_page: 1, total_pages: 1 },
+        results: [{ id: 1, type: "MOVIE", title: "Love", year: 2020 }],
+      }), { status: 200 });
+    }
+    const collection = /\/shows\/collections\/19\/more$/.test(u.pathname);
+    if (collection) {
+      const pageNumber = Number(u.searchParams.get("page_number"));
+      requested.push(pageNumber);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active--;
+      const pageSize = Number(u.searchParams.get("page_size"));
+      return new Response(JSON.stringify({
+        pagination: { current_page: pageNumber, total_pages: 3 },
+        results: members.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+      }), { status: 200 });
+    }
+    const match = /\/shows\/shows\/dynamic\/(\d+)$/.exec(u.pathname);
+    if (match) return new Response(JSON.stringify({
+      post_info: { id: Number(match[1]), type: "MOVIE", title: "Love", release_date: String(Date.UTC(2020, 0, 1)) },
+      sections: [],
+    }), { status: 200 });
+    return new Response("not found", { status: 404 });
+  };
+  const addon = createAddon({ fetchImpl, store: memoryStore() });
+  const metas = await page(addon, "movie", "cbx-col-top250", "search=Love");
+  assert.deepEqual(metas.map((m) => m.id), ["cbx_1"]);
+  assert.deepEqual(requested.sort((a, b) => a - b), [1, 2, 3]);
+  assert.ok(maxActive >= 2, `remaining collection pages should overlap (max concurrency: ${maxActive})`);
+});
+
+
+test("collection search reuses cached membership across different queries", async () => {
+  const collectionCalls = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.includes("/shows/collections/")) {
+      collectionCalls.push(u.searchParams.get("page_number"));
+      return new Response(JSON.stringify({
+        pagination: { current_page: 1, total_pages: 1 },
+        results: [item(1, "MOVIE", "Love Story", 2025), item(2, "MOVIE", "Lost World", 2024)],
+      }), { status: 200 });
+    }
+    if (u.pathname.endsWith("/search")) {
+      const q = u.searchParams.get("q").toLowerCase();
+      const results = [item(1, "MOVIE", "Love Story", 2025), item(2, "MOVIE", "Lost World", 2024)]
+        .filter((entry) => entry.title.toLowerCase().includes(q));
+      return new Response(JSON.stringify({ pagination: { current_page: 1, total_pages: 1 }, results }), { status: 200 });
+    }
+    if (u.pathname.includes("/shows/shows/dynamic/")) {
+      const id = Number(u.pathname.split("/").at(-1));
+      return new Response(JSON.stringify({ post_info: { id, type: "MOVIE", title: id === 1 ? "Love Story" : "Lost World", release_date: "2025-01-01" } }), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const addon = createAddon({ fetchImpl, store: memoryStore() });
+  const first = await page(addon, "movie", "cbx-col-top250", "search=Love");
+  const second = await page(addon, "movie", "cbx-col-top250", "search=Lost");
+  assert.deepEqual(first.map((m) => m.id), ["cbx_1"]);
+  assert.deepEqual(second.map((m) => m.id), ["cbx_2"]);
+  assert.deepEqual(collectionCalls, ["1"], "collection pages should be fetched once and reused for subsequent search terms");
 });
