@@ -67,6 +67,34 @@ async function pagedSlice(skip, fetchPage) {
   return resultsOf(data).slice(offset);
 }
 
+// Collection membership changes much less often than search queries. Keep the
+// compact id/type list at the edge so each search query does not re-download all
+// pages of the same collection. A short TTL keeps new additions visible promptly.
+const COLLECTION_MEMBERS_TTL = 300;
+const collectionFlights = new Map();
+
+async function collectionMembers(client, store, collectionId) {
+  const { edge } = storeParts(store);
+  const key = `col-members:v1:${collectionId}`;
+  const cached = await edge?.get(key);
+  if (Array.isArray(cached)) return cached;
+
+  let pending = collectionFlights.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const items = await client.collectionAll(collectionId);
+      const members = items
+        .filter((raw) => Number.isInteger(Number(raw?.id)) && Number(raw.id) > 0)
+        .map((raw) => ({ id: Number(raw.id), type: addonType(raw?.type) }))
+        .filter((raw) => raw.type === "movie" || raw.type === "series");
+      if (edge) await edge.put(key, members, COLLECTION_MEMBERS_TTL);
+      return members;
+    })().finally(() => collectionFlights.delete(key));
+    collectionFlights.set(key, pending);
+  }
+  return pending;
+}
+
 // Collections carry no release date: every title of the collection is completed
 // from its details, then the collection is ordered newest release date first
 // (year when the details have no date; CinemaBox order for equal or unknown
@@ -440,7 +468,7 @@ async function sourceMatches(client, store, source, q, ctx) {
   if (source.collection !== undefined) {
     const [found, members] = await Promise.all([
       searchCandidates(client, store, source.type, q, {}),
-      client.collectionAll(source.collection),
+      collectionMembers(client, store, source.collection),
     ]);
     const ids = new Set(members.filter(ofType(source.type)).map((r) => Number(r.id)));
     return { items: found.items.filter((r) => ids.has(Number(r.id))), complete: found.complete };
