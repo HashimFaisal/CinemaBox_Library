@@ -24,4 +24,6 @@ jobs:
         timeout-minutes: 10
         env:
           AUDIT_MAX_META: "40"
+          AUDIT_CONCURRENCY: "4"
+          AUDIT_REQUEST_TIMEOUT_MS: "15000"
         run: npm run audit:live
