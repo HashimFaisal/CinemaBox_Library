@@ -52,5 +52,6 @@ jobs:
             echo 'No static library changes to commit.'
           else
             git commit -m 'Advance resumable static CinemaBox library sync'
+            git pull --rebase origin experiment/github-static-library
             git push origin HEAD:experiment/github-static-library
           fi
