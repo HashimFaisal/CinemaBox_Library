@@ -304,3 +304,41 @@ test("genre names of the details: verified CinemaBox labels, not the display lab
   assert.ok(has(["Science Fiction"], "Sci-Fi") && has(["خيال علمي"], "Sci-Fi"));
   assert.ok(!has(["دراما"], "Comedy") && !has([], "Comedy") && !has(undefined, "Comedy"));
 });
+
+
+test("section search fetches known remaining pages concurrently", async () => {
+  const all = Array.from({ length: 201 }, (_, i) => item(i + 1, "MOVIE", `Love ${i + 1}`, 2020));
+  let active = 0;
+  let maxActive = 0;
+  const requestedPages = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search")) {
+      const pageNumber = Number(u.searchParams.get("page_number"));
+      requestedPages.push(pageNumber);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active--;
+      const pageSize = Number(u.searchParams.get("page_size"));
+      return new Response(JSON.stringify({
+        pagination: { current_page: pageNumber, total_pages: 3 },
+        results: all.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+      }), { status: 200 });
+    }
+    const match = /\\/shows\\/shows\\/dynamic\\/(\\d+)$/.exec(u.pathname);
+    if (match) {
+      const id = Number(match[1]);
+      return new Response(JSON.stringify({
+        post_info: { id, type: "MOVIE", title: `Love ${id}`, release_date: String(Date.UTC(2020, 0, 1)) },
+        sections: [],
+      }), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const addon = createAddon({ fetchImpl, store: memoryStore() });
+  const metas = await page(addon, "movie", "cbx-movies-foreign", "search=Love");
+  assert.equal(metas.length, 50);
+  assert.deepEqual(requestedPages.sort((a, b) => a - b), [1, 2, 3]);
+  assert.ok(maxActive >= 2, `remaining search pages should overlap (max concurrency: ${maxActive})`);
+});
