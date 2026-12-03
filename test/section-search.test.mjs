@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { DISCOVER_CATALOGS, HOME_CATALOGS, rowHasGenreFilter, SEARCH_CATALOGS } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
+import { indexKey } from "../src/catindex.js";
 
 const ms = (y) => String(Date.UTC(y, 5, 1));
 
@@ -165,6 +166,11 @@ test("search in a ranked row keeps only the titles of that row (window of years 
   const D = item(4, "MOVIE", "Scream", 2025);
   const up = upstream({ "MOVIE|all": [A, B, C, D], "MOVIE|gHorror": [A, B, C, D], "MOVIE|gHorror|views": [A, B, D] }, details);
   const addon = addonFor(up);
+  // Prime the row index: once present, search can filter ranked membership
+  // locally without waiting for a cold-index build.
+  const row = HOME_CATALOGS.find((c) => c.id === "cbx-popular-horror");
+  const warmed = await addon.handle(new Request(`https://x.dev/_cbx/index/movie/${indexKey(row.params)}.json`));
+  assert.equal(warmed.status, 200);
   const found = await page(addon, "movie", "cbx-popular-horror", "search=love");
   assert.deepEqual(found.map((m) => m.id), ["cbx_1"]);
 });
