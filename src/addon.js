@@ -799,7 +799,14 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // Stable pages: every page of a row expires at the end of the hour,
         // when the next index build is served (catindex.js servedHead).
         if (result.kind !== "search") maxAge = Math.min(maxAge, epochLeft());
-        return json({ metas: result.metas }, 200, maxAge);
+        // Keep the real refresh interval separate from the shorter stable-page
+        // cache lifetime. The latter only ends at the hour boundary; using it
+        // for refresh-ahead repeatedly rebuilds the same page near that boundary.
+        const response = json({ metas: result.metas }, 200, maxAge);
+        response.headers.set("X-CBX-Refresh-TTL", String(
+          result.linksPending ? Math.min(base, CACHE.catalogLinking) : base,
+        ));
+        return response;
       }
 
       if (resource === "meta" && rest.length === 1) {
