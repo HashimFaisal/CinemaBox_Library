@@ -126,7 +126,7 @@ async function readInventoryRows(type) {
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  names = names.filter((name) => /^page-\\d{5}\\.json$/.test(name)).sort();
+  names = names.filter((name) => /^page-\d{5}\.json$/.test(name)).sort();
   const rows = [];
   for (const name of names) {
     const page = await readJson(new URL(name, dir));
@@ -140,7 +140,7 @@ async function readInventoryRows(type) {
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  for (const name of homeNames.filter((value) => /^cbx-[a-z0-9-]+\\.json$/.test(value)).sort()) {
+  for (const name of homeNames.filter((value) => /^cbx-[a-z0-9-]+\.json$/.test(value)).sort()) {
     const snapshot = await readJson(new URL(name, homeDir));
     if (Array.isArray(snapshot?.rows)) rows.push(...snapshot.rows);
   }
