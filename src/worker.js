@@ -6,12 +6,13 @@ const addon = createAddon();
 // Catalog refresh-ahead (3.8.1), as AIOMetadata (CATALOG_REFRESH_AHEAD_*,
 // defaults): a catalog answered from the edge cache in the last tenth of its
 // lifetime is rebuilt after the answer, so the copy is replaced before it
-// expires and no user waits for a rebuild. At most 3 rebuilds at once in one
-// isolate; more are skipped (the copy is still valid). Cache lifetimes are
-// unchanged.
+// expires and no user waits for a rebuild. Due catalogs wait in a deduplicated
+// queue when all rebuild slots are occupied; they are not silently discarded.
 export const REFRESH_AHEAD = { fraction: 0.1, maxConcurrent: 3 };
 const BUILT = "X-CBX-Built";
-const refreshing = new Set();
+const refreshing = new Map();
+const refreshQueue = new Map();
+let refreshDrain = null;
 
 const isCatalog = (url) => /^(\/cfg_[A-Za-z0-9_-]+)?\/catalog\//.test(new URL(url).pathname);
 const sharedMaxAge = (response) => {
@@ -46,6 +47,40 @@ async function build(request, env, ctx, cache, key) {
   return response;
 }
 
+// One drain promise is registered with waitUntil. It keeps taking queued jobs
+// as slots become free, including jobs added while an earlier rebuild is in
+// flight. A key can be active or queued only once in this isolate.
+async function drainRefreshQueue() {
+  try {
+    while (refreshQueue.size || refreshing.size) {
+      while (refreshing.size < REFRESH_AHEAD.maxConcurrent && refreshQueue.size) {
+        const [id, run] = refreshQueue.entries().next().value;
+        refreshQueue.delete(id);
+        const task = Promise.resolve()
+          .then(run)
+          .catch(() => {})
+          .finally(() => refreshing.delete(id));
+        refreshing.set(id, task);
+      }
+      if (refreshing.size) await Promise.race(refreshing.values());
+    }
+  } finally {
+    refreshDrain = null;
+  }
+}
+
+// Exported to make the concurrency/queue contract directly testable.
+export function scheduleRefresh(id, run, ctx) {
+  if (!ctx?.waitUntil || refreshing.has(id) || refreshQueue.has(id)) return false;
+  refreshQueue.set(id, run);
+  if (!refreshDrain) {
+    const drain = drainRefreshQueue();
+    refreshDrain = drain;
+    ctx.waitUntil(drain);
+  }
+  return true;
+}
+
 export async function cachedHandle(request, env, ctx, cache = request.method === "GET" && typeof caches !== "undefined" && !request.headers.has("X-CBX-Admin") ? caches.default : null) {
   // Admin calls (backfill, meta sync) always reach the addon and are not kept.
   const key = cache ? edgeCacheKey(request.url) : null;
@@ -54,9 +89,8 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
       const hit = await cache.match(key);
       if (hit) {
         const id = key.url;
-        if (isCatalog(request.url) && ctx?.waitUntil && !refreshing.has(id) && refreshing.size < REFRESH_AHEAD.maxConcurrent && dueForRefresh(hit)) {
-          refreshing.add(id);
-          ctx.waitUntil(build(request.clone(), env, ctx, cache, key).catch(() => {}).finally(() => refreshing.delete(id)));
+        if (isCatalog(request.url) && dueForRefresh(hit)) {
+          scheduleRefresh(id, () => build(request.clone(), env, ctx, cache, key), ctx);
         }
         return hit;
       }
