@@ -95,26 +95,29 @@ async function resolveHits(registry, type, hits) {
 // TMDB hits without a registry link: their English / original title in
 // CinemaBox search, exact title match only (and year within one year).
 async function bridgeHits(client, type, hits, searchCache) {
-  const out = new Map();
-  for (const hit of hits.slice(0, SMART_SEARCH.bridge)) {
+  const bridged = await Promise.all(hits.slice(0, SMART_SEARCH.bridge).map(async (hit) => {
     const titles = [...new Set([hit.original_title, hit.original_name, hit.title, hit.name, hit._en].filter(Boolean))].slice(0, 2);
     const year = yearOf(hit.release_date || hit.first_air_date);
-    for (const t of titles) {
-      if (out.has(hit.id)) break;
-      let results = searchCache.get(t);
-      if (!results) {
-        results = await client.search({ q: t, type: upstreamType(type), page: 1, pageSize: 20 }).then(resultsOf).catch(() => []);
-        searchCache.set(t, results);
+    for (const title of titles) {
+      // Store the in-flight promise as well as its result: different TMDB hits
+      // can share an original title, and should make only one CinemaBox call.
+      let pending = searchCache.get(title);
+      if (!pending) {
+        pending = client.search({ q: title, type: upstreamType(type), page: 1, pageSize: 20 })
+          .then(resultsOf).catch(() => []);
+        searchCache.set(title, pending);
       }
+      const results = await pending;
       const match = results.filter(ofType(type)).find((r) => {
         if (!titles.some((x) => sameTitle(x, r.title))) return false;
         const y = Number(r.year);
         return !year || !(y > 1900) || Math.abs(y - year) <= 1;
       });
-      if (match) out.set(hit.id, match);
+      if (match) return [hit.id, match];
     }
-  }
-  return out;
+    return null;
+  }));
+  return new Map(bridged.filter(Boolean));
 }
 
 async function personWorks(tmdb, registry, type, query) {
@@ -169,16 +172,26 @@ async function idLookup(tmdb, registry, type, query) {
 }
 
 async function cinemaboxResults(client, type, q) {
-  const out = [];
-  for (let page = 1; page <= SMART_SEARCH.cbxPages; page++) {
-    const data = await client.search({ q, type: upstreamType(type), page, pageSize: 50 }).catch((err) => {
-      if (page === 1) throw err;
-      return null;
-    });
+  const first = await client.search({ q, type: upstreamType(type), page: 1, pageSize: 50 });
+  const firstResults = resultsOf(first);
+  const out = firstResults.filter(ofType(type));
+  if (!firstResults.length || SMART_SEARCH.cbxPages < 2) return out;
+  const total = Number(first?.pagination?.total_pages);
+  if (Number.isFinite(total)) {
+    const lastPage = Math.min(SMART_SEARCH.cbxPages, Math.max(1, total));
+    const rest = await Promise.all(Array.from({ length: lastPage - 1 }, (_, i) =>
+      client.search({ q, type: upstreamType(type), page: i + 2, pageSize: 50 })
+        .then(resultsOf).catch(() => []),
+    ));
+    for (const results of rest) out.push(...results.filter(ofType(type)));
+    return out;
+  }
+  // Older API responses without pagination metadata retain stop-on-empty.
+  for (let page = 2; page <= SMART_SEARCH.cbxPages; page++) {
+    const data = await client.search({ q, type: upstreamType(type), page, pageSize: 50 }).catch(() => null);
     const results = resultsOf(data);
+    if (!results.length) break;
     out.push(...results.filter(ofType(type)));
-    const total = Number(data?.pagination?.total_pages);
-    if (!results.length || (Number.isFinite(total) && page >= total)) break;
   }
   return out;
 }
@@ -231,7 +244,7 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
   const [cbx, side, works] = await Promise.all([
     cinemaboxResults(client, type, q),
     tmdb ? deadline(tmdbSide, wait) : { hits: [], mapped: [] },
-    tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), wait) : [],
+    tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), Math.min(wait, SMART_SEARCH.personWaitMs || wait)) : [],
   ]);
   const { hits, mapped } = late(side, { hits: [], mapped: [] });
   const personList = late(works, []);
