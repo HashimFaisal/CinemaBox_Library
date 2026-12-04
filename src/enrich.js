@@ -423,7 +423,7 @@ export async function enrichTitle({ client, tmdb, omdb, store, registry, type, c
   if (link.none && !omdbRecord) {
     const record = {
       v: RECORD_VERSION, none: true, reason: link.reason, omdbReason, linker: LINKER_VERSION, cbxId, type,
-      omdbChecked: Boolean(omdb), updatedAt: new Date().toISOString(),
+      omdbChecked: omdbAnswered(omdb), updatedAt: new Date().toISOString(),
     };
     await Promise.all([store.put(key, record, ENRICH.ttl.none), publishLink(registry, type, cbxId, record, details?.post_info?.title)]);
     return { record };
@@ -432,7 +432,7 @@ export async function enrichTitle({ client, tmdb, omdb, store, registry, type, c
   let seasonEpisodes = null;
   if (kind === "tv" && tmdbLink) seasonEpisodes = await loadSeasonEpisodes(tmdb, tmdbLink.tmdbId, tmdbLink.details);
   else if (kind === "tv" && omdbRecord) seasonEpisodes = await loadOmdbEpisodes(omdb, omdbRecord.imdbID, omdbRecord.totalSeasons);
-  const record = buildRecord({ cbxId, type, link: tmdbLink, omdb: omdbRecord, omdbLink, omdbChecked: Boolean(omdb), seasonEpisodes });
+  const record = buildRecord({ cbxId, type, link: tmdbLink, omdb: omdbRecord, omdbLink, omdbChecked: omdbAnswered(omdb), seasonEpisodes });
   record.linker = LINKER_VERSION;
   await store.put(key, record, ENRICH.ttl.linked);
   await publishLink(registry, type, cbxId, record, details?.post_info?.title);
@@ -479,6 +479,10 @@ export function isCurrent(record, omdbEnabled = false) {
   if (record.none && (record.linker || 0) < LINKER_VERSION) return false;
   return true;
 }
+
+// OMDb was asked and answered every request (found or "not found"). A quota
+// or network failure leaves the record unchecked, so OMDb is asked again.
+export const omdbAnswered = (omdb) => Boolean(omdb) && !(omdb.failed?.() > 0);
 
 // Background OMDb completion of a backfill record: once per title per 12 h.
 const OMDB_REFRESH_TTL = 12 * 3600;
