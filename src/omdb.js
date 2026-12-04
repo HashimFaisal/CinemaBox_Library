@@ -21,9 +21,15 @@ export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = E
   const key = typeof apiKey === "string" ? apiKey.trim() : "";
   if (!key) return null;
   let used = 0;
+  // Requests that got no answer (quota, HTTP error, timeout, budget): the
+  // record built from them is not "checked" and OMDb is asked again later.
+  let failed = 0;
 
   async function get(params) {
-    if (used >= budget) return null;
+    if (used >= budget) {
+      failed++;
+      return null;
+    }
     used++;
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") query.set(k, String(v));
@@ -32,10 +38,18 @@ export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = E
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetchImpl(`${OMDB_BASE}?${query}`, { headers: { Accept: "application/json" }, signal: controller.signal });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        failed++;
+        return null;
+      }
       const data = await res.json();
-      return data && data.Response === "True" ? data : null;
+      if (data && data.Response === "True") return data;
+      // "Movie not found!" / "Series or season not found!" is an answer; a
+      // quota or key message is not.
+      if (!/not found/i.test(String(data?.Error || ""))) failed++;
+      return null;
     } catch {
+      failed++;
       return null;
     } finally {
       clearTimeout(timer);
@@ -44,6 +58,7 @@ export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = E
 
   return {
     used: () => used,
+    failed: () => failed,
     remaining: () => Math.max(0, budget - used),
     // Full record of an IMDb id (full plot).
     byImdb: (imdbId) => get({ i: imdbId, plot: "full" }),

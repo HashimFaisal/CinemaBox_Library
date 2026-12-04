@@ -83,3 +83,22 @@ test("a CinemaBox \"IMDb\" rating that is TMDB's (few votes) is not shown as IMD
   const omdb = applyEnrichment({ id: "cbx_2", type: "movie", name: "x", imdbRating: "6.7" }, record({ value: 6.7, votes: 3 }, { value: 3.4, votes: 1100 }));
   assert.equal(omdb.imdbRating, "3.4", "OMDb's IMDb rating first");
 });
+
+test("OMDb quota / errors: the record is not marked OMDb-checked (asked again later)", async () => {
+  const { createOmdb } = await import("../src/omdb.js");
+  const { omdbAnswered } = await import("../src/enrich.js");
+  const reply = (body, status = 200) => async () => new Response(JSON.stringify(body), { status });
+  const notFound = createOmdb({ apiKey: "k", fetchImpl: reply({ Response: "False", Error: "Movie not found!" }) });
+  assert.equal(await notFound.byImdb("tt1"), null);
+  assert.equal(omdbAnswered(notFound), true, "not found is an answer");
+  const quota = createOmdb({ apiKey: "k", fetchImpl: reply({ Response: "False", Error: "Request limit reached!" }, 401) });
+  assert.equal(await quota.byImdb("tt1"), null);
+  assert.equal(omdbAnswered(quota), false);
+  const limitText = createOmdb({ apiKey: "k", fetchImpl: reply({ Response: "False", Error: "Request limit reached!" }) });
+  await limitText.byImdb("tt1");
+  assert.equal(omdbAnswered(limitText), false);
+  const down = createOmdb({ apiKey: "k", fetchImpl: async () => { throw new Error("offline"); } });
+  await down.byImdb("tt1");
+  assert.equal(omdbAnswered(down), false);
+  assert.equal(omdbAnswered(null), false);
+});
