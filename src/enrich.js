@@ -477,8 +477,16 @@ export function isCurrent(record, omdbEnabled = false) {
   if (omdbEnabled && !record.omdbChecked) return false;
   // Not linked under older rules: tried again once with the current ones.
   if (record.none && (record.linker || 0) < LINKER_VERSION) return false;
+  // An IMDb id without its IMDb rating (new title, or an OMDb failure counted
+  // as an answer before 3.10.10): OMDb is asked again every few days.
+  if (omdbEnabled && !record.none && record.ids?.imdb && !record.ratings?.imdb) {
+    const age = Date.now() - Date.parse(record.updatedAt || 0);
+    if (!(age < IMDB_RECHECK_MS)) return false;
+  }
   return true;
 }
+
+const IMDB_RECHECK_MS = 3 * 86400 * 1000;
 
 // OMDb was asked and answered every request (found or "not found"). A quota
 // or network failure leaves the record unchecked, so OMDb is asked again.
