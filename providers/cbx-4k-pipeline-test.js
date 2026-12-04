@@ -25,7 +25,7 @@ function hasExplicit2160Evidence(stream) {
   // Only structured quality fields count. A filename/title containing "2160p"
   // is not reliable evidence of the actual stream resolution.
   var quality = textValue(stream.quality || stream.resolutionLabel || stream.resolution);
-  return /^(?:2160p|2160\s*p|4k|uhd|3840\s*[x×]\s*2160)$/i.test(quality);
+  return /^(?:2160p|2160\s*p|3840\s*[x×]\s*2160)$/i.test(quality);
 }
 
 function isAllowed2160Stream(stream) {
