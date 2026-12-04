@@ -60,7 +60,10 @@ test("skeleton: Latin, Arabic and typos give the same sound", () => {
 test("match tiers: exact, starts with, contains, other (Arabic and English)", () => {
   assert.equal(matchTier(["Dune"], "dune"), 0);
   assert.equal(matchTier(["Spider-Man"], "spiderman"), 0);
-  assert.equal(matchTier(["The Dark Knight"], "dark knight"), 0);
+  // Equal only without the article: right after the very title.
+  assert.equal(matchTier(["The Dark Knight"], "dark knight"), 0.5);
+  assert.equal(matchTier(["A Wednesday"], "Wednesday"), 0.5);
+  assert.equal(matchTier(["The Boys"], "the boys"), 0);
   assert.equal(matchTier(["الفيل الأزرق"], "الفيل الازرق"), 0);
   assert.equal(matchTier(["Dune: Part Two"], "dune"), 1);
   assert.equal(matchTier(["باب الحارة 2"], "باب الحارة"), 1);
@@ -81,6 +84,16 @@ test("one flat list: the exact title is first even behind 100 other matches, mov
   assert.deepEqual(out.slice(2, 4).map((r) => r.id).sort(), [2, 3]);
   assert.ok(out.slice(4).every((r) => r.id > 1000));
   assert.ok(out.every((r) => !("_names" in r)));
+});
+
+test("the very title before one equal only without its article (Wednesday, Dark)", async () => {
+  resetSearchData();
+  const titles = [M(1, "A Wednesday", 2008), S(2, "Wednesday", 2022), M(3, "The Dark", 2018), S(4, "Dark", 2017), M(5, "Wednesday Night", 2020)];
+  const client = fakeClient(titles);
+  const w = await unifiedSearch({ client, query: "Wednesday" });
+  assert.deepEqual(w.slice(0, 2).map((r) => r.id), [2, 1]);
+  const d = await unifiedSearch({ client, query: "Dark" });
+  assert.deepEqual(d.slice(0, 2).map((r) => r.id), [4, 3]);
 });
 
 test("typos and transliterations: sound-alike titles, after the real matches", async () => {
