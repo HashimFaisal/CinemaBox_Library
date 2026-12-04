@@ -21,6 +21,7 @@ test('rejects streams without an explicit 2160p label', () => {
   const result = plugin.filterPenguStreams([
     { url: 'https://cdn.example/a.m3u8', title: '2160p' },
     { url: 'https://cdn.example/b.m3u8', title: '4K' },
+    { url: 'https://cdn.example/name-only.m3u8', name: 'PenguPlay 2160p' },
     { url: 'https://cdn.example/c.m3u8', title: '1080p' },
     { url: 'http://cdn.example/d.m3u8', title: '2160p' },
     { url: 'https://cdn.example/e.m3u8', title: '2160p 8K' }
