@@ -216,6 +216,20 @@ test("linker 3: extended cut and a series dated a year late (no CinemaBox cast)"
   assert.equal(t.reason, "ambiguous");
 });
 
+test("linker 4: a series dated by a later season (Prison Break 2008 -> 2005)", async () => {
+  const show = (over = {}) => ({ id: 2288, name: "Prison Break", first_air_date: "2005-08-29", last_air_date: "2017-05-30", in_production: false, number_of_seasons: 5, credits: { cast: [], crew: [] }, ...over });
+  const tmdbOf = (details) => ({ search: async () => ({ results: [{ id: 2288, name: "Prison Break", first_air_date: "2005-08-29" }] }), tv: async () => details });
+  const r = await linkTitle(tmdbOf(show()), { type: "series", title: "Prison Break", year: 2008, cast: [] });
+  assert.equal(r.tmdbId, 2288);
+  assert.equal(r.method, "title+later-season");
+  const after = await linkTitle(tmdbOf(show()), { type: "series", title: "Prison Break", year: 2019, cast: [] });
+  assert.equal(after.none, true, "after the run ended: another work");
+  const single = await linkTitle(tmdbOf(show({ number_of_seasons: 1, last_air_date: "2009-01-01" })), { type: "series", title: "Prison Break", year: 2008, cast: [] });
+  assert.equal(single.none, true, "one season: no later season to date it by");
+  const cast = await linkTitle(tmdbOf(show()), { type: "series", title: "Prison Break", year: 2008, cast: ["Someone Else"] });
+  assert.equal(cast.none, true, "a cast that matches nobody is still rejected");
+});
+
 test("title normalization handles Arabic letter forms and diacritics", () => {
   assert.equal(normalizeName("الكِلاب  السبعة"), normalizeName("الكلاب السبعه"));
   assert.equal(normalizeName("إمبراطورية"), normalizeName("امبراطوريه"));
