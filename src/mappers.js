@@ -390,6 +390,48 @@ export function episodeTitle(raw, episodeNumber) {
   return m[2] ? `الحلقة ${episodeNumber} (الأخيرة)` : `الحلقة ${episodeNumber}`;
 }
 
+const TITLE_NUMBER_PREFIX = /^(?:s(?:eason)?\s*\d+\s*[-_.:]?\s*)?(?:episodes?|ep|e|الحلقة|الحلقه|حلقة|حلقه)\s*[-_.:#]?\s*0*(\d{1,4})(?:\s|$|[-_.:)(])/i;
+
+// Number written in a generic episode title ("episode 13", "الحلقة 13 والأخيرة"), or null.
+export function titleEpisodeNumber(raw) {
+  const text = cleanText(raw).replace(/\.(?:mp4|mkv|avi|m4v|mov|ts|webm)$/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text || /^\d{4}$/.test(text)) return null;
+  // Generic title, or a numbered prefix before a real title ("Episode 13 - The Return").
+  // The prefix pattern is the one CinemaBox2 uses, so both pick the same number.
+  const m = GENERIC_EPISODE.exec(text) || TITLE_NUMBER_PREFIX.exec(text);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// Episode number of every entry of one season player payload. CinemaBox
+// sometimes gives two episodes the same episode_number (season 41297:
+// "episode 13" is sent as episode_number 12, next to the real "episode 12"),
+// so one of them was dropped as a duplicate and the other one played under the
+// wrong number. When an episode_number is used more than once, an entry whose
+// title names another, unused number takes that number. Entries with a unique
+// episode_number keep it, so existing episode ids never change.
+// Same rule as the CinemaBox stream addon (CinemaBox2 index.js).
+export function episodeNumbers(episodes) {
+  const raw = episodes.map((ep) => {
+    const n = nonNegativeInt(ep?.episode_number);
+    if (n !== null) return n;
+    const match = GENERIC_EPISODE_TITLE.exec(cleanText(ep?.title));
+    return match ? Number(match[1]) : null;
+  });
+  const count = new Map();
+  for (const n of raw) if (n !== null) count.set(n, (count.get(n) || 0) + 1);
+  const taken = new Set(raw.filter((n) => n !== null));
+  return raw.map((n, i) => {
+    if (n === null || n === 0 || count.get(n) < 2) return n;
+    const fromTitle = titleEpisodeNumber(episodes[i]?.title);
+    if (fromTitle === null || fromTitle === n || taken.has(fromTitle)) return n;
+    taken.add(fromTitle);
+    count.set(n, count.get(n) - 1);
+    return fromTitle;
+  });
+}
+
 // Builds Nuvio videos from season player payloads.
 // seasonEpisodes: [{ season: {id, number, poster}, episodes: [...] }]
 export function buildVideos(metaId, seasonEpisodes) {
@@ -414,12 +456,11 @@ export function buildVideos(metaId, seasonEpisodes) {
   };
 
   for (const { season, episodes } of seasonEpisodes) {
-    for (const ep of Array.isArray(episodes) ? episodes : []) {
-      let number = nonNegativeInt(ep?.episode_number);
-      if (number === null) {
-        const match = GENERIC_EPISODE_TITLE.exec(cleanText(ep?.title));
-        number = match ? Number(match[1]) : null;
-      }
+    const list = Array.isArray(episodes) ? episodes : [];
+    const numbers = episodeNumbers(list);
+    for (let i = 0; i < list.length; i++) {
+      const ep = list[i];
+      const number = numbers[i];
       if (number === null) continue;
       if (number === 0 && season.number !== 0) {
         specials.push(ep);

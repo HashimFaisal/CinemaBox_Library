@@ -36,3 +36,22 @@ test("one series with mixed generic forms gets uniform names", () => {
   assert.deepEqual(videos.map((v) => v.title), ["الحلقة 1", "الحلقة 2", "الحلقة 3", "الحلقة 4 (الأخيرة)"]);
   assert.deepEqual(videos.map((v) => v.id), ["cbx_1:1:1", "cbx_1:1:2", "cbx_1:1:3", "cbx_1:1:4"]);
 });
+
+test("duplicate episode_number: the entry whose title names an unused number takes it", () => {
+  // CinemaBox season of show 41297: "episode 13" is sent as episode_number 12.
+  const eps = [11, 12, 12, 14].map((n, i) => ({ id: i, episode_number: n, title: `episode ${[11, 13, 12, 14][i]}` }));
+  const videos = buildVideos("cbx_41297", [{ season: { id: 1, number: 1, poster: "" }, episodes: eps }]);
+  assert.deepEqual(videos.map((v) => [v.episode, v.title]), [[11, "الحلقة 11"], [12, "الحلقة 12"], [13, "الحلقة 13"], [14, "الحلقة 14"]]);
+});
+
+test("duplicate episode_number without a usable title number keeps the first entry", () => {
+  const eps = [{ episode_number: 2, title: "episode 2" }, { episode_number: 2, title: "A Real Title" }, { episode_number: 3, title: "episode 2" }];
+  const videos = buildVideos("cbx_1", [{ season: { id: 1, number: 1, poster: "" }, episodes: eps }]);
+  assert.deepEqual(videos.map((v) => v.episode), [2, 3]);
+});
+
+test("duplicate episode_number: a numbered real title names its episode too", () => {
+  const eps = [{ episode_number: 4, title: "Episode 5 - The Return" }, { episode_number: 4, title: "episode 4" }];
+  const videos = buildVideos("cbx_1", [{ season: { id: 1, number: 1, poster: "" }, episodes: eps }]);
+  assert.deepEqual(videos.map((v) => [v.episode, v.title]), [[4, "الحلقة 4"], [5, "The Return"]]);
+});
