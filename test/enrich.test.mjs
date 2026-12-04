@@ -8,6 +8,7 @@ import { createAddon, buildManifest } from "../src/addon.js";
 import { ENRICH, SMART_SEARCH } from "../src/config.js";
 import { IMDB_POSTER_TEMPLATE } from "../src/config.js";
 import { linkTitle, normalizeName } from "../src/linker.js";
+import { seriesRuntime } from "../src/enrich.js";
 import { ageAt, splitPlace } from "../src/people.js";
 import { memoryStore } from "../src/store.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
@@ -228,6 +229,15 @@ test("linker 4: a series dated by a later season (Prison Break 2008 -> 2005)", a
   assert.equal(single.none, true, "one season: no later season to date it by");
   const cast = await linkTitle(tmdbOf(show()), { type: "series", title: "Prison Break", year: 2008, cast: ["Someone Else"] });
   assert.equal(cast.none, true, "a cast that matches nobody is still rejected");
+});
+
+test("series runtime: TMDB episode_run_time, else the episodes (median), else last / next episode", () => {
+  assert.equal(seriesRuntime({ episode_run_time: [45] }), 45);
+  const eps = { 1: [{ runtime: 50 }, { runtime: 58 }, { runtime: 49 }], 2: [{ runtime: null }, { runtime: 52 }] };
+  assert.equal(seriesRuntime({ episode_run_time: [] }, eps), 50);
+  assert.equal(seriesRuntime({ episode_run_time: [], last_episode_to_air: { runtime: 56 } }), 56);
+  assert.equal(seriesRuntime({ next_episode_to_air: { runtime: 40 } }, {}), 40);
+  assert.equal(seriesRuntime({}, null), null);
 });
 
 test("title normalization handles Arabic letter forms and diacritics", () => {
