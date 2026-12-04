@@ -173,3 +173,28 @@ test("collections: release date inside a year, year when the details have no dat
   const items = [1, 2, 3, 4, 5, 6].map((id) => ({ id }));
   assert.deepEqual(byYear(items, cards).map((r) => r.id), [4, 2, 1, 3, 5]);
 });
+
+test("undated in CinemaBox (list and details): placed in its TMDB year from the deployed data, not last", async () => {
+  const { useAssets, resetSearchData } = await import("../src/searchdata.js");
+  resetSearchData();
+  const list = [];
+  const details = {};
+  for (let i = 0; i < 60; i++) {
+    const id = 1000 + i;
+    const y = 2026 - Math.floor(i / 10); // 2026..2021, 10 a year
+    list.push(item(id, "SERIES", y));
+    details[id] = { type: "SERIES", date: `${y}-06-01` };
+  }
+  list.push(item(3001, "SERIES", 1900), item(3002, "SERIES", 1900));
+  details[3001] = { type: "SERIES", date: null };
+  details[3002] = { type: "SERIES", date: null };
+  useAssets({ fetch: async (req) => (new URL(req.url).pathname === "/sd/years.json" ? Response.json({ series: { 3001: 2023 }, movie: {} }) : new Response("x", { status: 404 })) });
+  const addon = addonFor(upstream({ "SERIES|c34": list }, details));
+  const ids = (await allMetas(addon, "series", "cbx-series-arabic")).map((m) => m.id);
+  const pos = ids.indexOf("cbx_3001");
+  // In 2023 (after its dated titles: no day known), before 2022.
+  assert.equal(pos, ids.indexOf("cbx_1039") + 1, `cbx_3001 at ${pos}`);
+  assert.ok(pos < ids.indexOf("cbx_1040"));
+  assert.equal(ids[ids.length - 1], "cbx_3002", "no TMDB year: still last");
+  resetSearchData();
+});

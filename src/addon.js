@@ -1,5 +1,6 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
+import { useAssets } from "./searchdata.js";
 import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
@@ -42,8 +43,8 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     // Optional genre filter of the row (catalogs.js rowGenreSlice).
     else if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type) });
     if (c.paged) extra.push({ name: "skip", isRequired: false });
-    // Optional search: results of this row only (catalogs.js sectionSearch).
-    if (config.rowSearch) extra.push({ name: "search", isRequired: false });
+    // No search extra: the search screen is one flat list (cbx-search).
+    // Row search (catalogs.js sectionSearch) still answers older manifests.
     return { type: c.type, id: c.id, name: c.name, extra };
   };
   const catalogs = [
@@ -57,7 +58,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
         { name: "skip", isRequired: false },
       ],
     })),
-    ...SEARCH_CATALOGS.filter((c) => !c.people || imdb).map((c) => ({
+    ...SEARCH_CATALOGS.filter((c) => !c.legacy).map((c) => ({
       type: c.type,
       id: c.id,
       name: c.name,
@@ -584,6 +585,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
+    // Static library data (sound-alike search, filled years): searchdata.js.
+    useAssets(env?.ASSETS);
     const url = new URL(request.url);
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
     let parts = url.pathname.split("/").filter(Boolean);

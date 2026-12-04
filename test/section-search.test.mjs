@@ -73,34 +73,33 @@ async function allPages(addon, type, id, extra = "") {
 
 const item = (id, type, title, year) => ({ id, type, title, year });
 
-test("manifest: every home row accepts an optional search (and genre on list rows), nothing else changes", () => {
+test("manifest: the search screen is one flat list (no search extra on home rows), nothing else changes", () => {
   const m = buildManifest();
   for (const def of HOME_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id && x.type === def.type);
     assert.ok(c, def.id);
-    const tail = [{ name: "skip", isRequired: false }, { name: "search", isRequired: false }];
+    assert.equal(c.extra.some((e) => e.name === "search"), false, def.id);
+    const tail = [{ name: "skip", isRequired: false }];
     if (rowHasGenreFilter(def)) {
-      assert.equal(c.extra.length, 3, def.id);
+      assert.equal(c.extra.length, 2, def.id);
       assert.equal(c.extra[0].name, "genre");
       assert.equal(c.extra[0].isRequired, false);
       assert.ok(c.extra[0].options.length > 5);
       assert.deepEqual(c.extra.slice(1), tail, def.id);
     } else assert.deepEqual(c.extra, tail, def.id);
   }
-  // browse and search catalogs keep their extras
+  // browse catalogs keep their extras
   for (const def of DISCOVER_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id);
     assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["genre", true], ["skip", false]]);
   }
-  for (const def of SEARCH_CATALOGS) {
-    const c = m.catalogs.find((x) => x.id === def.id);
-    // People catalogs need TMDB (smartsearch.js): listed only with a key.
-    if (def.people) {
-      assert.equal(c, undefined, def.id);
-      assert.ok(buildManifest("", { imdb: true }).catalogs.some((x) => x.id === def.id), def.id);
-      continue;
-    }
-    assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["search", true], ["skip", false]]);
+  // Exactly one search catalog, with or without TMDB; the older per-type and
+  // people rows are no longer listed.
+  for (const manifest of [m, buildManifest("", { imdb: true })]) {
+    const searchable = manifest.catalogs.filter((c) => c.extra.some((e) => e.name === "search"));
+    assert.deepEqual(searchable.map((c) => c.id), ["cbx-search"]);
+    assert.deepEqual(searchable[0].extra.map((e) => [e.name, e.isRequired]), [["search", true], ["skip", false]]);
+    for (const def of SEARCH_CATALOGS.filter((d) => d.legacy)) assert.equal(manifest.catalogs.some((c) => c.id === def.id), false, def.id);
   }
   assert.ok(!m.resources.includes("stream"));
   assert.ok(!m.resources.some((r) => r?.name === "stream"));

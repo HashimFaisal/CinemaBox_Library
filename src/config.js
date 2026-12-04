@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.8.1";
+export const ADDON_VERSION = "3.9.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -491,11 +491,17 @@ export function discoverOptions(id, now = new Date()) {
 export const DISCOVER_OPTIONS = Object.fromEntries(BROWSE.map((c) => [c.id, c.options()]));
 
 export const SEARCH_CATALOGS = [
-  { id: "cbx-search-movies", type: "movie", name: "بحث الأفلام" },
-  { id: "cbx-search-series", type: "series", name: "بحث المسلسلات" },
-  // Works of an actor / director (smartsearch.js; only with a TMDB key).
-  { id: "cbx-people-movies", type: "movie", name: "أفلام الممثل أو المخرج", people: true },
-  { id: "cbx-people-series", type: "series", name: "مسلسلات الممثل أو المخرج", people: true },
+  // The search screen shows one flat list (smartsearch.js unifiedSearch):
+  // movies and series together, exact titles first, then "starts with",
+  // "contains" and the close matches (typos, transliterations, works of an
+  // actor / director).
+  { id: "cbx-search", type: "movie", name: "نتائج البحث", unified: true },
+  // Before 3.9.0 the search screen had one row per type and per person.
+  // Still answered for apps holding the older manifest; no longer listed.
+  { id: "cbx-search-movies", type: "movie", name: "بحث الأفلام", legacy: true },
+  { id: "cbx-search-series", type: "series", name: "بحث المسلسلات", legacy: true },
+  { id: "cbx-people-movies", type: "movie", name: "أفلام الممثل أو المخرج", people: true, legacy: true },
+  { id: "cbx-people-series", type: "series", name: "مسلسلات الممثل أو المخرج", people: true, legacy: true },
 ];
 
 // Smart search (smartsearch.js): TMDB results turned back into CinemaBox titles.
@@ -506,6 +512,7 @@ export const SMART_SEARCH = {
   arabicPersonPopularity: 8, // Arabic name query: top TMDB person accepted from this popularity
   cbxPages: 2, // CinemaBox search pages (50 titles each)
   max: 150, // results kept per query
+  soundAlike: 40, // titles that sound like the query (searchdata.js)
   tmdbWaitMs: 2500, // longest wait for TMDB title results; then CinemaBox's results alone
   personWaitMs: 900, // optional person-name side path in title search; people catalogs keep the full wait
   ttl: 600,
