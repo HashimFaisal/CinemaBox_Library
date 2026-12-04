@@ -34,7 +34,7 @@ import { ENRICH } from "./config.js";
 
 // Version of the matching rules, stored with every link. Titles left
 // unlinked by an older version are checked again by the backfill.
-export const LINKER_VERSION = 3;
+export const LINKER_VERSION = 4;
 import { parseReleaseDate } from "./mappers.js";
 
 const ARABIC = /[\u0600-\u06FF]/;
@@ -228,6 +228,11 @@ export async function linkTitle(tmdb, facts) {
       // 2013). The very title within one year is accepted; two such
       // candidates stay ambiguous (below).
       else if (!facts.cast.length && c.matched === "title" && c.yearDiff === 1) { ok = true; method = "title+year±1"; }
+      // Dated by a later season (Prison Break: CinemaBox 2008, the premiere
+      // 2005): with no cast, the very title is accepted when the year falls in
+      // the run of a show with more than one season. The year shown then
+      // comes from TMDB (2005 - 2017). Two such shows stay ambiguous (below).
+      else if (!facts.cast.length && c.matched === "title" && inRun && facts.year > first && Number(details.number_of_seasons) >= 2) { ok = true; method = "title+later-season"; }
     }
     if (ok) accepted.push({ tmdbId: c.id, details, method: c.matched === "title" ? method : `${c.matched}-${method}`, overlap, yearDiff: c.yearDiff, matched: c.matched });
   });
