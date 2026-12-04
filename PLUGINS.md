@@ -6,9 +6,9 @@ This is an isolated plugin repository on branch `cinemabox-4k-plugins`. The defa
 
 Built against the plugin system present in **Nuvio Enhanced** (the `luqmanfadlli/NuvioMobile-Enhanced` repository, branch `enhanced`). The Enhanced source contains:
 - `PluginManifestParser` with a manifest containing `name`, `version`, and non-empty `scrapers`.
-- `PluginRuntime.executePlugin`, which loads scraper JavaScript and calls `module.exports.getStreams(tmdbId, mediaType, season, episode)`.
-- `PluginRepository.addRepository` and a Plugins settings screen for installing a manifest URL.
-- Android Full plugin runtime implementation.
+- `PluginRuntime.executePlugin`, which calls `module.exports.getStreams(tmdbId, mediaType, season, episode)`.
+- The optional `module.exports.onSettings()` hook for per-plugin settings.
+- A QuickJS fetch bridge and the `TMDB_API_KEY` value exposed to plugin scripts.
 
 ## Install
 
@@ -16,17 +16,27 @@ In Nuvio Enhanced, open **Settings → Content & Discovery → Plugins**, then a
 
 `https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/cinemabox-4k-plugins/manifest.json`
 
-Refresh the repository and enable **CBX-4K Pipeline Test**.
+Refresh the repository and enable **PenguPlay 4K**. Open that plugin's settings and paste your own PenguPlay personal manifest URL there. Do not post that URL in issues, chats, or source code; it is not stored in this public repository.
 
-## Current validation state
+## PenguPlay 4K bridge
 
-- Manifest follows the actual Enhanced `PluginManifest` model: `name`, `version`, `description`, `author`, `scrapers[]`.
-- Scraper uses the Enhanced fields `id`, `name`, `version`, `filename`, `supportedTypes`, `enabled`, and `formats`.
-- Runtime entry point is `module.exports.getStreams(tmdbId, mediaType, season, episode)`.
-- The test provider intentionally returns an empty array. It validates installation and invocation only; it is not a live source provider.
-- The 2160p gate accepts only structured `2160p` / `3840x2160` metadata or explicit 3840×2160 dimensions. It does not trust titles or filenames, and rejects bare “4K” labels, lower resolutions, 8K, insecure URLs, and duplicate URLs.
-- Automated Node.js tests cover the admission gate; the current suite passes 7/7 cases.
+- Uses the user's configured PenguPlay Stremio-compatible manifest path and its standard `/stream/{movie|series}/{id}.json` endpoint.
+- Maps the Nuvio TMDB ID to an IMDb ID through TMDB `external_ids`, using the TMDB API key already configured in Nuvio.
+- For series, includes the selected season and episode in the stream ID.
+- Keeps only HTTPS streams with an explicit `2160p` or `3840x2160` label. It rejects ambiguous bare `4K`, lower resolutions, 8K, non-HTTPS links, and duplicate URLs.
+- The adapter does not perform login, harvest tokens, or bypass PenguPlay's human-verification flow. It uses the personal manifest URL the user already obtained through the normal PenguPlay process.
+- The personal manifest URL is read from the plugin's settings at runtime. It is not embedded in the repository or written to logs.
 
-## PenguPlay migration
+## Validation status
 
-The public PenguPlay manifest/configuration reveals provider names and settings, not the local JavaScript implementation of each resolver. A real provider adapter must be migrated from the authorized implementation or built against a documented provider API. No PenguPlay login token, cookie, or private manifest URL belongs in this public repository.
+- The PenguPlay bridge's offline mocked tests pass **5/5**: settings schema, strict quality filtering, movie ID mapping and endpoint construction, series season/episode routing, and fail-soft behavior.
+- These are offline tests; a live response from the user's personal PenguPlay endpoint has not been verified. Availability of actual 2160p streams depends on the selected PenguPlay sources and the title.
+- The separate `CBX-4K Pipeline Test` is disabled by default and intentionally returns no streams.
+
+## Runtime contract
+
+Every scraper exports `getStreams(tmdbId, mediaType, season, episode)` and returns an array of stream objects. Nuvio Enhanced parses `url`, `title`, `name`, `quality`, `headers`, `size`, `language`, `provider`, and `type`.
+
+## PenguPlay source separation
+
+PenguPlay is a Stremio-protocol addon, not a Nuvio plugin repository. This bridge adapts its standard stream response into Nuvio's local plugin contract; it does not copy PenguPlay's private resolver implementation. Splitting its internal sources into separately enabled Nuvio plugins requires distinct provider identities in the returned data or separately documented source endpoints.
