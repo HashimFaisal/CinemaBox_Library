@@ -51,6 +51,17 @@ function storeHints(record) {
   return { status: record.status || null, released: record.released || null, lastAir: record.lastAirDate || null, nextAir: record.nextAirDate || null };
 }
 
+// Like Cinemeta: a series with episodes still to come says so
+// (behaviorHints.hasScheduledVideos). Nuvio then shows "episodes not
+// published yet" instead of "no episode data" on a series CinemaBox lists
+// before uploading its episodes (The Law of Beasts, cbx_43300), and knows a
+// running series has more episodes coming (TMDB next_episode_to_air).
+export function hasScheduledVideos(meta, record, now = Date.now()) {
+  if (!Array.isArray(meta?.videos) || meta.videos.length === 0) return true;
+  const next = Date.parse(record && !record.none ? record.nextAirDate || "" : "");
+  return Number.isFinite(next) && next >= now - 24 * 3600 * 1000;
+}
+
 // Movie details kept at the edge by the card batches (addon.js /_cbx/cards).
 export const movieDetailsKey = (showId) => `dt:movie:${showId}`;
 
@@ -126,5 +137,6 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   for (const v of meta.videos || []) if (!v.thumbnail && (meta.background || v.seasonPoster)) v.thumbnail = meta.background || v.seasonPoster;
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
   const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
+  if (hasScheduledVideos(meta, record)) meta.behaviorHints = { ...(meta.behaviorHints || {}), hasScheduledVideos: true };
   return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown, hints: storeHints(record) };
 }
