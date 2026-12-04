@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { matchTier, smartSearchPage, unifiedSearch } from "../src/smartsearch.js";
 import { filledYears, resetSearchData, skeleton, soundAlike, useAssets } from "../src/searchdata.js";
 import { createAddon } from "../src/addon.js";
+import { SMART_SEARCH } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
 
 const M = (id, title, year = 2020) => ({ id, type: "MOVIE", title, year });
@@ -94,6 +95,36 @@ test("the very title before one equal only without its article (Wednesday, Dark)
   assert.deepEqual(w.slice(0, 2).map((r) => r.id), [2, 1]);
   const d = await unifiedSearch({ client, query: "Dark" });
   assert.deepEqual(d.slice(0, 2).map((r) => r.id), [4, 3]);
+});
+
+test("TMDB too late: the search is finished in the background and kept for the next request", async () => {
+  resetSearchData();
+  const saved = { wait: SMART_SEARCH.tmdbWaitMs, bg: SMART_SEARCH.backgroundWaitMs };
+  SMART_SEARCH.tmdbWaitMs = 30;
+  SMART_SEARCH.backgroundWaitMs = 2000;
+  try {
+    const client = fakeClient([S(15735, "La Casa de Papel", 2017), S(15711, "Money Heist: The Phenomenon", 2020)]);
+    const hit = { id: 71446, name: "بيت الورق", original_name: "La casa de papel", first_air_date: "2017-05-02" };
+    const tmdb = {
+      search: async (kind) => { await new Promise((r) => setTimeout(r, 120)); return { results: kind === "tv" ? [hit] : [] }; },
+      get: async () => ({ results: [] }),
+    };
+    const registry = { resolveMany: async (refs) => refs.map((r) => (r.ext === "71446" && r.type === "series" ? { cbx: 15735, type: "series" } : null)) };
+    const store = memoryStore();
+    const jobs = [];
+    const args = { store, skip: 0, pageSize: 50, client, tmdb, registry, query: "money heist", unified: true, background: (p) => jobs.push(p) };
+    const first = await smartSearchPage(args);
+    assert.equal(first.provisional, true);
+    assert.ok(!first.some((r) => r.id === 15735), "TMDB late: not in the first answer");
+    assert.equal(jobs.length, 1);
+    await Promise.all(jobs);
+    const next = await smartSearchPage({ ...args, background: () => assert.fail("no second background search") });
+    assert.ok(next.some((r) => r.id === 15735), "the finished search is served next");
+    assert.ok(!next.provisional);
+  } finally {
+    SMART_SEARCH.tmdbWaitMs = saved.wait;
+    SMART_SEARCH.backgroundWaitMs = saved.bg;
+  }
 });
 
 test("typos and transliterations: sound-alike titles, after the real matches", async () => {
