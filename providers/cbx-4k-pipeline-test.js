@@ -22,16 +22,16 @@ function hasExplicit2160Evidence(stream) {
   var dims = readDimensions(stream);
   if (dims && dims.width >= 3840 && dims.height >= 2160) return true;
   var quality = textValue(stream.quality || stream.resolutionLabel || stream.resolution);
-  return /^(?:2160p|2160\\s*p|3840\\s*[x×]\\s*2160)$/i.test(quality);
+  return /^(?:2160p|2160 p|3840[ x×]2160)$/i.test(quality);
 }
 
 function isAllowed2160Stream(stream) {
   if (!hasExplicit2160Evidence(stream)) return false;
-  if (typeof stream.url !== 'string' || !/^https:\\/\\//i.test(stream.url.trim())) return false;
+  if (typeof stream.url !== 'string' || !stream.url.trim().toLowerCase().startsWith('https://')) return false;
 
   var quality = textValue(stream.quality || stream.resolutionLabel || '');
-  if (/(?:480|720|1080|1440)\\s*p/i.test(quality)) return false;
-  if (/8k|7680\\s*[x×]\\s*4320/i.test(quality)) return false;
+  if (/(?:480|720|1080|1440) p/i.test(quality)) return false;
+  if (/8k|7680[ x×]4320/i.test(quality)) return false;
 
   var dims = readDimensions(stream);
   if (dims) {
@@ -48,7 +48,7 @@ function normalizeSubtitleTracks(subtitles) {
   subtitles.forEach(function (subtitle) {
     if (!subtitle || typeof subtitle !== 'object') return;
     var url = textValue(subtitle.url);
-    if (!/^https:\\/\\//i.test(url) || seen[url]) return;
+    if (!url.toLowerCase().startsWith('https://') || seen[url]) return;
     var language = textValue(subtitle.language || subtitle.lang || subtitle.languageCode) || 'Unknown';
     var name = textValue(subtitle.name || subtitle.label);
     var headers = {};
