@@ -49,3 +49,9 @@ test("duplicate episode_number without a usable title number keeps the first ent
   const videos = buildVideos("cbx_1", [{ season: { id: 1, number: 1, poster: "" }, episodes: eps }]);
   assert.deepEqual(videos.map((v) => v.episode), [2, 3]);
 });
+
+test("duplicate episode_number: a numbered real title names its episode too", () => {
+  const eps = [{ episode_number: 4, title: "Episode 5 - The Return" }, { episode_number: 4, title: "episode 4" }];
+  const videos = buildVideos("cbx_1", [{ season: { id: 1, number: 1, poster: "" }, episodes: eps }]);
+  assert.deepEqual(videos.map((v) => [v.episode, v.title]), [[4, "الحلقة 4"], [5, "The Return"]]);
+});

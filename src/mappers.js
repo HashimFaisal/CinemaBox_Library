@@ -390,11 +390,16 @@ export function episodeTitle(raw, episodeNumber) {
   return m[2] ? `الحلقة ${episodeNumber} (الأخيرة)` : `الحلقة ${episodeNumber}`;
 }
 
+const TITLE_NUMBER_PREFIX = /^(?:s(?:eason)?\s*\d+\s*[-_.:]?\s*)?(?:episodes?|ep|e|الحلقة|الحلقه|حلقة|حلقه)\s*[-_.:#]?\s*0*(\d{1,4})(?:\s|$|[-_.:)(])/i;
+
 // Number written in a generic episode title ("episode 13", "الحلقة 13 والأخيرة"), or null.
 export function titleEpisodeNumber(raw) {
   const text = cleanText(raw).replace(/\.(?:mp4|mkv|avi|m4v|mov|ts|webm)$/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
-  const m = text && GENERIC_EPISODE.exec(text);
-  if (!m || /^\d{4}$/.test(text)) return null;
+  if (!text || /^\d{4}$/.test(text)) return null;
+  // Generic title, or a numbered prefix before a real title ("Episode 13 - The Return").
+  // The prefix pattern is the one CinemaBox2 uses, so both pick the same number.
+  const m = GENERIC_EPISODE.exec(text) || TITLE_NUMBER_PREFIX.exec(text);
+  if (!m) return null;
   const n = Number(m[1]);
   return Number.isInteger(n) && n > 0 ? n : null;
 }
