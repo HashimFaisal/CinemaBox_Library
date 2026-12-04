@@ -16,6 +16,12 @@ jobs:
           node-version: 22
       - name: Check syntax
         run: npm run check
+      - name: Validate Nuvio plugin manifest JSON
+        run: node -e "JSON.parse(require('node:fs').readFileSync('manifest.json', 'utf8'))"
+      - name: Check Nuvio plugin module syntax
+        run: node --check providers/cbx-4k-pipeline-test.js
+      - name: Nuvio plugin compatibility tests
+        run: npm run test:plugin
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
       - name: Live audit against the CinemaBox API (informational)
