@@ -14,7 +14,7 @@ Built against the plugin system present in **Nuvio Enhanced** (the `luqmanfadlli
 
 In Nuvio Enhanced, open **Settings → Content & Discovery → Plugins**, then add:
 
-`https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/cinemabox-4k-plugins/manifest.json`
+`https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/cinemabox-4k-plugins/manifest.json` (currently v0.4.2)
 
 Refresh the repository and enable **PenguPlay 4K**. Open that plugin's settings and paste your own PenguPlay personal manifest URL there. Do not post that URL in issues, chats, or source code; it is not stored in this public repository.
 
@@ -31,7 +31,7 @@ Refresh the repository and enable **PenguPlay 4K**. Open that plugin's settings 
 
 - The PenguPlay bridge's offline mocked tests pass **5/5**: settings schema, strict quality filtering, movie ID mapping and endpoint construction, series season/episode routing, and fail-soft behavior.
 - These are offline tests; a live response from the user's personal PenguPlay endpoint has not been verified. Availability of actual 2160p streams depends on the selected PenguPlay sources and the title.
-- The separate `CBX-4K Pipeline Test` is disabled by default and intentionally returns no streams.
+- The install manifest now lists only `PenguPlay 4K`; the offline pipeline test remains in the repository for development but is not presented as an installable scraper.
 
 ## Runtime contract
 
