@@ -1,0 +1,17 @@
+{
+  "name": "CinemaBox 4K Plugins",
+  "version": "0.3.0",
+  "scrapers": [
+    {
+      "id": "cbx-4k-pipeline-test",
+      "name": "CBX-4K Pipeline Test",
+      "description": "Install/runtime and strict 2160p filter test. No live provider is claimed until its adapter is integrated.",
+      "version": "0.3.0",
+      "author": "CinemaBox",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/cbx-4k-pipeline-test.js",
+      "enabled": true,
+      "formats": ["mkv", "mp4", "m3u8", "hls"]
+    }
+  ]
+}
