@@ -15,7 +15,8 @@
 //   4. An IMDb id (tt...) or tmdb:N: the title that owns it.
 //
 // CinemaBox's own results stay: exact title matches first, then the TMDB
-// results, then the other CinemaBox results that contain the query. The
+// results, then the other CinemaBox results that contain the query, then the
+// titles that sound like it (transliteration / typo, searchdata.js). The
 // loose look-alikes ("Mank" for "Tom Hanks") are only kept when nothing else
 // is found, so a search never answers with less than before.
 //
@@ -25,6 +26,7 @@ import { SMART_SEARCH } from "./config.js";
 import { normalizeName, titleVariants } from "./linker.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
+import { skeleton, soundAlike } from "./searchdata.js";
 import { tmdbImage } from "./tmdb.js";
 
 const resultsOf = (data) => (Array.isArray(data?.results) ? data.results : []);
@@ -241,10 +243,13 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
     const mapped = await resolveHits(registry, type, hits);
     return { hits, mapped };
   })().catch(() => LATE);
-  const [cbx, side, works] = await Promise.all([
+  const [cbx, side, works, sounds] = await Promise.all([
     cinemaboxResults(client, type, q),
     tmdb ? deadline(tmdbSide, wait) : { hits: [], mapped: [] },
     tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), Math.min(wait, SMART_SEARCH.personWaitMs || wait)) : [],
+    // Transliterations and typos ("انترستيلر", "opennheimer"): titles whose
+    // sound skeleton matches (searchdata.js), from the deployed static data.
+    soundAlike(type, q, { max: SMART_SEARCH.soundAlike }).catch(() => []),
   ]);
   const { hits, mapped } = late(side, { hits: [], mapped: [] });
   const personList = late(works, []);
@@ -253,17 +258,20 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
   const unmapped = hits.filter((h, i) => !mapped[i]);
   const bridged = unmapped.length ? await bridgeHits(client, type, unmapped, searchCache) : new Map();
   const fromTmdb = [];
+  // Every name TMDB knows for the hit (Arabic, English, original): the
+  // unified search ranks a title by its best name (matchTier).
+  const namesOf = (h) => [h.title, h.name, h.original_title, h.original_name, h._en].filter(Boolean);
   hits.forEach((h, i) => {
-    if (mapped[i]) fromTmdb.push(rawFromTmdb(mapped[i], type, h));
-    else if (bridged.has(h.id)) fromTmdb.push(bridged.get(h.id));
+    if (mapped[i]) fromTmdb.push({ ...rawFromTmdb(mapped[i], type, h), _names: namesOf(h) });
+    else if (bridged.has(h.id)) fromTmdb.push({ ...bridged.get(h.id), _names: namesOf(h) });
   });
 
   const exact = cbx.filter((r) => exactTitle(r.title, q));
   const related = cbx.filter((r) => !exactTitle(r.title, q) && containsQuery(r.title, q));
   const loose = cbx.filter((r) => !exactTitle(r.title, q) && !containsQuery(r.title, q));
-  const ordered = [...exact, ...fromTmdb, ...personList, ...related];
+  const ordered = [...exact, ...fromTmdb, ...personList, ...related, ...sounds];
   // Nothing better than the look-alikes: CinemaBox's answer as before.
-  if (!fromTmdb.length && !personList.length) ordered.push(...loose);
+  if (!fromTmdb.length && !personList.length && !sounds.length) ordered.push(...loose);
 
   const seen = new Set();
   const out = [];
@@ -277,15 +285,85 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
   return done(out);
 }
 
+// How a title matches the query, by its best name: 0 the same title,
+// 1 starts with the query, 2 contains it, 3 neither (sound-alike / typo,
+// translation, works of a person). Spaces and punctuation are ignored as well
+// ("spiderman" = "Spider-Man").
+export function matchTier(names, query) {
+  const nq = normalizeName(query);
+  const cq = compact(query);
+  if (!nq) return 3;
+  let best = 3;
+  for (const name of names) {
+    if (!name) continue;
+    const nn = normalizeName(name);
+    const cn = compact(name);
+    if (!nn) continue;
+    if (sameTitle(name, query) || (cq && cn === cq)) return 0;
+    const variants = titleVariants(name);
+    if (variants.some((v) => v.startsWith(nq)) || (cq && cn.startsWith(cq))) best = Math.min(best, 1);
+    else if (nn.includes(nq) || (cq && cn.includes(cq))) best = Math.min(best, 2);
+  }
+  return best;
+}
+
+// One flat list for the search screen: movies and series together, every
+// exact title first (even with a hundred other results), then titles that
+// start with the query, then titles that contain it, then the close ones
+// (typos, transliterations, translations, works of a person). Inside a tier
+// each type keeps its own order (best matches first), interleaved.
+export async function unifiedSearch({ client, tmdb = null, registry = null, query }) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const lists = await Promise.all(["movie", "series"].map((type) =>
+    smartSearch({ client, tmdb, registry, type, query: q }).catch(() => Object.assign([], { partial: true }))));
+  // Inside the close matches: the same sound first ("بريكنج باد" ->
+  // "Breaking Bad" before "Breaking Point"), then a sound that starts the same.
+  const sq = skeleton(q);
+  const sound = (names) => {
+    let best = 2;
+    for (const n of names) {
+      const sk = n ? skeleton(n) : "";
+      if (sk && sk === sq) return 0;
+      if (sk && sq.length >= 4 && sk.startsWith(sq)) best = 1;
+    }
+    return best;
+  };
+  const rows = [];
+  lists.forEach((list, t) => list.forEach((raw, i) => {
+    const names = [raw.title, ...(raw._names || [])];
+    const tier = matchTier(names, q);
+    rows.push({ raw, t, i, tier, near: tier === 3 ? sound(names) : 0 });
+  }));
+  rows.sort((a, b) => a.tier - b.tier || a.near - b.near || a.i - b.i || a.t - b.t);
+  const seen = new Set();
+  const out = [];
+  for (const { raw } of rows) {
+    const k = `${raw.type}:${itemKey(raw)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const { _names, ...clean } = raw;
+    out.push(clean);
+    if (out.length >= SMART_SEARCH.max) break;
+  }
+  if (lists.some((l) => l.partial)) out.partial = true;
+  return out;
+}
+
 // The full list is kept briefly at the edge, so the next pages (skip) and
 // the same query from other users read it instead of searching again.
 export async function smartSearchPage({ store, skip = 0, pageSize, ...args }) {
   const parts = store ? storeParts(store) : {};
   const edge = parts.edge && parts.edge !== parts.kv ? parts.edge : null;
-  const key = `ss3:${args.people ? "p" : "t"}:${args.type}:${normalizeName(args.query)}`;
+  const key = args.unified ? `ss4:u:${normalizeName(args.query)}` : `ss4:${args.people ? "p" : "t"}:${args.type}:${normalizeName(args.query)}`;
   let list = edge ? await edge.get(key).catch(() => null) : null;
   if (!Array.isArray(list)) {
-    list = await smartSearch(args);
+    if (args.unified) list = await unifiedSearch(args);
+    else {
+      const found = await smartSearch(args);
+      list = found.map(({ _names, ...raw }) => raw);
+      if (found.partial) list.partial = true;
+    }
     // An empty answer is not kept: it may come from a passing TMDB / D1 issue.
     if (edge && !list.partial && list.length) await edge.put(key, list, SMART_SEARCH.ttl).catch(() => null);
   }

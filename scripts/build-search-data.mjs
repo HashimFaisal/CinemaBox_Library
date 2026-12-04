@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+// Library data for the Worker, deployed as static files (src/searchdata.js):
+//
+//   public/sd/{type}/{k}.json  sound-alike search shards (every CinemaBox title)
+//   public/sd/years.json       TMDB release year of linked titles CinemaBox
+//                              lists without a date
+//
+// Runs in GitHub Actions (deploy.yml), once a day (actions/cache keeps the
+// day's copy for the hourly deploys). Reads CinemaBox directly (no Worker
+// request); the links of undated titles come from the addon in batches of 25.
+// Output is written to a temporary folder and swapped in only when complete,
+// so a failed run keeps the previous data.
+//
+// Env: CBX_BASE (addon URL), TMDB_API_KEY or TMDB_ACCESS_TOKEN (years; optional)
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createClient } from "../src/cinemabox.js";
+import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
+import { listYear } from "../src/catindex.js";
+import { LINK_BATCH } from "../src/config.js";
+import { skeleton, MIN_SKELETON } from "../src/searchdata.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT = path.join(ROOT, "public", "sd");
+const TMP = path.join(ROOT, "public", ".sd-new");
+const BASE = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+const PAGE_SIZE = 100;
+const CONCURRENCY = 6;
+const MAX_PAGES = 1000;
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  }));
+  return out;
+}
+
+async function retry(fn, tries = 4) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      last = err;
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+// Every title of a type, in CinemaBox's release-date order. CinemaBox keeps
+// answering past the announced page count, so pages are read until empty.
+async function allTitles(client, type) {
+  const upstream = type === "movie" ? "MOVIE" : "SERIES";
+  const items = new Map();
+  for (let start = 1; start <= MAX_PAGES; start += CONCURRENCY * 2) {
+    const pages = Array.from({ length: CONCURRENCY * 2 }, (_, i) => start + i);
+    const got = await mapLimit(pages, CONCURRENCY, (page) =>
+      retry(() => client.search({ type: upstream, sort: "release_date", page, pageSize: PAGE_SIZE })));
+    let empty = false;
+    for (const data of got) {
+      const results = Array.isArray(data?.results) ? data.results : [];
+      if (!results.length) empty = true;
+      for (const r of results) {
+        const id = Number(r?.id);
+        if (Number.isInteger(id) && id > 0 && String(r?.type).toUpperCase() === upstream && typeof r.title === "string") items.set(id, r);
+      }
+    }
+    if (empty) break;
+  }
+  return [...items.values()];
+}
+
+function shards(items) {
+  const out = new Map();
+  for (const r of items) {
+    const skel = skeleton(r.title);
+    if (skel.length < MIN_SKELETON) continue;
+    const k = skel.slice(0, 2);
+    if (!out.has(k)) out.set(k, []);
+    const row = [skel, Number(r.id), r.title, listYear(r.year) || 0];
+    const image = r?.style?.image || r?.image;
+    if (typeof image === "string" && image.startsWith("https://")) row.push(image);
+    out.get(k).push(row);
+  }
+  return out;
+}
+
+// TMDB year of the undated titles that have a verified link.
+async function undatedYears(type, items, tmdb) {
+  const ids = items.filter((r) => !listYear(r.year)).map((r) => Number(r.id));
+  const prefix = type === "movie" ? "m" : "s";
+  const batches = [];
+  for (let i = 0; i < ids.length; i += LINK_BATCH) batches.push(ids.slice(i, i + LINK_BATCH));
+  const tmdbIds = new Map();
+  await mapLimit(batches, 3, async (batch) => {
+    try {
+      const res = await retry(async () => {
+        const r = await fetch(`${BASE}/_cbx/links/${batch.map((id) => prefix + id).join(",")}.json`, {
+          headers: { Accept: "application/json", "User-Agent": "cinemabox-library-search-data" },
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!r.ok) throw new Error(`links ${r.status}`);
+        return r.json();
+      }, 2);
+      for (const [k, link] of Object.entries(res?.links || {})) {
+        const id = Number(k.split(":")[1]);
+        if (Number(link?.tmdb) > 0) tmdbIds.set(id, Number(link.tmdb));
+      }
+    } catch {
+      // that batch stays undated
+    }
+  });
+  const years = {};
+  const kind = type === "movie" ? "movie" : "tv";
+  await mapLimit([...tmdbIds], 8, async ([id, tmdbId]) => {
+    const d = await tmdb.get(`${kind}/${tmdbId}`, {}).catch(() => null);
+    const y = listYear(String(d?.release_date || d?.first_air_date || "").slice(0, 4));
+    if (y) years[id] = y;
+  });
+  return { undated: ids.length, linked: tmdbIds.size, years };
+}
+
+async function main() {
+  const client = createClient({ budget: 1e6, timeoutMs: 30000 });
+  const credentials = tmdbCredentials(process.env);
+  const tmdb = credentials ? createTmdb({ credentials, budget: 1e6, timeoutMs: 15000 }) : null;
+  fs.rmSync(TMP, { recursive: true, force: true });
+  const years = {};
+  let files = 0;
+  for (const type of ["movie", "series"]) {
+    const items = await allTitles(client, type);
+    if (items.length < (type === "movie" ? 10000 : 5000)) throw new Error(`${type}: only ${items.length} titles read`);
+    const groups = shards(items);
+    fs.mkdirSync(path.join(TMP, type), { recursive: true });
+    for (const [k, rows] of groups) {
+      fs.writeFileSync(path.join(TMP, type, `${k}.json`), JSON.stringify(rows));
+      files++;
+    }
+    if (tmdb) {
+      const r = await undatedYears(type, items, tmdb);
+      years[type] = r.years;
+      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}`);
+    } else {
+      years[type] = {};
+      console.log(`${type}: ${items.length} titles, ${groups.size} shards; no TMDB key, years not filled`);
+    }
+  }
+  fs.writeFileSync(path.join(TMP, "years.json"), JSON.stringify(years));
+  fs.rmSync(OUT, { recursive: true, force: true });
+  fs.renameSync(TMP, OUT);
+  console.log(`Search data: ${files + 1} files in public/sd`);
+}
+
+main().catch((err) => {
+  fs.rmSync(TMP, { recursive: true, force: true });
+  console.error(`build-search-data failed: ${err.message} (previous data kept)`);
+  process.exitCode = 1;
+});

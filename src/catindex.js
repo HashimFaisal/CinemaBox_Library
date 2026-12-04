@@ -17,6 +17,7 @@
 //   /_cbx/ixyears/{type}/{id,id,...}.json         years / gone flags from the details
 //   /_cbx/ixinfo/{type}/{key}.json               header only (audit)
 
+import { filledYears } from "./searchdata.js";
 import { CARD_BATCH, cardHasGenre, DISCOVER_CATALOGS, DISCOVER_OPTIONS, GENRE_GAP, HOME_CATALOGS, INDEX, PAGE_SIZE } from "./config.js";
 import { cardsBatch } from "./cards.js";
 import { addonType, upstreamType } from "./mappers.js";
@@ -603,6 +604,21 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
   entries = entries.filter((e) => !goneSet.has(e[0]));
   let gone = before - entries.length;
 
+  // Still undated (CinemaBox has no date, not even in the details): the TMDB
+  // release year of the linked title, from the deployed data
+  // (searchdata.js), so the title is placed by year instead of last.
+  let filled = 0;
+  const known = entries.some((e) => !e[1]) ? await filledYears(type).catch(() => null) : null;
+  if (known) {
+    entries = entries.map((e) => {
+      const y = e[1] ? 0 : listYear(known[e[0]]);
+      if (!y || y > year + 1) return e;
+      filled++;
+      inserted.add(e[0]);
+      return [e[0], y];
+    });
+  }
+
   // Genre lists: add the recent titles CinemaBox's genre filter misses.
   let gapAdded = 0;
   if (params.genre) {
@@ -657,6 +673,7 @@ export async function buildIndex({ client, fanout, store, type, key, now = new D
     duplicates,
     gone,
     verified,
+    filled,
     gapAdded,
     placed: inserted.size,
     dateYears,

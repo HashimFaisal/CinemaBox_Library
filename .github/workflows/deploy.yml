@@ -134,6 +134,28 @@ jobs:
           # addon behaves exactly like before (no enrichment, no tt ids).
           if [ -n "$TMDB_API_KEY" ]; then printf '%s' "$TMDB_API_KEY" | npx wrangler pages secret put TMDB_API_KEY --project-name cinemabox-library; else echo "TMDB_API_KEY not set: enrichment stays off"; fi
           if [ -n "$OMDB_API_KEY" ]; then printf '%s' "$OMDB_API_KEY" | npx wrangler pages secret put OMDB_API_KEY --project-name cinemabox-library; fi
+      # Sound-alike search shards and TMDB years of undated titles
+      # (scripts/build-search-data.mjs, src/searchdata.js): built once a day,
+      # the hourly deploys reuse the day's copy. Without it search and
+      # ordering work as before.
+      - name: Day key for search data
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Restore search data
+        id: sdcache
+        uses: actions/cache@v4
+        with:
+          path: public/sd
+          key: search-data-v1-${{ steps.day.outputs.day }}
+          restore-keys: search-data-v1-
+      - name: Search data and filled years (once a day)
+        if: steps.sdcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          CBX_BASE: https://cinemabox-library.pages.dev
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: node scripts/build-search-data.mjs
       - name: Static home rows (free, unlimited)
         env:
           CBX_BASE: https://cinemabox-library.pages.dev

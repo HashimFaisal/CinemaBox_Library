@@ -41,7 +41,6 @@
 
   <h2>خيارات</h2>
   <div class="card">
-    <label class="opt"><input type="checkbox" id="rowSearch" checked><span>البحث داخل صفوف الرئيسية<small>عند الإيقاف تعرض شاشة البحث نتائج البحث الذكي وأعمال الممثلين فقط، وتصبح أسرع لأنها ترسل طلبات أقل.</small></span></label>
     <label class="opt"><input type="checkbox" id="genreFilter" checked><span>فلتر النوع داخل الصفوف<small>يتيح اختيار نوع (أكشن، دراما...) داخل صفوف مثل «أحدث الأفلام» و«مسلسلات عربية».</small></span></label>
   </div>
 
@@ -130,7 +129,7 @@
     } catch {}
   }
 
-  document.getElementById("rowSearch").onchange = (e) => { state.rowSearch = e.target.checked; render(); };
+
   document.getElementById("genreFilter").onchange = (e) => { state.genreFilter = e.target.checked; render(); };
   document.getElementById("reset").onclick = () => { load(null); syncChecks(); render(); };
   document.getElementById("copy").onclick = async () => {
@@ -141,7 +140,7 @@
     document.getElementById("msg").textContent = "تم نسخ الرابط.";
   };
   function syncChecks() {
-    document.getElementById("rowSearch").checked = state.rowSearch;
+
     document.getElementById("genreFilter").checked = state.genreFilter;
   }
 
