@@ -299,7 +299,10 @@ export function matchTier(names, query) {
     const nn = normalizeName(name);
     const cn = compact(name);
     if (!nn) continue;
-    if (sameTitle(name, query) || (cq && cn === cq)) return 0;
+    // The very title first; a title equal only without its article
+    // ("A Wednesday", "The Dark") comes right after it.
+    if (nn === nq || (cq && cn === cq)) return 0;
+    if (sameTitle(name, query)) { best = Math.min(best, 0.5); continue; }
     const variants = titleVariants(name);
     if (variants.some((v) => v.startsWith(nq)) || (cq && cn.startsWith(cq))) best = Math.min(best, 1);
     else if (nn.includes(nq) || (cq && cn.includes(cq))) best = Math.min(best, 2);
