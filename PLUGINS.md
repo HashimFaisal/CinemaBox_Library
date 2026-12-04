@@ -24,7 +24,8 @@ Refresh the repository and enable **CBX-4K Pipeline Test**.
 - Scraper uses the Enhanced fields `id`, `name`, `version`, `filename`, `supportedTypes`, `enabled`, and `formats`.
 - Runtime entry point is `module.exports.getStreams(tmdbId, mediaType, season, episode)`.
 - The test provider intentionally returns an empty array. It validates installation and invocation only; it is not a live source provider.
-- The 2160p gate rejects a bare “4K” label, lower resolutions, 8K, insecure URLs, and duplicate URLs.
+- The 2160p gate accepts only structured `2160p` / `3840x2160` metadata or explicit 3840×2160 dimensions. It does not trust titles or filenames, and rejects bare “4K” labels, lower resolutions, 8K, insecure URLs, and duplicate URLs.
+- Automated Node.js tests cover the admission gate; the current suite passes 7/7 cases.
 
 ## PenguPlay migration
 
