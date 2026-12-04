@@ -98,7 +98,7 @@ test("multi-season series: seasons, episodes and credits; partially uploaded sea
   assert.deepEqual(validateMetaResponse(body, "series", "cbx_21315"), []);
   const m = body.meta;
   assert.equal(m.imdb_id, "tt0903747");
-  assert.equal(m.releaseInfo, "2008-2013");
+  assert.equal(m.releaseInfo, "2008 - 2013");
   assert.equal(m.status, "منتهي");
   assert.equal(m.app_extras.lastAirDate, "2013-09-29");
   assert.deepEqual(m.app_extras.cast.map((c) => c.character), ["Walter White", "Jesse Pinkman"]);

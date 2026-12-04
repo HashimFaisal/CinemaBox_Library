@@ -2,6 +2,7 @@
 // Library data for the Worker, deployed as static files (src/searchdata.js):
 //
 //   public/sd/{type}/{k}.json  sound-alike search shards (every CinemaBox title)
+//   public/sd/spans/{n}.json   years every linked series ran (TMDB)
 //   public/sd/years.json       TMDB release year of linked titles CinemaBox
 //                              lists without a date
 //
@@ -19,7 +20,8 @@ import { createClient } from "../src/cinemabox.js";
 import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
 import { listYear } from "../src/catindex.js";
 import { LINK_BATCH } from "../src/config.js";
-import { skeleton, MIN_SKELETON } from "../src/searchdata.js";
+import { skeleton, MIN_SKELETON, SPAN_SHARDS } from "../src/searchdata.js";
+import { ONGOING_STATUS } from "../src/text.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "sd");
@@ -92,9 +94,8 @@ function shards(items) {
   return out;
 }
 
-// TMDB year of the undated titles that have a verified link.
-async function undatedYears(type, items, tmdb) {
-  const ids = items.filter((r) => !listYear(r.year)).map((r) => Number(r.id));
+// Verified TMDB ids (CinemaBox id -> TMDB id) of the given titles.
+async function tmdbLinks(type, ids) {
   const prefix = type === "movie" ? "m" : "s";
   const batches = [];
   for (let i = 0; i < ids.length; i += LINK_BATCH) batches.push(ids.slice(i, i + LINK_BATCH));
@@ -114,17 +115,45 @@ async function undatedYears(type, items, tmdb) {
         if (Number(link?.tmdb) > 0) tmdbIds.set(id, Number(link.tmdb));
       }
     } catch {
-      // that batch stays undated
+      // that batch stays without TMDB data
     }
   });
+  return tmdbIds;
+}
+
+const yearOf = (date) => listYear(String(date || "").slice(0, 4));
+
+// [first, last, ongoing] of a TMDB series (shown as "2020 - 2026" /
+// "2020 - مستمر" / "2020"), or null without a first air date.
+export function spanOf(d) {
+  const first = yearOf(d?.first_air_date);
+  if (!first) return null;
+  const last = yearOf(d?.last_air_date) || first;
+  const ongoing = ONGOING_STATUS.has(d?.status) || (d?.in_production === true && d?.status !== "Ended" && d?.status !== "Canceled");
+  return [first, Math.max(first, last), ongoing ? 1 : 0];
+}
+
+// TMDB data of a type: release year of the undated linked titles and, for
+// series, the years every linked series ran.
+async function tmdbData(type, items, tmdb) {
+  const undated = new Set(items.filter((r) => !listYear(r.year)).map((r) => Number(r.id)));
+  // Movies need only the undated ones; series need every linked one (spans).
+  const wanted = type === "movie" ? [...undated] : items.map((r) => Number(r.id));
+  const tmdbIds = await tmdbLinks(type, wanted);
   const years = {};
+  const spans = {};
   const kind = type === "movie" ? "movie" : "tv";
   await mapLimit([...tmdbIds], 8, async ([id, tmdbId]) => {
     const d = await tmdb.get(`${kind}/${tmdbId}`, {}).catch(() => null);
-    const y = listYear(String(d?.release_date || d?.first_air_date || "").slice(0, 4));
-    if (y) years[id] = y;
+    if (!d) return;
+    const y = yearOf(d.release_date || d.first_air_date);
+    if (y && undated.has(id)) years[id] = y;
+    if (type === "series") {
+      const span = spanOf(d);
+      if (span) spans[id] = span;
+    }
   });
-  return { undated: ids.length, linked: tmdbIds.size, years };
+  return { undated: undated.size, linked: tmdbIds.size, years, spans };
 }
 
 async function main() {
@@ -144,9 +173,16 @@ async function main() {
       files++;
     }
     if (tmdb) {
-      const r = await undatedYears(type, items, tmdb);
+      const r = await tmdbData(type, items, tmdb);
       years[type] = r.years;
-      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}`);
+      if (type === "series") {
+        const parts = Array.from({ length: SPAN_SHARDS }, () => ({}));
+        for (const [id, span] of Object.entries(r.spans)) parts[Number(id) % SPAN_SHARDS][id] = span;
+        fs.mkdirSync(path.join(TMP, "spans"), { recursive: true });
+        parts.forEach((part, n) => fs.writeFileSync(path.join(TMP, "spans", `${n}.json`), JSON.stringify(part)));
+        files += SPAN_SHARDS;
+      }
+      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}${type === "series" ? `, spans ${Object.keys(r.spans).length}` : ""}`);
     } else {
       years[type] = {};
       console.log(`${type}: ${items.length} titles, ${groups.size} shards; no TMDB key, years not filled`);
@@ -158,7 +194,7 @@ async function main() {
   console.log(`Search data: ${files + 1} files in public/sd`);
 }
 
-main().catch((err) => {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err) => {
   fs.rmSync(TMP, { recursive: true, force: true });
   console.error(`build-search-data failed: ${err.message} (previous data kept)`);
   process.exitCode = 1;

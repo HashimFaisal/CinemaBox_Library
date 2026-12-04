@@ -4,6 +4,8 @@
 //
 //   /sd/{type}/{k}.json  sound-alike search: [[skeleton, id, title, year, image], ...]
 //                        of every CinemaBox title whose skeleton starts with k
+//   /sd/spans/{n}.json   { id: [first, last, ongoing] } years of linked series
+//                        (n = id % SPAN_SHARDS), shown under the series name
 //   /sd/years.json       { movie: { id: year }, series: { id: year } }
 //                        TMDB release year of linked titles CinemaBox lists
 //                        without a date (catindex.js buildIndex)
@@ -53,18 +55,15 @@ export function useAssets(binding) {
   if (binding && typeof binding.fetch === "function") assets = binding;
 }
 
-async function load(path) {
-  if (!assets) return null;
+function load(path) {
+  if (!assets) return Promise.resolve(null);
   const now = Date.now();
   const hit = cache.get(path);
   if (hit && now - hit.at < TTL_MS) return hit.data;
-  let data = null;
-  try {
-    const res = await assets.fetch(new Request(`https://assets.local${path}`));
-    data = res.ok ? await res.json() : null;
-  } catch {
-    data = null;
-  }
+  // The promise is cached so a page of cards reading one shard fetches it once.
+  const data = assets.fetch(new Request(`https://assets.local${path}`))
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
   if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value);
   cache.set(path, { at: now, data });
   return data;
@@ -110,6 +109,17 @@ export async function filledYears(type) {
   const data = await load("/sd/years.json");
   const map = data && typeof data === "object" ? data[type] : null;
   return map && typeof map === "object" ? map : null;
+}
+
+export const SPAN_SHARDS = 16;
+
+// [first, last, ongoing] of a CinemaBox series, or null without the data.
+export async function seriesSpan(id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  const data = await load(`/sd/spans/${n % SPAN_SHARDS}.json`);
+  const span = data && typeof data === "object" ? data[n] : null;
+  return Array.isArray(span) && Number(span[0]) > 1900 ? span : null;
 }
 
 export function resetSearchData() {

@@ -199,7 +199,7 @@ test("5. series with several seasons: seasons and episodes from the enrichment, 
   assert.equal(m.app_extras.seasonPosters["2"], "https://image.tmdb.org/t/p/w342/bb_s2.jpg");
   assert.equal(s2e3.seasonPoster, "https://image.tmdb.org/t/p/w342/bb_s2.jpg");
   assert.match(m.description, /عدد المواسم: 5 — عدد الحلقات: 62/);
-  assert.equal(m.releaseInfo, "2008-2013");
+  assert.equal(m.releaseInfo, "2008 - 2013");
 });
 
 test("5b. series on OMDb only: episode titles and dates by season, mismatched season untouched", async () => {
@@ -212,7 +212,7 @@ test("5b. series on OMDb only: episode titles and dates by season, mismatched se
   assert.equal(record.numberOfSeasons, 2);
   assert.deepEqual(record.seasons.map((s) => [s.number, s.episodeCount]), [[1, 4], [2, 2]]);
   assert.equal(m.name, "Harbor Watch");
-  assert.equal(m.releaseInfo, "2016-2019");
+  assert.equal(m.releaseInfo, "2016 - 2019");
   assert.equal(m.imdbRating, "7.6");
   assert.equal(story(m), "\u202AA coast guard unit keeps a small harbor town safe.\u202C");
   const s1 = m.videos.filter((v) => v.season === 1);
