@@ -51,7 +51,7 @@ test('maps TMDB movie ID to IMDb and queries the personal PenguPlay stream endpo
     assert.equal(streams[0].quality, '2160p');
     assert.ok(requested[0].includes('/movie/550/external_ids'));
     assert.ok(requested[1].includes('/stream/movie/tt1234567.json'));
-    assert.ok(!requested.join('\n').includes('private-path'));
+    assert.ok(requested[1].includes('/private-path/stream/movie/tt1234567.json'));
   } finally {
     global.fetch = oldFetch;
     delete global.SCRAPER_SETTINGS;
