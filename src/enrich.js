@@ -464,6 +464,8 @@ function withDeadline(promise, ms) {
 export function isCurrent(record, omdbEnabled = false) {
   if (!record || record.v !== RECORD_VERSION) return false;
   if (omdbEnabled && !record.omdbChecked) return false;
+  // Not linked under older rules: tried again once with the current ones.
+  if (record.none && (record.linker || 0) < LINKER_VERSION) return false;
   return true;
 }
 
