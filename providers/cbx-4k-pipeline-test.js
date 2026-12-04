@@ -22,16 +22,16 @@ function hasExplicit2160Evidence(stream) {
   var dims = readDimensions(stream);
   if (dims && dims.width >= 3840 && dims.height >= 2160) return true;
   var quality = textValue(stream.quality || stream.resolutionLabel || stream.resolution);
-  return /^(?:2160p|2160\s*p|3840\s*[x×]\s*2160)$/i.test(quality);
+  return /^(?:2160p|2160\\s*p|3840\\s*[x×]\\s*2160)$/i.test(quality);
 }
 
 function isAllowed2160Stream(stream) {
   if (!hasExplicit2160Evidence(stream)) return false;
-  if (typeof stream.url !== 'string' || !/^https:\/\//i.test(stream.url.trim())) return false;
+  if (typeof stream.url !== 'string' || !/^https:\\/\\//i.test(stream.url.trim())) return false;
 
   var quality = textValue(stream.quality || stream.resolutionLabel || '');
-  if (/(?:480|720|1080|1440)\s*p/i.test(quality)) return false;
-  if (/8k|7680\s*[x×]\s*4320/i.test(quality)) return false;
+  if (/(?:480|720|1080|1440)\\s*p/i.test(quality)) return false;
+  if (/8k|7680\\s*[x×]\\s*4320/i.test(quality)) return false;
 
   var dims = readDimensions(stream);
   if (dims) {
@@ -39,6 +39,32 @@ function isAllowed2160Stream(stream) {
     if (dims.width >= 7680 || dims.height >= 4320) return false;
   }
   return true;
+}
+
+function normalizeSubtitleTracks(subtitles) {
+  if (!Array.isArray(subtitles)) return [];
+  var seen = Object.create(null);
+  var normalized = [];
+  subtitles.forEach(function (subtitle) {
+    if (!subtitle || typeof subtitle !== 'object') return;
+    var url = textValue(subtitle.url);
+    if (!/^https:\\/\\//i.test(url) || seen[url]) return;
+    var language = textValue(subtitle.language || subtitle.lang || subtitle.languageCode) || 'Unknown';
+    var name = textValue(subtitle.name || subtitle.label);
+    var headers = {};
+    if (subtitle.headers && typeof subtitle.headers === 'object' && !Array.isArray(subtitle.headers)) {
+      Object.keys(subtitle.headers).forEach(function (key) {
+        var value = textValue(subtitle.headers[key]);
+        if (key && value) headers[key] = value;
+      });
+    }
+    var track = { url: url, language: language };
+    if (name) track.name = name;
+    if (Object.keys(headers).length) track.headers = headers;
+    seen[url] = true;
+    normalized.push(track);
+  });
+  return normalized;
 }
 
 function filter2160p(streams) {
@@ -50,7 +76,7 @@ function filter2160p(streams) {
     var url = stream.url.trim();
     if (seen[url]) return;
     seen[url] = true;
-    accepted.push({
+    var result = {
       name: textValue(stream.name) || 'CBX-4K',
       title: textValue(stream.title) || '2160p',
       url: url,
@@ -59,7 +85,10 @@ function filter2160p(streams) {
       language: stream.language,
       provider: stream.provider || 'CinemaBox 4K',
       headers: stream.headers
-    });
+    };
+    var subtitles = normalizeSubtitleTracks(stream.subtitles);
+    if (subtitles.length) result.subtitles = subtitles;
+    accepted.push(result);
   });
   return accepted;
 }
@@ -78,6 +107,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getStreams: getStreams,
     hasExplicit2160Evidence: hasExplicit2160Evidence,
     isAllowed2160Stream: isAllowed2160Stream,
+    normalizeSubtitleTracks: normalizeSubtitleTracks,
     filter2160p: filter2160p
   };
 }
