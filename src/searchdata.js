@@ -6,6 +6,9 @@
 //                        of every CinemaBox title whose skeleton starts with k
 //   /sd/spans/{n}.json   { id: [first, last, ongoing] } years of linked series
 //                        (n = id % SPAN_SHARDS), shown under the series name
+//   /sd/names/{type}/{n}.json  [[name, id, title, year, image, alias], ...]
+//                        Arabic TMDB titles of linked series ("لعبة الحبّار"
+//                        for "Squid Game"), n = nameShard(normalized name)
 //   /sd/years.json       { movie: { id: year }, series: { id: year } }
 //                        TMDB release year of linked titles CinemaBox lists
 //                        without a date (catindex.js buildIndex)
@@ -16,6 +19,8 @@
 //   "Breaking Bad" = "بريكنج باد" = "BRKNJBD"
 //   "Oppenheimer" = "opennheimer" = "اوبنهايمر" = "BNMR"
 // so a transliteration or a vowel / doubled-letter typo finds the title.
+
+import { normalizeName } from "./linker.js";
 
 const KEY_LEN = 2;
 export const MIN_SKELETON = 4;
@@ -98,6 +103,38 @@ export async function soundAlike(type, query, { max = 40 } = {}) {
   ranked.sort((a, b) => a[0] - b[0] || (Number(b[1][3]) || 0) - (Number(a[1][3]) || 0));
   return ranked.slice(0, max).map(([, [, id, title, year, image]]) => {
     const raw = { id, type: type === "movie" ? "MOVIE" : "SERIES", title };
+    if (year) raw.year = year;
+    if (image) raw.style = { image };
+    return raw;
+  });
+}
+
+export const NAME_SHARDS = 16;
+
+// Shard of a normalized name, by its first two letters (prefix search).
+export function nameShard(norm) {
+  const head = String(norm || "").slice(0, 2);
+  let h = 0;
+  for (const c of head) h = (h * 31 + c.codePointAt(0)) % 9973;
+  return h % NAME_SHARDS;
+}
+
+// Titles whose Arabic TMDB name is the query, or starts with it (a whole
+// word), with the name in _names for the unified ranking.
+export async function aliasHits(type, query, { max = 10 } = {}) {
+  const want = normalizeName(query);
+  if (want.length < 3) return [];
+  const shard = await load(`/sd/names/${type}/${nameShard(want)}.json`);
+  if (!Array.isArray(shard)) return [];
+  const ranked = [];
+  for (const row of shard) {
+    if (!Array.isArray(row) || typeof row[0] !== "string") continue;
+    const rank = row[0] === want ? 0 : row[0].startsWith(`${want} `) ? 1 : -1;
+    if (rank >= 0) ranked.push([rank, row]);
+  }
+  ranked.sort((a, b) => a[0] - b[0] || (Number(b[1][3]) || 0) - (Number(a[1][3]) || 0));
+  return ranked.slice(0, max).map(([, [, id, title, year, image, alias]]) => {
+    const raw = { id, type: type === "movie" ? "MOVIE" : "SERIES", title, _names: [alias] };
     if (year) raw.year = year;
     if (image) raw.style = { image };
     return raw;

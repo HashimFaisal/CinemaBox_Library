@@ -3,6 +3,7 @@
 //
 //   public/sd/{type}/{k}.json  sound-alike search shards (every CinemaBox title)
 //   public/sd/spans/{n}.json   years every linked series ran (TMDB)
+//   public/sd/names/series/{n}.json  Arabic TMDB titles of linked series
 //   public/sd/years.json       TMDB release year of linked titles CinemaBox
 //                              lists without a date
 //
@@ -20,7 +21,8 @@ import { createClient } from "../src/cinemabox.js";
 import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
 import { listYear } from "../src/catindex.js";
 import { LINK_BATCH } from "../src/config.js";
-import { skeleton, MIN_SKELETON, SPAN_SHARDS } from "../src/searchdata.js";
+import { skeleton, MIN_SKELETON, SPAN_SHARDS, NAME_SHARDS, nameShard } from "../src/searchdata.js";
+import { normalizeName } from "../src/linker.js";
 import { ONGOING_STATUS } from "../src/text.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -79,7 +81,7 @@ async function allTitles(client, type) {
   return [...items.values()];
 }
 
-function shards(items) {
+export function shards(items) {
   const out = new Map();
   for (const r of items) {
     const skel = skeleton(r.title);
@@ -92,6 +94,22 @@ function shards(items) {
     out.get(k).push(row);
   }
   return out;
+}
+
+// aliases: { id: name } the Arabic TMDB title of linked series ("لعبة الحبّار"
+// for "Squid Game"), CinemaBox lists under another name: NAME_SHARDS parts of
+// [[normalized name, id, title, year, image, name], ...] (src/searchdata.js aliasHits).
+export function nameShards(items, aliases = {}) {
+  const parts = Array.from({ length: NAME_SHARDS }, () => []);
+  for (const r of items) {
+    const alias = aliases[r.id];
+    const norm = normalizeName(alias);
+    if (norm.length < 3 || norm === normalizeName(r.title)) continue;
+    const image = r?.style?.image || r?.image;
+    const img = typeof image === "string" && image.startsWith("https://") ? image : 0;
+    parts[nameShard(norm)].push([norm, Number(r.id), r.title, listYear(r.year) || 0, img, alias]);
+  }
+  return parts;
 }
 
 // Verified TMDB ids (CinemaBox id -> TMDB id) of the given titles.
@@ -142,18 +160,21 @@ async function tmdbData(type, items, tmdb) {
   const tmdbIds = await tmdbLinks(type, wanted);
   const years = {};
   const spans = {};
+  const aliases = {};
   const kind = type === "movie" ? "movie" : "tv";
   await mapLimit([...tmdbIds], 8, async ([id, tmdbId]) => {
-    const d = await tmdb.get(`${kind}/${tmdbId}`, {}).catch(() => null);
+    // Series in Arabic: the Arabic title is a search alias (the years are the same).
+    const d = await tmdb.get(`${kind}/${tmdbId}`, type === "series" ? { language: "ar" } : {}).catch(() => null);
     if (!d) return;
     const y = yearOf(d.release_date || d.first_air_date);
     if (y && undated.has(id)) years[id] = y;
     if (type === "series") {
       const span = spanOf(d);
       if (span) spans[id] = span;
+      if (typeof d.name === "string" && /[\u0600-\u06FF]/.test(d.name)) aliases[id] = d.name.trim();
     }
   });
-  return { undated: undated.size, linked: tmdbIds.size, years, spans };
+  return { undated: undated.size, linked: tmdbIds.size, years, spans, aliases };
 }
 
 async function main() {
@@ -166,14 +187,14 @@ async function main() {
   for (const type of ["movie", "series"]) {
     const items = await allTitles(client, type);
     if (items.length < (type === "movie" ? 10000 : 5000)) throw new Error(`${type}: only ${items.length} titles read`);
+    const r = tmdb ? await tmdbData(type, items, tmdb) : null;
     const groups = shards(items);
     fs.mkdirSync(path.join(TMP, type), { recursive: true });
     for (const [k, rows] of groups) {
       fs.writeFileSync(path.join(TMP, type, `${k}.json`), JSON.stringify(rows));
       files++;
     }
-    if (tmdb) {
-      const r = await tmdbData(type, items, tmdb);
+    if (r) {
       years[type] = r.years;
       if (type === "series") {
         const parts = Array.from({ length: SPAN_SHARDS }, () => ({}));
@@ -181,8 +202,11 @@ async function main() {
         fs.mkdirSync(path.join(TMP, "spans"), { recursive: true });
         parts.forEach((part, n) => fs.writeFileSync(path.join(TMP, "spans", `${n}.json`), JSON.stringify(part)));
         files += SPAN_SHARDS;
+        fs.mkdirSync(path.join(TMP, "names", type), { recursive: true });
+        nameShards(items, r.aliases).forEach((part, n) => fs.writeFileSync(path.join(TMP, "names", type, `${n}.json`), JSON.stringify(part)));
+        files += NAME_SHARDS;
       }
-      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}${type === "series" ? `, spans ${Object.keys(r.spans).length}` : ""}`);
+      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}${type === "series" ? `, spans ${Object.keys(r.spans).length}, Arabic aliases ${Object.keys(r.aliases).length}` : ""}`);
     } else {
       years[type] = {};
       console.log(`${type}: ${items.length} titles, ${groups.size} shards; no TMDB key, years not filled`);

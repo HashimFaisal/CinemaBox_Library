@@ -146,8 +146,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/sd
-          key: search-data-v2-${{ steps.day.outputs.day }}
-          restore-keys: search-data-v2-
+          key: search-data-v3-${{ steps.day.outputs.day }}
+          restore-keys: search-data-v3-
       - name: Search data and filled years (once a day)
         if: steps.sdcache.outputs.cache-hit != 'true'
         continue-on-error: true
