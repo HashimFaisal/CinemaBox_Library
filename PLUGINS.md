@@ -1,10 +1,18 @@
-# CinemaBox 4K Plugins (isolated branch)
+# CinemaBox 4K Plugins — Nuvio Enhanced
 
-This branch is an isolated Nuvio plugin repository. The default `main` branch and the deployed CinemaBox Library metadata addon are unchanged.
+This is an isolated plugin repository on branch `cinemabox-4k-plugins`. The default `main` branch and the deployed CinemaBox Library metadata addon are unchanged.
 
-## Install in Nuvio
+## Target app
 
-Add this repository manifest under **Settings → Content & Discovery → Plugins**:
+Built against the plugin system present in **Nuvio Enhanced** (the `luqmanfadlli/NuvioMobile-Enhanced` repository, branch `enhanced`). The Enhanced source contains:
+- `PluginManifestParser` with a manifest containing `name`, `version`, and non-empty `scrapers`.
+- `PluginRuntime.executePlugin`, which loads scraper JavaScript and calls `module.exports.getStreams(tmdbId, mediaType, season, episode)`.
+- `PluginRepository.addRepository` and a Plugins settings screen for installing a manifest URL.
+- Android Full plugin runtime implementation.
+
+## Install
+
+In Nuvio Enhanced, open **Settings → Content & Discovery → Plugins**, then add:
 
 `https://raw.githubusercontent.com/HashimFaisal/CinemaBox_Library/cinemabox-4k-plugins/manifest.json`
 
@@ -12,13 +20,12 @@ Refresh the repository and enable **CBX-4K Pipeline Test**.
 
 ## Current validation state
 
-- The repository manifest uses the Nuvio `scrapers` schema.
-- The provider exports `getStreams(tmdbId, mediaType, season, episode)`.
-- The provider is enabled so the app can verify discovery and invocation.
-- The shared filter accepts explicit 2160p / 3840×2160 evidence only.
-- Bare `4K` labels, lower resolutions, 8K, insecure URLs, and duplicates are rejected.
-- The test provider intentionally returns an empty array. It is an install/runtime smoke test, not a live source provider.
+- Manifest follows the actual Enhanced `PluginManifest` model: `name`, `version`, `description`, `author`, `scrapers[]`.
+- Scraper uses the Enhanced fields `id`, `name`, `version`, `filename`, `supportedTypes`, `enabled`, and `formats`.
+- Runtime entry point is `module.exports.getStreams(tmdbId, mediaType, season, episode)`.
+- The test provider intentionally returns an empty array. It validates installation and invocation only; it is not a live source provider.
+- The 2160p gate rejects a bare “4K” label, lower resolutions, 8K, insecure URLs, and duplicate URLs.
 
-## PenguPlay source migration
+## PenguPlay migration
 
-PenguPlay's public manifest/configuration exposes provider toggles but does not contain the local implementation code for each provider. A real provider can be added as a separate JS scraper after its authorized implementation or documented API contract is available. Each adapter must return candidates through the 2160p gate. Do not store personal tokens, cookies, or private manifest URLs in this repository.
+The public PenguPlay manifest/configuration reveals provider names and settings, not the local JavaScript implementation of each resolver. A real provider adapter must be migrated from the authorized implementation or built against a documented provider API. No PenguPlay login token, cookie, or private manifest URL belongs in this public repository.
