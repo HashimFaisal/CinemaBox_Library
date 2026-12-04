@@ -17,6 +17,7 @@
 
 import { isDubbed } from "./ids.js";
 import { isReadableName, ltr, ONGOING_STATUS, seriesYears } from "./text.js";
+import { seriesRuntime } from "./enrich.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -212,7 +213,10 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
     const last = record.lastAirDate ? record.lastAirDate.slice(0, 4) : record.yearEnd ? String(record.yearEnd) : "";
     meta.releaseInfo = seriesYears(first, last, ONGOING_STATUS.has(record.status)) || first;
   }
-  if (record.runtime) meta.runtime = `${record.runtime} min`;
+  // Records built before 3.10.8 have no series runtime (TMDB episode_run_time
+  // empty): the runtime of their stored episodes.
+  const runtime = record.runtime || (record.type === "series" ? seriesRuntime(null, record.episodes) : null);
+  if (runtime) meta.runtime = `${runtime} min`;
   // imdbRating is an IMDb rating (OMDb). Without it the CinemaBox value (also
   // IMDb's, per CinemaBox) stays; TMDB's rating is listed in the block.
   if (record.ratings?.imdb?.value) meta.imdbRating = String(record.ratings.imdb.value);

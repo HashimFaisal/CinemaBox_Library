@@ -199,7 +199,7 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
   const revenue = d && kind === "movie" ? positive(d.revenue) : null;
   const overviewAr = d ? str(d.overview) : null;
   const overviewEn = d ? translationField(d, "en", "overview") : null;
-  const tmdbRuntime = d ? (kind === "movie" ? positive(d.runtime) : positive((d.episode_run_time || [])[0])) : null;
+  const tmdbRuntime = d ? (kind === "movie" ? positive(d.runtime) : seriesRuntime(d, seasonEpisodes)) : null;
   const omdbLinked = Boolean(omdbLink && !omdbLink.none);
 
   const record = {
@@ -303,6 +303,17 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     if (seasonEpisodes) record.episodes = seasonEpisodes;
   }
   return record;
+}
+
+// Episode length of a series. TMDB has mostly stopped filling
+// episode_run_time, so the runtime of the episodes themselves is read: the
+// median of the loaded episodes, then the last / next episode.
+export function seriesRuntime(d, seasonEpisodes = null) {
+  const listed = positive((d?.episode_run_time || [])[0]);
+  if (listed) return listed;
+  const minutes = Object.values(seasonEpisodes || {}).flat().map((e) => positive(e?.runtime)).filter(Boolean).sort((a, b) => a - b);
+  if (minutes.length) return minutes[Math.floor((minutes.length - 1) / 2)];
+  return positive(d?.last_episode_to_air?.runtime) || positive(d?.next_episode_to_air?.runtime) || null;
 }
 
 const tmdbEpisode = (e) => ({
