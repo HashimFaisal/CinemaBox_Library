@@ -26,7 +26,7 @@ import { SMART_SEARCH } from "./config.js";
 import { normalizeName, titleVariants } from "./linker.js";
 import { addonType, upstreamType } from "./mappers.js";
 import { storeParts } from "./store.js";
-import { skeleton, soundAlike } from "./searchdata.js";
+import { aliasHits, skeleton, soundAlike } from "./searchdata.js";
 import { tmdbImage } from "./tmdb.js";
 
 const resultsOf = (data) => (Array.isArray(data?.results) ? data.results : []);
@@ -243,13 +243,16 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
     const mapped = await resolveHits(registry, type, hits);
     return { hits, mapped };
   })().catch(() => LATE);
-  const [cbx, side, works, sounds] = await Promise.all([
+  const [cbx, side, works, sounds, aliases] = await Promise.all([
     cinemaboxResults(client, type, q),
     tmdb ? deadline(tmdbSide, wait) : { hits: [], mapped: [] },
     tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), waitMs ? wait : Math.min(wait, SMART_SEARCH.personWaitMs || wait)) : [],
     // Transliterations and typos ("انترستيلر", "opennheimer"): titles whose
     // sound skeleton matches (searchdata.js), from the deployed static data.
     soundAlike(type, q, { max: SMART_SEARCH.soundAlike }).catch(() => []),
+    // The Arabic TMDB title of a linked series ("لعبة الحبّار" = Squid Game),
+    // when CinemaBox lists it by another name and TMDB's search misses it.
+    aliasHits(type, q).catch(() => []),
   ]);
   const { hits, mapped } = late(side, { hits: [], mapped: [] });
   const personList = late(works, []);
@@ -269,9 +272,9 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
   const exact = cbx.filter((r) => exactTitle(r.title, q));
   const related = cbx.filter((r) => !exactTitle(r.title, q) && containsQuery(r.title, q));
   const loose = cbx.filter((r) => !exactTitle(r.title, q) && !containsQuery(r.title, q));
-  const ordered = [...exact, ...fromTmdb, ...personList, ...related, ...sounds];
+  const ordered = [...exact, ...aliases, ...fromTmdb, ...personList, ...related, ...sounds];
   // Nothing better than the look-alikes: CinemaBox's answer as before.
-  if (!fromTmdb.length && !personList.length && !sounds.length) ordered.push(...loose);
+  if (!fromTmdb.length && !personList.length && !sounds.length && !aliases.length) ordered.push(...loose);
 
   const seen = new Set();
   const out = [];

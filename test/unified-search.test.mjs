@@ -5,9 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { matchTier, smartSearchPage, unifiedSearch } from "../src/smartsearch.js";
-import { filledYears, resetSearchData, skeleton, soundAlike, useAssets } from "../src/searchdata.js";
+import { aliasHits, filledYears, resetSearchData, skeleton, soundAlike, useAssets } from "../src/searchdata.js";
 import { createAddon } from "../src/addon.js";
 import { SMART_SEARCH } from "../src/config.js";
+import { nameShards } from "../scripts/build-search-data.mjs";
 import { memoryStore } from "../src/store.js";
 
 const M = (id, title, year = 2020) => ({ id, type: "MOVIE", title, year });
@@ -125,6 +126,27 @@ test("TMDB too late: the search is finished in the background and kept for the n
     SMART_SEARCH.tmdbWaitMs = saved.wait;
     SMART_SEARCH.backgroundWaitMs = saved.bg;
   }
+});
+
+test("Arabic TMDB title of a linked series as a search alias (\"لعبة الحبار\" -> Squid Game)", async () => {
+  resetSearchData();
+  const series = [S(23823, "Squid Game", 2021), S(38571, "لعبة الحبار مدبلج", 2021)];
+  const files = {};
+  nameShards(series, { 23823: "لعبة الحبّار", 38571: "لعبة الحبار مدبلج" }).forEach((part, n) => { files[`/sd/names/series/${n}.json`] = part; });
+  useAssets(fakeAssets(files));
+  assert.deepEqual(await aliasHits("movie", "لعبة الحبار"), []);
+  const found = await aliasHits("series", "لعبة الحبار");
+  assert.equal(found.length, 1, "the same name as CinemaBox's is not an alias");
+  assert.equal(found[0].id, 23823);
+  assert.deepEqual(found[0]._names, ["لعبة الحبّار"]);
+  assert.equal((await aliasHits("series", "لعبة")).length, 1, "a whole-word prefix");
+  assert.deepEqual(await aliasHits("series", "لعبة الح"), []);
+  // CinemaBox's own search knows only the dubbed copy by this Arabic name.
+  const client = fakeClient(series);
+  const out = await unifiedSearch({ client, query: "لعبة الحبار" });
+  assert.equal(out[0].id, 23823, "the exact Arabic title (alias) first");
+  assert.ok(out.every((r) => !("_names" in r)));
+  resetSearchData();
 });
 
 test("typos and transliterations: sound-alike titles, after the real matches", async () => {
