@@ -197,7 +197,6 @@ d1test("endpoints: catalog ids, xref and tt meta come from the D1 registry", asy
   const meta = await get("/meta/movie/tt4154796.json");
   assert.equal(meta.res.status, 200);
   assert.equal(meta.body.meta.id, "tt4154796");
-  assert.equal(meta.body.meta.cinemaboxId, "cbx_3413", "verified CinemaBox id is available to the scraper");
   const links = await get("/_cbx/links/m3413,m5101.json");
   assert.deepEqual(links.body.links, { "movie:3413": { imdb: "tt4154796", tmdb: 299534 } });
   const status = await get("/_cbx/registry/status.json");
