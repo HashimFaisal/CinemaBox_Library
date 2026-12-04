@@ -363,10 +363,17 @@ export function rowGenre(type, label) {
 
 // Built per request: Cloudflare Workers report 1970 as the time at global scope.
 const MIN_LAST_YEAR = 2026;
-export function yearOptions(now = new Date()) {
+// Oldest year with its own option per type. Older titles share one "before"
+// option: CinemaBox has only a few series before 1970 (most years of 1950-1969
+// were empty options) and movies from 1915-1949 had no option at all.
+export const FIRST_OPTION_YEAR = { movie: FIRST_YEAR, series: 1970 };
+export const beforeLabel = (year) => `قبل ${year}`;
+export function yearOptions(now = new Date(), type = "movie") {
   const out = [];
   const last = Math.max(MIN_LAST_YEAR, now.getUTCFullYear());
-  for (let y = last; y >= FIRST_YEAR; y--) out.push({ label: String(y), kind: "year", value: y });
+  const first = FIRST_OPTION_YEAR[type] || FIRST_YEAR;
+  for (let y = last; y >= first; y--) out.push({ label: String(y), kind: "year", value: y });
+  out.push({ label: beforeLabel(first), kind: "year", value: { before: first } });
   return out;
 }
 
@@ -397,7 +404,7 @@ const BROWSE = [
       listOption("أنمي", { categoryId: 31 }),
     ],
   },
-  { id: "cbx-browse-movies-year", type: "movie", name: "الأفلام حسب السنة", options: yearOptions },
+  { id: "cbx-browse-movies-year", type: "movie", name: "الأفلام حسب السنة", options: (now) => yearOptions(now, "movie") },
   {
     id: "cbx-browse-movies-collections",
     type: "movie",
@@ -448,7 +455,7 @@ const BROWSE = [
       listOption("كرتون للأطفال", { categoryId: 39 }),
     ],
   },
-  { id: "cbx-browse-series-year", type: "series", name: "المسلسلات حسب السنة", options: yearOptions },
+  { id: "cbx-browse-series-year", type: "series", name: "المسلسلات حسب السنة", options: (now) => yearOptions(now, "series") },
   {
     id: "cbx-browse-series-collections",
     type: "series",

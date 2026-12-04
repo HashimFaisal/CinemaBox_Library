@@ -764,8 +764,20 @@ const segmentsFor = (from, to, size) => {
 
 // Positions [start, count] of one release year in an index; year 0 = the
 // unknown-year titles at the end.
+// year { before: Y } = every known year older than Y (contiguous, newest first).
 function yearRange(head, year) {
   if (year === 0) return [head.count - (head.unknownYear || 0), head.unknownYear || 0];
+  if (year && typeof year === "object" && Number.isFinite(Number(year.before))) {
+    let start = Infinity;
+    let end = -Infinity;
+    for (const [y, r] of Object.entries(head.years || {})) {
+      if (Number(y) > 0 && Number(y) < Number(year.before) && Array.isArray(r) && r[1] > 0) {
+        start = Math.min(start, r[0]);
+        end = Math.max(end, r[0] + r[1]);
+      }
+    }
+    return Number.isFinite(start) ? [start, end - start] : null;
+  }
   return head.years?.[year] || null;
 }
 

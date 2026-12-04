@@ -1,0 +1,13 @@
+# Static home rows and manifest (scripts/build-static.mjs). Same CORS as the
+# Worker's JSON responses; static files never count toward the Worker quota.
+/manifest.json
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+  Cache-Control: public, max-age=3600
+
+/catalog/*
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+  Cache-Control: public, max-age=300
