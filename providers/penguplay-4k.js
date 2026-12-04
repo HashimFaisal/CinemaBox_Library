@@ -27,8 +27,8 @@ function has2160Label(stream) {
   if (!stream || typeof stream !== 'object') return false;
   var quality = cleanText(stream.quality);
   var title = cleanText(stream.title);
-  var name = cleanText(stream.name);
-  var evidence = [quality, title, name].join(' ');
+  // Provider names are not quality metadata; trust only the stream's quality/title fields.
+  var evidence = [quality, title].join(' ');
   if (/(?:^|[^0-9])(?:480|720|1080|1440)\s*p(?:[^0-9]|$)/i.test(evidence)) return false;
   if (/(?:^|[^0-9])7680\s*[x×]\s*4320(?:[^0-9]|$)|\b8k\b/i.test(evidence)) return false;
   return /(?:^|[^0-9])2160\s*p(?:[^0-9]|$)/i.test(evidence) ||
