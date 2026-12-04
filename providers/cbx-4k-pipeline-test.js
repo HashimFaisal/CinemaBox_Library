@@ -1,7 +1,7 @@
 /*
- * CinemaBox 4K Nuvio Enhanced plugin pipeline.
- * Strict admission gate: metadata must explicitly identify 2160p or >=3840x2160.
- * Titles and filenames are deliberately NOT accepted as resolution evidence.
+ * Offline Nuvio Enhanced plugin compatibility and 2160p admission tests.
+ * This module deliberately performs no network requests and returns no playable
+ * media. The quality gate is for deterministic local test fixtures only.
  */
 function textValue(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -21,9 +21,6 @@ function hasExplicit2160Evidence(stream) {
   if (!stream || typeof stream !== 'object') return false;
   var dims = readDimensions(stream);
   if (dims && dims.width >= 3840 && dims.height >= 2160) return true;
-
-  // Only structured quality fields count. A filename/title containing "2160p"
-  // is not reliable evidence of the actual stream resolution.
   var quality = textValue(stream.quality || stream.resolutionLabel || stream.resolution);
   return /^(?:2160p|2160\s*p|3840\s*[x×]\s*2160)$/i.test(quality);
 }
@@ -37,7 +34,10 @@ function isAllowed2160Stream(stream) {
   if (/8k|7680\s*[x×]\s*4320/i.test(quality)) return false;
 
   var dims = readDimensions(stream);
-  if (dims && (dims.width >= 7680 || dims.height >= 4320)) return false;
+  if (dims) {
+    if (dims.width < 3840 || dims.height < 2160) return false;
+    if (dims.width >= 7680 || dims.height >= 4320) return false;
+  }
   return true;
 }
 
@@ -65,8 +65,11 @@ function filter2160p(streams) {
 }
 
 function getStreams(tmdbId, mediaType, season, episode) {
-  console.log('[CBX-4K] pipeline test invoked', mediaType, tmdbId, season, episode);
-  // Intentionally empty until a real, permitted provider adapter is integrated.
+  // Nuvio Enhanced runtime signature; offline shell intentionally returns no streams.
+  void tmdbId;
+  void mediaType;
+  void season;
+  void episode;
   return Promise.resolve([]);
 }
 
