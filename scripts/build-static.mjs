@@ -38,7 +38,9 @@ const MARK = "/catalog/";
 const MANIFEST = "/manifest.json";
 
 async function fetchRow(type, id, tries = 4) {
-  const url = `${BASE}/catalog/${type}/${encodeURIComponent(id)}.json`;
+  // "skip=0" is the same first page, but on a path that is never static, so
+  // the Worker answers with the current page (never the previous static copy).
+  const url = `${BASE}/catalog/${type}/${encodeURIComponent(id)}/skip=0.json`;
   let last = "";
   for (let i = 0; i < tries; i++) {
     try {
