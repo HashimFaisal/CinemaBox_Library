@@ -14,7 +14,20 @@ test('accepts explicit 3840x2160 dimensions', () => {
   }), true);
 });
 
-test('rejects a bare 4K label without dimensions', () => {\n  assert.equal(gate.isAllowed2160Stream({ url: 'https://media.example/stream.mp4', quality: '4K' }), false);\n});\n\ntest('does not trust a 2160p label in a title or filename', () => {
+test('accepts dimensions nested under resolution', () => {
+  assert.equal(gate.isAllowed2160Stream({
+    url: 'https://media.example/stream.mp4',
+    resolution: { width: 3840, height: 2160 }
+  }), true);
+});
+
+test('rejects a bare 4K label without dimensions', () => {
+  assert.equal(gate.isAllowed2160Stream({
+    url: 'https://media.example/stream.mp4', quality: '4K'
+  }), false);
+});
+
+test('does not trust a 2160p label in a title or filename', () => {
   assert.equal(gate.isAllowed2160Stream({
     url: 'https://media.example/stream.mp4',
     title: 'Movie 2160p',
@@ -25,12 +38,16 @@ test('rejects a bare 4K label without dimensions', () => {\n  assert.equal(gate.
 test('rejects conflicting lower-quality metadata', () => {
   assert.equal(gate.isAllowed2160Stream({
     url: 'https://media.example/stream.mp4',
-    quality: '1080p',
-    title: 'Movie 2160p'
+    quality: '2160p',
+    width: 1920,
+    height: 1080
   }), false);
 });
 
-test('rejects insecure URLs and 8K streams', () => {
+test('rejects lower quality, insecure URLs, and 8K', () => {
+  assert.equal(gate.isAllowed2160Stream({
+    url: 'https://media.example/stream.mp4', quality: '1080p'
+  }), false);
   assert.equal(gate.isAllowed2160Stream({
     url: 'http://media.example/stream.mp4', quality: '2160p'
   }), false);
@@ -46,4 +63,16 @@ test('deduplicates accepted URLs', () => {
   ]);
   assert.equal(result.length, 1);
   assert.equal(result[0].quality, '2160p');
+});
+
+test('Nuvio runtime contract always resolves an array without network access', async () => {
+  for (const mediaType of ['movie', 'tv']) {
+    const result = await gate.getStreams('12345', mediaType, 1, 2);
+    assert.deepEqual(result, []);
+    assert.equal(Array.isArray(result), true);
+  }
+});
+
+test('runtime contract tolerates missing optional episode arguments', async () => {
+  assert.deepEqual(await gate.getStreams('12345', 'movie'), []);
 });
