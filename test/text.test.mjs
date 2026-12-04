@@ -70,3 +70,16 @@ test("enriched name: a name in a script users do not read gives way to a readabl
   assert.equal(applyEnrichment(meta("Perfect Liars"), record({ ar: "Perfectos mentirosos", en: "Perfectos mentirosos", original: "Perfectos mentirosos" })).name, "Perfect Liars");
   assert.equal(applyEnrichment(meta("追捕"), record({ ar: "Perfectos mentirosos", en: null, original: "Perfectos mentirosos" })).name, "Perfectos mentirosos");
 });
+
+test("a CinemaBox \"IMDb\" rating that is TMDB's (few votes) is not shown as IMDb's", () => {
+  const record = (tmdb, imdb = null) => ({ type: "movie", titles: { ar: "الزرفة" }, ids: { tmdb: 1295475 }, ratings: { imdb, tmdb } });
+  const copied = applyEnrichment({ id: "cbx_41150", type: "movie", name: "x", imdbRating: "6.7" }, record({ value: 6.7, votes: 3 }));
+  assert.equal(copied.imdbRating, undefined);
+  assert.doesNotMatch(copied.description, /حسب CinemaBox/);
+  const own = applyEnrichment({ id: "cbx_12806", type: "movie", name: "x", imdbRating: "7.8" }, record({ value: 7.6, votes: 32000 }));
+  assert.equal(own.imdbRating, "7.8", "a different value: CinemaBox's IMDb rating stays");
+  const popular = applyEnrichment({ id: "cbx_1", type: "movie", name: "x", imdbRating: "8.4" }, record({ value: 8.4, votes: 5000 }));
+  assert.equal(popular.imdbRating, "8.4", "same value with many TMDB votes: kept");
+  const omdb = applyEnrichment({ id: "cbx_2", type: "movie", name: "x", imdbRating: "6.7" }, record({ value: 6.7, votes: 3 }, { value: 3.4, votes: 1100 }));
+  assert.equal(omdb.imdbRating, "3.4", "OMDb's IMDb rating first");
+});

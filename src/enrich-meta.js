@@ -172,11 +172,25 @@ const trailersOf = (list) =>
     ...(t.publishedAt ? { published_at: t.publishedAt } : {}),
   }));
 
+// CinemaBox labels its rating "IMDb", but for many titles (new, Arabic) it
+// is TMDB's average of a few votes ("الزرفة": 6.7 from 3 TMDB votes, IMDb
+// 3.4). The same value as a TMDB rating of under 100 votes is not shown as
+// IMDb's.
+export function cbxImdbRating(value, record) {
+  const v = Number(value);
+  if (!value || !Number.isFinite(v)) return "";
+  const tmdb = record?.ratings?.tmdb;
+  const t = Number(tmdb?.value);
+  if (Number.isFinite(t) && Math.round(t * 10) / 10 === Math.round(v * 10) / 10 && !(Number(tmdb?.votes) >= 100)) return "";
+  return String(value);
+}
+
 export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   // Not found on either enrichment source: the CinemaBox meta, unchanged.
   if (!meta || !record || record.none) return meta;
 
-  const cbxRating = meta.imdbRating || "";
+  const cbxRating = cbxImdbRating(meta.imdbRating, record);
+  if (!cbxRating) delete meta.imdbRating;
   meta.name = titleName(record, meta.name);
   if (record.poster) {
     meta.poster = record.poster;
