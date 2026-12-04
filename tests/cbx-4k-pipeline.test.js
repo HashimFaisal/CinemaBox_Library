@@ -65,6 +65,46 @@ test('deduplicates accepted URLs', () => {
   assert.equal(result[0].quality, '2160p');
 });
 
+test('normalizes Arabic subtitle tracks and rejects unsafe or duplicate URLs', () => {
+  const result = gate.normalizeSubtitleTracks([
+    { url: 'https://subs.example/movie.ar.srt', lang: 'ar', name: 'العربية' },
+    { url: 'https://subs.example/movie.ar.srt', language: 'ar' },
+    { url: 'http://subs.example/movie.en.srt', language: 'en' },
+    { url: '', language: 'en' }
+  ]);
+  assert.deepEqual(result, [{
+    url: 'https://subs.example/movie.ar.srt',
+    language: 'ar',
+    name: 'العربية'
+  }]);
+});
+
+test('keeps subtitle tracks attached when filtering valid 2160p streams', () => {
+  const result = gate.filter2160p([{
+    url: 'https://media.example/movie.mkv',
+    quality: '2160p',
+    subtitles: [
+      { url: 'https://subs.example/movie.ar.srt', language: 'ar', name: 'Arabic' },
+      { url: 'https://subs.example/movie.en.vtt', language: 'en' }
+    ]
+  }]);
+  assert.equal(result.length, 1);
+  assert.deepEqual(result[0].subtitles, [
+    { url: 'https://subs.example/movie.ar.srt', language: 'ar', name: 'Arabic' },
+    { url: 'https://subs.example/movie.en.vtt', language: 'en' }
+  ]);
+});
+
+test('omits subtitles when a stream has no valid subtitle tracks', () => {
+  const result = gate.filter2160p([{
+    url: 'https://media.example/movie.mkv',
+    quality: '2160p',
+    subtitles: [{ url: 'http://subs.example/movie.ar.srt', language: 'ar' }]
+  }]);
+  assert.equal(result.length, 1);
+  assert.equal(Object.hasOwn(result[0], 'subtitles'), false);
+});
+
 test('Nuvio runtime contract always resolves an array without network access', async () => {
   for (const mediaType of ['movie', 'tv']) {
     const result = await gate.getStreams('12345', mediaType, 1, 2);
