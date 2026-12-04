@@ -257,7 +257,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         type,
         mode,
         prefix: "metasync",
-        select: (t, ids) => metaStore.needs(t, ids),
+        select: (t, ids) => metaStore.needs(t, ids, Date.now(), ADDON_VERSION),
         scan: Number(searchParams.get("scan")) || undefined,
         max: Number(searchParams.get("max")) || undefined,
         readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),

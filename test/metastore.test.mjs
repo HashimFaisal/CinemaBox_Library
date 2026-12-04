@@ -151,6 +151,9 @@ d1test("store: put / get / needs / drop", async () => {
   const stale = metaRecord({ type: "movie", meta: { id: "cbx_2" }, publicId: "cbx_2", version: "x", sources: "", complete: false, now: now - 3600e3 });
   await ms.put("movie", 2, stale);
   assert.deepEqual(await ms.needs("movie", [1, 2, 3]), [{ cbx: 2, why: "stale" }, { cbx: 3, why: "missing" }]);
+  // A page built by another version is built again by the sync.
+  assert.deepEqual(await ms.needs("movie", [1, 2, 3], Date.now(), "x"), [{ cbx: 2, why: "stale" }, { cbx: 3, why: "missing" }]);
+  assert.deepEqual(await ms.needs("movie", [1, 2, 3], Date.now(), "y"), [{ cbx: 1, why: "version" }, { cbx: 2, why: "stale" }, { cbx: 3, why: "missing" }]);
   await ms.drop("movie", 1);
   assert.equal(await ms.get("movie", 1), null);
   const st = (await ms.status()).movie;
