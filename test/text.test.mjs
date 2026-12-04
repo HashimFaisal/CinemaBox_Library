@@ -102,3 +102,17 @@ test("OMDb quota / errors: the record is not marked OMDb-checked (asked again la
   assert.equal(omdbAnswered(down), false);
   assert.equal(omdbAnswered(null), false);
 });
+
+test("a whole-number CinemaBox rating is not shown as IMDb's; a missing IMDb rating is asked again", async () => {
+  const { isCurrent, RECORD_VERSION: v } = await import("../src/enrich.js");
+  const rec = { type: "series", titles: { ar: "صحاب الأرض" }, ids: { tmdb: 305049, imdb: "tt39385066" }, ratings: { imdb: null, tmdb: { value: 9.7, votes: 3 } } };
+  const m = applyEnrichment({ id: "cbx_40012", type: "series", name: "x", imdbRating: "3" }, rec);
+  assert.equal(m.imdbRating, undefined);
+  assert.match(m.description, /تقييم IMDb: غير متاح/);
+  assert.equal(applyEnrichment({ id: "cbx_1", type: "series", name: "x", imdbRating: "7.0" }, rec).imdbRating, "7.0");
+  const old = { ...rec, v, omdbChecked: true, updatedAt: new Date(Date.now() - 5 * 86400e3).toISOString() };
+  assert.equal(isCurrent(old, true), false, "no IMDb rating for 5 days: asked again");
+  assert.equal(isCurrent({ ...old, updatedAt: new Date().toISOString() }, true), true, "just asked");
+  assert.equal(isCurrent({ ...old, ratings: { imdb: { value: 9.2 } } }, true), true);
+  assert.equal(isCurrent(old, false), true, "without OMDb nothing to ask");
+});

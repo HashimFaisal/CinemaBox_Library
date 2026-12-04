@@ -179,6 +179,9 @@ const trailersOf = (list) =>
 export function cbxImdbRating(value, record) {
   const v = Number(value);
   if (!value || !Number.isFinite(v)) return "";
+  // A whole number ("5", "7") is CinemaBox's own placeholder, not IMDb's: 72%
+  // of them were more than 0.5 off the IMDb rating (Cinemeta comparison).
+  if (Number.isInteger(v) && !/\.\d/.test(String(value))) return "";
   const tmdb = record?.ratings?.tmdb;
   const t = Number(tmdb?.value);
   if (Number.isFinite(t) && Math.round(t * 10) / 10 === Math.round(v * 10) / 10 && !(Number(tmdb?.votes) >= 100)) return "";
