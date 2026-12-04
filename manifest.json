@@ -1,22 +1,22 @@
 {
-  "name": "CinemaBox 4K Plugins",
-  "version": "0.4.2",
-  "description": "Independent Nuvio Enhanced plugins with a strict 2160p-only stream gate.",
+  "name": "PenguPlay Plugin Compatibility",
+  "version": "0.4.3",
+  "description": "Nuvio Enhanced plugin-format compatibility shell for the PenguPlay project. Uses offline test behavior only.",
   "author": "CinemaBox",
   "scrapers": [
     {
-      "id": "penguplay-4k",
-      "name": "PenguPlay 4K",
-      "description": "Reads the user's own PenguPlay addon stream endpoint and returns explicitly labelled 2160p HTTPS streams only.",
-      "version": "0.4.2",
+      "id": "penguplay-plugin-shell",
+      "name": "PenguPlay Plugin Shell",
+      "description": "Validates Nuvio Enhanced plugin loading and runtime compatibility with offline test data only.",
+      "version": "0.4.3",
       "author": "CinemaBox",
       "supportedTypes": [
         "movie",
         "tv"
       ],
-      "filename": "providers/penguplay-4k.js",
+      "filename": "providers/cbx-4k-pipeline-test.js",
       "enabled": true,
-      "hasSettings": true,
+      "hasSettings": false,
       "formats": [
         "m3u8",
         "mp4",
