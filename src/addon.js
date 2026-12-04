@@ -681,6 +681,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
               ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
               : null,
           });
+          // Keep the public universal id for subtitles and other addons, but
+          // expose the verified CinemaBox id to the CinemaBox scraper so it can
+          // skip a separate xref round trip when Nuvio passes meta to providers.
+          meta.cinemaboxId = `${ID_PREFIX}${showId}`;
           const record = metaRecord({ type, meta, publicId: id, version: ADDON_VERSION, sources: metaSources, complete, hints });
           await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
           return record;
