@@ -192,6 +192,30 @@ test("ambiguous candidates (same title, year and cast) are not linked", async ()
   assert.equal(noCast.none, true, "Latin cast that matches nobody is rejected");
 });
 
+test("linker 3: extended cut and a series dated a year late (no CinemaBox cast)", async () => {
+  const avatar = { id: 19995, title: "Avatar", release_date: "2009-12-15", runtime: 162, credits: { cast: [], crew: [] } };
+  const movies = { search: async () => ({ results: [{ id: 19995, title: "Avatar", release_date: "2009-12-15" }] }), movie: async () => avatar };
+  const a = await linkTitle(movies, { type: "movie", title: "Avatar", year: 2009, runtime: 178, cast: [] });
+  assert.equal(a.tmdbId, 19995);
+  const far = await linkTitle(movies, { type: "movie", title: "Avatar", year: 2009, runtime: 120, cast: [] });
+  assert.equal(far.none, true, "a much shorter film is another work");
+
+  const peaky = { id: 60574, name: "Peaky Blinders", first_air_date: "2013-09-12", last_air_date: "2022-04-03", in_production: false, credits: { cast: [], crew: [] } };
+  const tv = { search: async () => ({ results: [{ id: 60574, name: "Peaky Blinders", first_air_date: "2013-09-12" }] }), tv: async () => peaky };
+  const p = await linkTitle(tv, { type: "series", title: "Peaky Blinders", year: 2014, cast: [] });
+  assert.equal(p.tmdbId, 60574);
+  assert.equal(p.method, "title+year±1");
+  const late = await linkTitle(tv, { type: "series", title: "Peaky Blinders", year: 2016, cast: [] });
+  assert.equal(late.none, true, "more than a year: not without cast");
+  const withCast = await linkTitle(tv, { type: "series", title: "Peaky Blinders", year: 2014, cast: ["Someone Else"] });
+  assert.equal(withCast.none, true, "a cast that matches nobody is still rejected");
+
+  const twins = { search: async () => ({ results: [{ id: 1, name: "Twin", first_air_date: "2019-01-01" }, { id: 2, name: "Twin", first_air_date: "2021-01-01" }] }), tv: async (id) => ({ id, name: "Twin", first_air_date: id === 1 ? "2019-01-01" : "2021-01-01", credits: { cast: [], crew: [] } }) };
+  const t = await linkTitle(twins, { type: "series", title: "Twin", year: 2020, cast: [] });
+  assert.equal(t.none, true);
+  assert.equal(t.reason, "ambiguous");
+});
+
 test("title normalization handles Arabic letter forms and diacritics", () => {
   assert.equal(normalizeName("الكِلاب  السبعة"), normalizeName("الكلاب السبعه"));
   assert.equal(normalizeName("إمبراطورية"), normalizeName("امبراطوريه"));

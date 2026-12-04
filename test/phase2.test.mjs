@@ -123,7 +123,7 @@ d1test("Phase 1 rows: an Arabic-only copy that owns tt gives it to the original 
   assert.equal(res.status, 200);
   assert.deepEqual(await reg.resolve("imdb", "tt48685065"), { cbx: 43322, type: "series" }, "republishing the copy only lowers its rank");
   // The original, linked by the current rules but outranked, is found again.
-  d1.db.exec("UPDATE titles SET linker = 2 WHERE cbx = 43276");
+  d1.db.exec(`UPDATE titles SET linker = ${LINKER_VERSION} WHERE cbx = 43276`);
   const [again] = await reg.needsLink("series", [43276], { linker: LINKER_VERSION });
   assert.deepEqual([again.why, again.republish], ["reclaim", true]);
   await adminGet(addon, "/_cbx/enrich/series/43276.json?refresh=0&republish=1&omdb=0&edge=1");

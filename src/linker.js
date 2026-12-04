@@ -34,7 +34,7 @@ import { ENRICH } from "./config.js";
 
 // Version of the matching rules, stored with every link. Titles left
 // unlinked by an older version are checked again by the backfill.
-export const LINKER_VERSION = 2;
+export const LINKER_VERSION = 3;
 import { parseReleaseDate } from "./mappers.js";
 
 const ARABIC = /[\u0600-\u06FF]/;
@@ -209,7 +209,10 @@ export async function linkTitle(tmdb, facts) {
     let method = "";
     if (kind === "movie") {
       const runtimeGap = facts.runtime && details.runtime ? Math.abs(facts.runtime - details.runtime) : 0;
-      const runtimeOk = runtimeGap <= 15 || overlap >= 2;
+      // A longer cut (extended / director's edition: Avatar 178 vs 162 min)
+      // is the same film: up to 12% of the longer runtime, at least 15 min.
+      const longest = Math.max(facts.runtime || 0, details.runtime || 0);
+      const runtimeOk = runtimeGap <= Math.max(15, Math.round(longest * 0.12)) || overlap >= 2;
       if (c.yearDiff === 0 && castOk && runtimeOk) { ok = true; method = "title+year"; }
       else if (c.yearDiff === 1 && strong && runtimeOk) { ok = true; method = "title+year±1+cast"; }
       else if (c.yearDiff === null && strong && runtimeOk) { ok = true; method = "title+cast"; }
@@ -220,6 +223,11 @@ export async function linkTitle(tmdb, facts) {
       if (c.yearDiff === 0 && castOk) { ok = true; method = "title+year"; }
       else if (inRun && strong) { ok = true; method = "title+run+cast"; }
       else if (!facts.year && strong) { ok = true; method = "title+cast"; }
+      // No cast from CinemaBox (many series): its date is often the first
+      // episode it added, a year after the premiere (Peaky Blinders 2014 vs
+      // 2013). The very title within one year is accepted; two such
+      // candidates stay ambiguous (below).
+      else if (!facts.cast.length && c.matched === "title" && c.yearDiff === 1) { ok = true; method = "title+year±1"; }
     }
     if (ok) accepted.push({ tmdbId: c.id, details, method: c.matched === "title" ? method : `${c.matched}-${method}`, overlap, yearDiff: c.yearDiff, matched: c.matched });
   });
