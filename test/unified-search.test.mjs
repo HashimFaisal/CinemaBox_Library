@@ -149,6 +149,19 @@ test("Arabic TMDB title of a linked series as a search alias (\"لعبة الح�
   resetSearchData();
 });
 
+test("English TMDB title of a linked series as a search alias (\"money heist\" -> La Casa de Papel)", async () => {
+  resetSearchData();
+  const series = [S(15735, "La Casa de Papel", 2017), S(15711, "Money Heist: The Phenomenon", 2020)];
+  const files = {};
+  nameShards(series, { 15735: ["بيت الورق", "Money Heist"], 15711: ["Money Heist: The Phenomenon"] }).forEach((part, n) => { files[`/sd/names/series/${n}.json`] = part; });
+  assert.equal(Object.values(files).flat().length, 2, "a name equal to CinemaBox's is skipped");
+  useAssets(fakeAssets(files));
+  const out = await unifiedSearch({ client: fakeClient(series), query: "money heist" });
+  assert.equal(out[0].id, 15735, "the exact English title first");
+  assert.equal(out[1].id, 15711);
+  resetSearchData();
+});
+
 test("typos and transliterations: sound-alike titles, after the real matches", async () => {
   resetSearchData();
   const movies = [M(10, "Oppenheimer", 2023), M(11, "Interstellar", 2014), M(12, "Joker", 2019)];

@@ -96,18 +96,23 @@ export function shards(items) {
   return out;
 }
 
-// aliases: { id: name } the Arabic TMDB title of linked series ("لعبة الحبّار"
-// for "Squid Game"), CinemaBox lists under another name: NAME_SHARDS parts of
+// aliases: { id: [name, ...] } the Arabic and English TMDB titles of linked
+// series ("لعبة الحبّار" for "Squid Game", "Money Heist" for "La Casa de
+// Papel"), CinemaBox lists under another name: NAME_SHARDS parts of
 // [[normalized name, id, title, year, image, name], ...] (src/searchdata.js aliasHits).
 export function nameShards(items, aliases = {}) {
   const parts = Array.from({ length: NAME_SHARDS }, () => []);
   for (const r of items) {
-    const alias = aliases[r.id];
-    const norm = normalizeName(alias);
-    if (norm.length < 3 || norm === normalizeName(r.title)) continue;
+    const names = [].concat(aliases[r.id] || []);
+    const seen = new Set([normalizeName(r.title)]);
     const image = r?.style?.image || r?.image;
     const img = typeof image === "string" && image.startsWith("https://") ? image : 0;
-    parts[nameShard(norm)].push([norm, Number(r.id), r.title, listYear(r.year) || 0, img, alias]);
+    for (const alias of names) {
+      const norm = normalizeName(alias);
+      if (norm.length < 3 || seen.has(norm)) continue;
+      seen.add(norm);
+      parts[nameShard(norm)].push([norm, Number(r.id), r.title, listYear(r.year) || 0, img, alias]);
+    }
   }
   return parts;
 }
@@ -164,14 +169,18 @@ async function tmdbData(type, items, tmdb) {
   const kind = type === "movie" ? "movie" : "tv";
   await mapLimit([...tmdbIds], 8, async ([id, tmdbId]) => {
     // Series in Arabic: the Arabic title is a search alias (the years are the same).
-    const d = await tmdb.get(`${kind}/${tmdbId}`, type === "series" ? { language: "ar" } : {}).catch(() => null);
+    const d = await tmdb.get(`${kind}/${tmdbId}`, type === "series" ? { language: "ar", append_to_response: "translations" } : {}).catch(() => null);
     if (!d) return;
     const y = yearOf(d.release_date || d.first_air_date);
     if (y && undated.has(id)) years[id] = y;
     if (type === "series") {
       const span = spanOf(d);
       if (span) spans[id] = span;
-      if (typeof d.name === "string" && /[\u0600-\u06FF]/.test(d.name)) aliases[id] = d.name.trim();
+      const names = [];
+      if (typeof d.name === "string" && /[\u0600-\u06FF]/.test(d.name)) names.push(d.name.trim());
+      const en = (d.translations?.translations || []).find((t) => t?.iso_639_1 === "en")?.data?.name;
+      if (typeof en === "string" && en.trim()) names.push(en.trim());
+      if (names.length) aliases[id] = names;
     }
   });
   return { undated: undated.size, linked: tmdbIds.size, years, spans, aliases };
@@ -206,7 +215,7 @@ async function main() {
         nameShards(items, r.aliases).forEach((part, n) => fs.writeFileSync(path.join(TMP, "names", type, `${n}.json`), JSON.stringify(part)));
         files += NAME_SHARDS;
       }
-      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}${type === "series" ? `, spans ${Object.keys(r.spans).length}, Arabic aliases ${Object.keys(r.aliases).length}` : ""}`);
+      console.log(`${type}: ${items.length} titles, ${groups.size} shards; undated ${r.undated}, linked ${r.linked}, years filled ${Object.keys(r.years).length}${type === "series" ? `, spans ${Object.keys(r.spans).length}, aliases ${Object.keys(r.aliases).length}` : ""}`);
     } else {
       years[type] = {};
       console.log(`${type}: ${items.length} titles, ${groups.size} shards; no TMDB key, years not filled`);
