@@ -219,10 +219,10 @@ async function tmdbTitles(tmdb, type, q) {
 
 // Full ordered result list of a query (raw CinemaBox items), bounded by
 // SMART_SEARCH.max. people: works of a person only (people catalogs).
-export async function smartSearch({ client, tmdb = null, registry = null, type, query, people = false }) {
+export async function smartSearch({ client, tmdb = null, registry = null, type, query, people = false, waitMs = null }) {
   const q = String(query || "").trim();
   if (!q) return [];
-  const wait = SMART_SEARCH.tmdbWaitMs;
+  const wait = waitMs || SMART_SEARCH.tmdbWaitMs;
   let partial = false;
   const late = (v, fallback) => {
     if (v !== LATE) return v;
@@ -246,7 +246,7 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
   const [cbx, side, works, sounds] = await Promise.all([
     cinemaboxResults(client, type, q),
     tmdb ? deadline(tmdbSide, wait) : { hits: [], mapped: [] },
-    tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), Math.min(wait, SMART_SEARCH.personWaitMs || wait)) : [],
+    tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), waitMs ? wait : Math.min(wait, SMART_SEARCH.personWaitMs || wait)) : [],
     // Transliterations and typos ("انترستيلر", "opennheimer"): titles whose
     // sound skeleton matches (searchdata.js), from the deployed static data.
     soundAlike(type, q, { max: SMART_SEARCH.soundAlike }).catch(() => []),
@@ -315,11 +315,11 @@ export function matchTier(names, query) {
 // start with the query, then titles that contain it, then the close ones
 // (typos, transliterations, translations, works of a person). Inside a tier
 // each type keeps its own order (best matches first), interleaved.
-export async function unifiedSearch({ client, tmdb = null, registry = null, query }) {
+export async function unifiedSearch({ client, tmdb = null, registry = null, query, waitMs = null }) {
   const q = String(query || "").trim();
   if (!q) return [];
   const lists = await Promise.all(["movie", "series"].map((type) =>
-    smartSearch({ client, tmdb, registry, type, query: q }).catch(() => Object.assign([], { partial: true }))));
+    smartSearch({ client, tmdb, registry, type, query: q, waitMs }).catch(() => Object.assign([], { partial: true }))));
   // Inside the close matches: the same sound first ("بريكنج باد" ->
   // "Breaking Bad" before "Breaking Point"), then a sound that starts the same.
   const sq = skeleton(q);
@@ -355,20 +355,29 @@ export async function unifiedSearch({ client, tmdb = null, registry = null, quer
 
 // The full list is kept briefly at the edge, so the next pages (skip) and
 // the same query from other users read it instead of searching again.
-export async function smartSearchPage({ store, skip = 0, pageSize, ...args }) {
+export async function smartSearchPage({ store, skip = 0, pageSize, background = null, ...args }) {
   const parts = store ? storeParts(store) : {};
   const edge = parts.edge && parts.edge !== parts.kv ? parts.edge : null;
   const key = args.unified ? `ss4:u:${normalizeName(args.query)}` : `ss4:${args.people ? "p" : "t"}:${args.type}:${normalizeName(args.query)}`;
+  const compute = async (more) => {
+    if (args.unified) return unifiedSearch({ ...args, ...more });
+    const found = await smartSearch({ ...args, ...more });
+    const out = found.map(({ _names, ...raw }) => raw);
+    if (found.partial) out.partial = true;
+    return out;
+  };
   let list = edge ? await edge.get(key).catch(() => null) : null;
   if (!Array.isArray(list)) {
-    if (args.unified) list = await unifiedSearch(args);
-    else {
-      const found = await smartSearch(args);
-      list = found.map(({ _names, ...raw }) => raw);
-      if (found.partial) list.partial = true;
-    }
+    list = await compute();
     // An empty answer is not kept: it may come from a passing TMDB / D1 issue.
     if (edge && !list.partial && list.length) await edge.put(key, list, SMART_SEARCH.ttl).catch(() => null);
+    // TMDB answered too late for this request ("لعبة الحبار" without Squid
+    // Game): the search is finished after the response, with time to wait,
+    // and kept for the next request.
+    else if (edge && list.partial && background) {
+      background(compute({ waitMs: SMART_SEARCH.backgroundWaitMs }).then((full) =>
+        (!full.partial && full.length ? edge.put(key, full, SMART_SEARCH.ttl) : null)));
+    }
   }
   const page = list.slice(skip, skip + pageSize);
   // Answered without TMDB (too slow), or nothing found: cached briefly

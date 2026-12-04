@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.10.6";
+export const ADDON_VERSION = "3.10.7";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -515,6 +515,7 @@ export const SMART_SEARCH = {
   soundAlike: 40, // titles that sound like the query (searchdata.js)
   tmdbWaitMs: 2500, // longest wait for TMDB title results; then CinemaBox's results alone
   personWaitMs: 900, // optional person-name side path in title search; people catalogs keep the full wait
+  backgroundWaitMs: 12000, // a late search finished after the response (smartSearchPage)
   ttl: 600,
 };
 

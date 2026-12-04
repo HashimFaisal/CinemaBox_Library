@@ -385,8 +385,8 @@ async function searchCatalog(client, store, def, query, skip, ctx = {}) {
   if (!q) return [];
   // Smart search (TMDB results turned back into CinemaBox titles) when TMDB
   // is available; people catalogs exist only for it.
-  if (def.unified) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, client, tmdb: ctx.tmdb, registry: ctx.registry, query: q, unified: true });
-  if (ctx.tmdb) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: q, people: Boolean(def.people) });
+  if (def.unified) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, query: q, unified: true });
+  if (ctx.tmdb) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: q, people: Boolean(def.people) });
   if (def.people) return [];
   const type = upstreamType(def.type);
   const items = await pagedSlice(skip, (page, pageSize) => client.search({ q, type, page, pageSize }));
