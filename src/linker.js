@@ -34,7 +34,7 @@ import { ENRICH } from "./config.js";
 
 // Version of the matching rules, stored with every link. Titles left
 // unlinked by an older version are checked again by the backfill.
-export const LINKER_VERSION = 4;
+export const LINKER_VERSION = 5;
 import { parseReleaseDate } from "./mappers.js";
 
 const ARABIC = /[\u0600-\u06FF]/;
@@ -144,6 +144,9 @@ export function cbxFacts(details, type, castNames = []) {
 // `details` is the TMDB record (Arabic, with credits) of the linked title.
 // Searches for the parts of a title and the rule a candidate must pass
 // (see the header): [{ q, lang }], (names: Set) -> matched part or null.
+// "alice in borderlands" -> "alice in borderland" (words of 4+ letters).
+const singular = (name) => name.split(" ").map((w) => (w.length >= 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).join(" ");
+
 export function titlePlan(title) {
   const parts = titleParts(title);
   const set = (v) => new Set(v ? titleVariants(v) : []);
@@ -162,10 +165,14 @@ export function titlePlan(title) {
   if (parts.arabic) add(parts.arabic, "ar");
   if (pair) for (const p of parts.pair) add(p, "en-US");
   const hit = (names, wanted) => [...wanted].some((n) => names.has(n));
+  // A long Latin title one plural "s" apart ("Alice in Borderlands" vs
+  // "Alice in Borderland"): accepted by linkTitle only with the same year.
+  const plural = new Set([...whole].filter((n) => /^[a-z0-9 ]{12,}$/.test(n)).map(singular));
   const match = (names) => {
     if (hit(names, whole)) return "title";
     if (latin.size && hit(names, latin)) return "original";
     if (pair && pair.every((p) => hit(names, p))) return "pair";
+    if (plural.size && [...names].some((n) => /^[a-z0-9 ]{12,}$/.test(n) && plural.has(singular(n)))) return "plural";
     return null;
   };
   return { parts, searches: searches.slice(0, 5), match, empty: !whole.size };
@@ -207,7 +214,9 @@ export async function linkTitle(tmdb, facts) {
     const castOk = !latin || overlap >= 1;
     let ok = false;
     let method = "";
-    if (kind === "movie") {
+    if (c.matched === "plural") {
+      if (c.yearDiff === 0 && castOk) { ok = true; method = "title+year"; }
+    } else if (kind === "movie") {
       const runtimeGap = facts.runtime && details.runtime ? Math.abs(facts.runtime - details.runtime) : 0;
       // A longer cut (extended / director's edition: Avatar 178 vs 162 min)
       // is the same film: up to 12% of the longer runtime, at least 15 min.
@@ -238,6 +247,8 @@ export async function linkTitle(tmdb, facts) {
   });
 
   if (!accepted.length) return { none: true, reason: latin ? "cast_or_year_mismatch" : "year_mismatch" };
+  // The very title wins over a plural "s" apart.
+  if (accepted.some((a) => a.matched !== "plural")) accepted.splice(0, accepted.length, ...accepted.filter((a) => a.matched !== "plural"));
   accepted.sort((a, b) => b.overlap - a.overlap);
   if (accepted.length > 1 && accepted[0].overlap === accepted[1].overlap) return { none: true, reason: "ambiguous" };
   const best = accepted[0];
@@ -330,9 +341,11 @@ export async function linkOmdb(omdb, facts) {
       else if (inRun && strong) method = "title+run+cast";
       else if (!facts.year && strong) method = "title+cast";
     }
+    if (c.matched === "plural" && !(c.yearDiff === 0 && castOk)) method = "";
     if (method) accepted.push({ imdbId: c.id, record, method: `omdb:${c.matched === "title" ? method : `${c.matched}-${method}`}`, overlap, yearDiff: c.yearDiff, matched: c.matched });
   });
   if (!accepted.length) return { none: true, reason: latin ? "omdb_cast_or_year_mismatch" : "omdb_year_mismatch" };
+  if (accepted.some((a) => a.matched !== "plural")) accepted.splice(0, accepted.length, ...accepted.filter((a) => a.matched !== "plural"));
   accepted.sort((a, b) => b.overlap - a.overlap);
   if (accepted.length > 1 && accepted[0].overlap === accepted[1].overlap) return { none: true, reason: "omdb_ambiguous" };
   const best = accepted[0];

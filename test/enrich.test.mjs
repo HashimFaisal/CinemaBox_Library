@@ -447,3 +447,20 @@ test("series xref carries the season ids reported from Iraq, so the plugin skips
   const movie = await get("/_cbx/xref/imdb/tt4154796.json?type=movie");
   if (movie.res.status === 200) assert.equal(movie.body.seasons, undefined);
 });
+
+test("linker 5: a long Latin title one plural \"s\" apart (Alice in Borderlands), same year only", async () => {
+  const alice = { id: 110316, name: "Alice in Borderland", first_air_date: "2020-12-10", last_air_date: "2025-09-25", in_production: false, number_of_seasons: 3, credits: { cast: [], crew: [] } };
+  const tv = { search: async () => ({ results: [{ id: 110316, name: "Alice in Borderland", first_air_date: "2020-12-10" }] }), tv: async () => alice };
+  const r = await linkTitle(tv, { type: "series", title: "Alice in Borderlands", year: 2020, cast: [] });
+  assert.equal(r.tmdbId, 110316);
+  assert.equal(r.method, "plural-title+year");
+  const off = await linkTitle(tv, { type: "series", title: "Alice in Borderlands", year: 2021, cast: [] });
+  assert.equal(off.none, true, "a year apart: not with a near title");
+  const short = { search: async () => ({ results: [{ id: 1, name: "Friend", first_air_date: "2020-01-01" }] }), tv: async () => ({ id: 1, name: "Friend", first_air_date: "2020-01-01", credits: { cast: [], crew: [] } }) };
+  assert.equal((await linkTitle(short, { type: "series", title: "Friends", year: 2020, cast: [] })).none, true, "short titles stay exact");
+  const both = {
+    search: async () => ({ results: [{ id: 1, name: "The Last Kingdoms", first_air_date: "2020-01-01" }, { id: 2, name: "The Last Kingdom", first_air_date: "2020-01-01" }] }),
+    tv: async (id) => ({ id, name: id === 1 ? "The Last Kingdoms" : "The Last Kingdom", first_air_date: "2020-01-01", credits: { cast: [], crew: [] } }),
+  };
+  assert.equal((await linkTitle(both, { type: "series", title: "The Last Kingdom", year: 2020, cast: [] })).tmdbId, 2, "the very title wins");
+});
