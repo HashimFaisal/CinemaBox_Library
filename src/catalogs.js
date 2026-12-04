@@ -29,6 +29,8 @@ import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamTyp
 import { annotateLinks } from "./posters.js";
 import { storeParts } from "./store.js";
 import { smartSearchPage } from "./smartsearch.js";
+import { seriesSpan } from "./searchdata.js";
+import { seriesYears } from "./text.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -651,6 +653,23 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   // the row itself).
   if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
   const metas = toCatalogItems(raw, cards);
+  await applySeriesYears(metas);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
+}
+
+// Series cards show the years they ran ("2020 - 2026", "2020 - مستمر") from
+// the daily /sd/spans data; cards without it keep their first year.
+export async function applySeriesYears(metas) {
+  await Promise.all((metas || []).map(async (m) => {
+    if (m?.type !== "series") return;
+    const id = /^cbx_(\d+)$/.exec(String(m.id || ""))?.[1];
+    if (!id) return;
+    let span = null;
+    try { span = await seriesSpan(id); } catch { return; }
+    if (!span) return;
+    const label = seriesYears(span[0], span[1], span[2]);
+    if (label) m.releaseInfo = label;
+  }));
+  return metas;
 }

@@ -16,7 +16,7 @@
 // any trailer on CinemaBox gets the TMDB trailers (YouTube).
 
 import { isDubbed } from "./ids.js";
-import { isReadableName, ltr } from "./text.js";
+import { isReadableName, ltr, ONGOING_STATUS, seriesYears } from "./text.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -210,7 +210,7 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   if (record.type === "series" && (record.released || record.year)) {
     const first = record.released ? record.released.slice(0, 4) : String(record.year);
     const last = record.lastAirDate ? record.lastAirDate.slice(0, 4) : record.yearEnd ? String(record.yearEnd) : "";
-    meta.releaseInfo = record.status === "Returning Series" ? `${first}-` : last && last !== first ? `${first}-${last}` : first;
+    meta.releaseInfo = seriesYears(first, last, ONGOING_STATUS.has(record.status)) || first;
   }
   if (record.runtime) meta.runtime = `${record.runtime} min`;
   // imdbRating is an IMDb rating (OMDb). Without it the CinemaBox value (also
