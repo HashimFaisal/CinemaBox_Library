@@ -183,7 +183,7 @@ export function pickTrailers(details) {
 // At least one of them is given. Each field comes from one source, in this
 // order: TMDB (Arabic, then English), then OMDb. CinemaBox values are used by
 // the meta only for fields no enrichment source has (enrich-meta.js).
-export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = null, omdbChecked = false, seasonEpisodes = null, now = Date.now() }) {
+export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = null, omdbChecked = false, seasonEpisodes = null, cbxRuntime = null, now = Date.now() }) {
   const d = link?.details || null;
   const kind = type === "movie" ? "movie" : "tv";
   const o = omdbFacts(omdb);
@@ -199,7 +199,12 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
   const revenue = d && kind === "movie" ? positive(d.revenue) : null;
   const overviewAr = d ? str(d.overview) : null;
   const overviewEn = d ? translationField(d, "en", "overview") : null;
-  const tmdbRuntime = d ? (kind === "movie" ? positive(d.runtime) : seriesRuntime(d, seasonEpisodes)) : null;
+  let tmdbRuntime = d ? (kind === "movie" ? positive(d.runtime) : seriesRuntime(d, seasonEpisodes)) : null;
+  // A film whose TMDB runtime is far from the length of the CinemaBox file
+  // (Catch Me If You Can: 195 min in the Arabic TMDB data, the film and its
+  // file 141): the file is what is played, so its length is shown.
+  const file = kind === "movie" ? positive(cbxRuntime) : null;
+  if (file && tmdbRuntime && Math.abs(file - tmdbRuntime) > Math.max(15, Math.round(Math.max(file, tmdbRuntime) * 0.12))) tmdbRuntime = file;
   const omdbLinked = Boolean(omdbLink && !omdbLink.none);
 
   const record = {
@@ -432,7 +437,7 @@ export async function enrichTitle({ client, tmdb, omdb, store, registry, type, c
   let seasonEpisodes = null;
   if (kind === "tv" && tmdbLink) seasonEpisodes = await loadSeasonEpisodes(tmdb, tmdbLink.tmdbId, tmdbLink.details);
   else if (kind === "tv" && omdbRecord) seasonEpisodes = await loadOmdbEpisodes(omdb, omdbRecord.imdbID, omdbRecord.totalSeasons);
-  const record = buildRecord({ cbxId, type, link: tmdbLink, omdb: omdbRecord, omdbLink, omdbChecked: omdbAnswered(omdb), seasonEpisodes });
+  const record = buildRecord({ cbxId, type, link: tmdbLink, omdb: omdbRecord, omdbLink, omdbChecked: omdbAnswered(omdb), seasonEpisodes, cbxRuntime: facts.runtime });
   record.linker = LINKER_VERSION;
   await store.put(key, record, ENRICH.ttl.linked);
   await publishLink(registry, type, cbxId, record, details?.post_info?.title);

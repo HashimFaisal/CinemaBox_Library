@@ -116,3 +116,16 @@ test("a whole-number CinemaBox rating is not shown as IMDb's; a missing IMDb rat
   assert.equal(isCurrent({ ...old, ratings: { imdb: { value: 9.2 } } }, true), true);
   assert.equal(isCurrent(old, false), true, "without OMDb nothing to ask");
 });
+
+test("a film's TMDB runtime far from the CinemaBox file length: the file's is shown", async () => {
+  const { buildRecord } = await import("../src/enrich.js");
+  const details = { id: 640, title: "Catch Me If You Can", release_date: "2002-12-16", runtime: 195, credits: { cast: [], crew: [] } };
+  const link = { tmdbId: 640, kind: "movie", details, method: "title+year", evidence: {} };
+  assert.equal(buildRecord({ cbxId: 10577, type: "movie", link, cbxRuntime: 141 }).runtime, 141);
+  assert.equal(buildRecord({ cbxId: 10577, type: "movie", link: { ...link, details: { ...details, runtime: 150 } }, cbxRuntime: 141 }).runtime, 150, "close: TMDB's");
+  assert.equal(buildRecord({ cbxId: 10577, type: "movie", link }).runtime, 195, "no file length: TMDB's");
+  const rec = { type: "movie", titles: { en: "Catch Me If You Can" }, ids: { tmdb: 640 }, ratings: {}, runtime: 195 };
+  assert.equal(applyEnrichment({ id: "cbx_10577", type: "movie", name: "x", runtime: "141 min" }, rec).runtime, "141 min");
+  assert.equal(applyEnrichment({ id: "cbx_10577", type: "movie", name: "x", runtime: "150 min" }, { ...rec, runtime: 141 }).runtime, "141 min");
+  assert.equal(applyEnrichment({ id: "cbx_10577", type: "movie", name: "x" }, rec).runtime, "195 min");
+});
