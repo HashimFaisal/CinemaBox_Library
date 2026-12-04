@@ -266,15 +266,18 @@ export function createMetaStore(db) {
       }
     },
     // Titles among ids whose page is missing or due for a refresh (the sync):
-    // [{ cbx, why: "missing" | "stale" }] in the order of ids.
-    async needs(type, ids, now = Date.now()) {
+    // [{ cbx, why: "missing" | "stale" | "version" }] in the order of ids.
+    // version: the running addon version. A page built by another version is
+    // built again too, so a fix reaches every stored page with the next sync
+    // instead of waiting for someone to open each title.
+    async needs(type, ids, now = Date.now(), version = null) {
       const list = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
       if (!list.length) return [];
       const known = new Map();
       for (let i = 0; i < list.length; i += 90) {
         const part = list.slice(i, i + 90);
         const { results } = await db
-          .prepare(`SELECT cbx, fresh_until, expires_at FROM meta_store WHERE type = ? AND cbx IN (${part.map(() => "?").join(",")})`)
+          .prepare(`SELECT cbx, v, fresh_until, expires_at FROM meta_store WHERE type = ? AND cbx IN (${part.map(() => "?").join(",")})`)
           .bind(type, ...part)
           .all();
         for (const r of results || []) known.set(Number(r.cbx), r);
@@ -285,6 +288,7 @@ export function createMetaStore(db) {
         const r = known.get(cbx);
         if (!r || Number(r.expires_at) <= s) out.push({ cbx, why: "missing" });
         else if (Number(r.fresh_until) <= s) out.push({ cbx, why: "stale" });
+        else if (version && String(r.v) !== String(version)) out.push({ cbx, why: "version" });
       }
       return out;
     },
