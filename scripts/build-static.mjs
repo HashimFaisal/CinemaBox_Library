@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// Static home rows: the free way large addons (Cinemeta, Stremio's static
+// addon example) handle many users.
+//
+// Cloudflare serves static Pages files for free and without a daily limit;
+// only requests that reach the Worker count toward the 100,000/day quota.
+// The home screen is the busiest part of the addon: every app start asks
+// for the first page of each home row. This script saves those pages (and
+// the default manifest) as plain files in public/ and excludes exactly those
+// paths from the Worker in public/_routes.json. Everything else (scrolling
+// with skip, Discover filters, search, meta, configured cfg_ addresses)
+// stays dynamic and unchanged.
+//
+// A row is only made static when the live response is complete (not a
+// partial build). Any row that fails stays dynamic, so a failed run only
+// loses the saving, never a feature.
+//
+// Usage: CBX_BASE=https://cinemabox-library.pages.dev node scripts/build-static.mjs
+//   CBX_IMDB=1   the deployed addon has TMDB enabled (people search catalogs)
+//   CBX_DRY=1    print the plan without writing files
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildManifest } from "../src/addon.js";
+import { CACHE, HOME_CATALOGS } from "../src/config.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PUBLIC = path.join(ROOT, "public");
+const ROUTES = path.join(PUBLIC, "_routes.json");
+const BASE = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+const DRY = process.env.CBX_DRY === "1";
+const IMDB = process.env.CBX_IMDB === "1";
+const ROUTE_LIMIT = 100; // Cloudflare: include + exclude rules combined.
+const MIN_METAS = 10;
+
+// Paths this script manages; removed first so a stale file never lingers.
+const MARK = "/catalog/";
+const MANIFEST = "/manifest.json";
+
+async function fetchRow(type, id, tries = 4) {
+  const url = `${BASE}/catalog/${type}/${encodeURIComponent(id)}.json`;
+  let last = "";
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": "cinemabox-library-static-build" },
+        signal: AbortSignal.timeout(45000),
+      });
+      const refresh = Number(res.headers.get("x-cbx-refresh-ttl") || 0);
+      const body = res.ok ? await res.json() : null;
+      const metas = Array.isArray(body?.metas) ? body.metas : [];
+      if (res.ok && metas.length >= MIN_METAS && refresh >= CACHE.catalogLinking
+        && metas.every((m) => m && typeof m.id === "string" && (m.type === "movie" || m.type === "series") && typeof m.name === "string")) {
+        return { metas };
+      }
+      last = `status ${res.status}, ${metas.length} metas, refresh ${refresh}`;
+    } catch (err) {
+      last = err.message;
+    }
+    // A partial build finishes in the background; ask again shortly.
+    await new Promise((r) => setTimeout(r, 8000 * (i + 1)));
+  }
+  return { error: last };
+}
+
+function writeFile(rel, body) {
+  const file = path.join(PUBLIC, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, body);
+}
+
+async function main() {
+  const routes = JSON.parse(fs.readFileSync(ROUTES, "utf8"));
+  const baseExclude = routes.exclude.filter((p) => p !== MANIFEST && !p.startsWith(MARK));
+  fs.rmSync(path.join(PUBLIC, "catalog"), { recursive: true, force: true });
+  fs.rmSync(path.join(PUBLIC, "manifest.json"), { force: true });
+
+  const exclude = [...baseExclude];
+  // Manifest from this checkout's code, so it always matches the deployed
+  // version (never an older copy from the live site).
+  const manifest = buildManifest(BASE, { imdb: IMDB });
+  if (!DRY) writeFile("manifest.json", JSON.stringify(manifest));
+  exclude.push(MANIFEST);
+
+  const rows = HOME_CATALOGS.filter((c) => manifest.catalogs.some((m) => m.type === c.type && m.id === c.id));
+  const results = await Promise.all(rows.map(async (c) => ({ c, ...(await fetchRow(c.type, c.id)) })));
+  let ok = 0;
+  for (const { c, metas, error } of results) {
+    const rel = `catalog/${c.type}/${c.id}.json`;
+    if (!metas) {
+      console.log(`SKIP ${rel}: ${error} (stays dynamic)`);
+      continue;
+    }
+    if (exclude.length + routes.include.length >= ROUTE_LIMIT) {
+      console.log(`SKIP ${rel}: _routes.json rule limit reached (stays dynamic)`);
+      continue;
+    }
+    if (!DRY) writeFile(rel, JSON.stringify({ metas }));
+    exclude.push(`/${rel}`);
+    ok++;
+    console.log(`OK   ${rel}: ${metas.length} metas`);
+  }
+
+  routes.exclude = exclude;
+  if (!DRY) fs.writeFileSync(ROUTES, `${JSON.stringify(routes, null, 2)}\n`);
+  console.log(`Static home rows: ${ok}/${rows.length} (+ manifest); _routes.json rules: ${routes.include.length + exclude.length}/${ROUTE_LIMIT}`);
+}
+
+main().catch((err) => {
+  // Never block a deploy: without static files every path stays dynamic.
+  console.error(`build-static failed: ${err.message}`);
+  process.exitCode = 0;
+});

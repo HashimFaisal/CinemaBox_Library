@@ -283,6 +283,8 @@ async function isYearStart(client, type, year, start, pages) {
 }
 
 async function yearSlice(client, store, type, year, skip) {
+  // "Before" ranges need the release-date index (no live fallback).
+  if (typeof year !== "number") return [];
   const key = `year3:${type}:${year}`;
   const pages = new Map();
   let start = await store.get(key);

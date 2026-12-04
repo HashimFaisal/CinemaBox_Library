@@ -25,3 +25,16 @@ test("Pages Advanced Worker sends site assets to ASSETS and addon endpoints to t
   assert.equal(body.id, "tv.hashimfaisal.cinemabox.library");
   assert.deepEqual(assetPaths, ["/index.html"], "manifest must be handled by the addon worker, not ASSETS");
 });
+
+test("static home rows: the committed _routes.json leaves room for every home row", async () => {
+  const fs = await import("node:fs");
+  const { HOME_CATALOGS } = await import("../src/config.js");
+  const routes = JSON.parse(fs.readFileSync(new URL("../public/_routes.json", import.meta.url), "utf8"));
+  // Generated entries are only written in CI (scripts/build-static.mjs).
+  assert.equal(routes.exclude.some((p) => p === "/manifest.json" || p.startsWith("/catalog/")), false);
+  // Cloudflare allows 100 include + exclude rules; manifest + one per row.
+  assert.ok(routes.include.length + routes.exclude.length + 1 + HOME_CATALOGS.length <= 100);
+  const headers = fs.readFileSync(new URL("../public/_headers", import.meta.url), "utf8");
+  assert.match(headers, /\/catalog\/\*\n\s+Access-Control-Allow-Origin: \*/);
+  assert.match(headers, /\/manifest\.json\n\s+Access-Control-Allow-Origin: \*/);
+});

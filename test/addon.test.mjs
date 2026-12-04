@@ -6,6 +6,7 @@ import { createAddon, buildManifest, parseExtra } from "../src/addon.js";
 import { buildVideos, imageUrl, parseReleaseDate, toCatalogItem } from "../src/mappers.js";
 import { CACHE, CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
+import { epochLeft } from "../src/catindex.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -532,7 +533,8 @@ test("year list does not depend on the global-scope clock and skips unknown-year
   const { discoverOptions } = await import("../src/config.js");
   const at1970 = discoverOptions("cbx-browse-movies-year", new Date(0)).filter((o) => o.kind === "year");
   assert.equal(at1970[0].value, 2026);
-  assert.equal(at1970.at(-1).value, 1950);
+  assert.equal(at1970.at(-2).value, 1950);
+  assert.deepEqual(at1970.at(-1).value, { before: 1950 });
   // 1975 x100, then a full page of year 0 (no date), then 1963 x100, 1900 placeholders.
   const list = [
     ...Array.from({ length: 150 }, (_, i) => ({ id: 1 + i, type: "MOVIE", title: `a${i}`, year: 1975 })),
@@ -550,6 +552,30 @@ test("year list does not depend on the global-scope clock and skips unknown-year
   assert.ok(y1975.body.metas.every((m) => m.releaseInfo === "1975"));
   const y1970 = await get(addon, `/catalog/movie/cbx-browse-movies-year/genre=1970.json`);
   assert.deepEqual(y1970.body.metas, []);
+});
+
+test("year browse: the 'before' option lists the older known years and series start at 1970", async () => {
+  const { discoverOptions } = await import("../src/config.js");
+  const series = discoverOptions("cbx-browse-series-year", new Date(0)).filter((o) => o.kind === "year");
+  assert.equal(series.at(-2).value, 1970);
+  assert.deepEqual(series.at(-1).value, { before: 1970 });
+  assert.equal(series.at(-1).label, "قبل 1970");
+  assert.ok(!series.some((o) => o.value === 1960), "empty 1950-1969 series years are no longer options");
+  const list = [
+    ...Array.from({ length: 60 }, (_, i) => ({ id: 1 + i, type: "MOVIE", title: `a${i}`, year: 1975 })),
+    ...Array.from({ length: 30 }, (_, i) => ({ id: 300 + i, type: "MOVIE", title: `m${i}`, year: 1948 })),
+    ...Array.from({ length: 30 }, (_, i) => ({ id: 400 + i, type: "MOVIE", title: `n${i}`, year: 1931 })),
+    ...Array.from({ length: 20 }, (_, i) => ({ id: 500 + i, type: "MOVIE", title: `z${i}`, year: 0 })),
+  ];
+  const { addon } = makeAddon(fakeUpstream({}, { searchPages: pagesOf(list) }));
+  const label = encodeURIComponent("قبل 1950");
+  const first = await get(addon, `/catalog/movie/cbx-browse-movies-year/genre=${label}.json`);
+  assert.equal(first.body.metas.length, 50);
+  assert.equal(first.body.metas[0].id, "cbx_300");
+  assert.ok(first.body.metas.every((m) => m.releaseInfo === "1948" || m.releaseInfo === "1931"));
+  const second = await get(addon, `/catalog/movie/cbx-browse-movies-year/genre=${label}&skip=50.json`);
+  assert.equal(second.body.metas.length, 10);
+  assert.ok(second.body.metas.every((m) => m.releaseInfo === "1931"));
 });
 
 // ---- card completion (v2.2.0) -------------------------------------------------
@@ -631,6 +657,8 @@ test("card batches are cached and a failed batch only shortens the catalog cache
   const { res } = await get(addon, "/catalog/movie/cbx-col-marvel.json");
   // Full catalog cache, ending with the hour of the index build (stable pages).
   const age = Number(/max-age=(\d+)/.exec(res.headers.get("cache-control"))?.[1]);
+  // Catalog pages end with the hour of the index build: near the end of the
+  // hour every catalog lifetime is shortened to the seconds left (epochLeft).
   assert.ok(Number.isFinite(age) && age >= 0 && age <= CACHE.catalog, `max-age ${age}`);
   assert.ok(invocations.some((i) => i.path.startsWith("/_cbx/cards/")));
   const batch = invocations.find((i) => i.path.startsWith("/_cbx/cards/"));
@@ -644,7 +672,8 @@ test("card batches are cached and a failed batch only shortens the catalog cache
   const partial = await get(failing.addon, "/catalog/movie/cbx-col-marvel.json");
   assert.equal(partial.res.status, 200);
   assert.ok(partial.body.metas.length > 0);
-  assert.match(partial.res.headers.get("cache-control"), /max-age=120/);
+  const partialAge = Number(/max-age=(\d+)/.exec(partial.res.headers.get("cache-control"))?.[1]);
+  assert.ok(partialAge <= 120 && partialAge >= Math.min(120, epochLeft()) - 2, `partial max-age ${partialAge}`);
 });
 
 test("titles CinemaBox reports as gone are not listed", async () => {
