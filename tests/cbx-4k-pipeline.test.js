@@ -14,7 +14,7 @@ test('accepts explicit 3840x2160 dimensions', () => {
   }), true);
 });
 
-test('does not trust a 2160p label in a title or filename', () => {
+test('rejects a bare 4K label without dimensions', () => {\n  assert.equal(gate.isAllowed2160Stream({ url: 'https://media.example/stream.mp4', quality: '4K' }), false);\n});\n\ntest('does not trust a 2160p label in a title or filename', () => {
   assert.equal(gate.isAllowed2160Stream({
     url: 'https://media.example/stream.mp4',
     title: 'Movie 2160p',
