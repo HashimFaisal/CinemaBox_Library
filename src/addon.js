@@ -15,6 +15,7 @@ import { createRegistry, migrateStep } from "./registry.js";
 import { LINKER_VERSION, titleVariants } from "./linker.js";
 import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
 import { createOmdb } from "./omdb.js";
+import { cinemetaRating } from "./imdbrating.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
@@ -687,6 +688,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
             posterCheck: sources.posterFetch
               ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
               : null,
+            ratingCheck: sources.posterFetch ? (t, tt) => cinemetaRating(sources.posterFetch, store, t, tt) : null,
           });
           // Keep the public universal id for subtitles and other addons, but
           // expose the verified CinemaBox id to the CinemaBox scraper so it can

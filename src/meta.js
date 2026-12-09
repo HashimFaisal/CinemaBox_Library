@@ -88,7 +88,15 @@ async function imdbPoster(meta, imdbId, posterCheck) {
   return ok !== null;
 }
 
-export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null } = {}) {
+// options.ratingCheck: async (type, tt) -> IMDb rating string | "" | null
+// (imdbrating.js), asked only when the record has no OMDb rating.
+async function imdbRatingFallback(meta, record, type, imdbId, ratingCheck) {
+  if (!ratingCheck || !imdbId || record?.ratings?.imdb?.value) return;
+  const r = await ratingCheck(type, imdbId).catch(() => null);
+  if (r) meta.imdbRating = r;
+}
+
+export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null, ratingCheck = null } = {}) {
   const showId = parseContentId(id);
   if (!showId) throw new NotFoundError("invalid_id");
   const publicId = metaId || id;
@@ -107,7 +115,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     const { record, pending } = extra ? await extra : { record: null, pending: false };
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
-    const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
+    const [posterKnown] = await Promise.all([imdbPoster(meta, imdbId, posterCheck), imdbRatingFallback(meta, record, "movie", imdbId, ratingCheck)]);
     return { meta, complete: !pending && posterKnown, hints: storeHints(record) };
   }
 
@@ -136,7 +144,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   // poster) instead of an empty frame.
   for (const v of meta.videos || []) if (!v.thumbnail && (meta.background || v.seasonPoster)) v.thumbnail = meta.background || v.seasonPoster;
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
-  const posterKnown = await imdbPoster(meta, imdbId, posterCheck);
+  const [posterKnown] = await Promise.all([imdbPoster(meta, imdbId, posterCheck), imdbRatingFallback(meta, record, "series", imdbId, ratingCheck)]);
   if (hasScheduledVideos(meta, record)) meta.behaviorHints = { ...(meta.behaviorHints || {}), hasScheduledVideos: true };
   return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown, hints: storeHints(record) };
 }
