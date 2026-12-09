@@ -189,16 +189,23 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       const id = Number(stripJson(parts[4]));
       if (!Number.isInteger(id) || id <= 0) return null;
       ref = await registry.resolve("tmdb", id, parts[3] === "movie" ? "movie" : "series");
+    } else if (parts[2] === "cbx" && parts.length === 4) {
+      // Library ids already are CinemaBox ids: only the season list is new.
+      const id = Number(stripJson(parts[3]));
+      if (!Number.isInteger(id) || id <= 0) return null;
+      ref = { cbx: id, type: "series" };
     } else return null;
     if (!ref?.cbx) return json({ error: "not_found" }, 404);
     const body = { cbx: ref.cbx, id: `${ID_PREFIX}${ref.cbx}`, type: ref.type };
     if (ref.type === "series") {
-      // Complete season list already reported from Iraq: the plugin sends a new
-      // report only when CinemaBox lists a season missing here (one request
-      // less before its streams).
+      // Every season id known for the show (reported from Iraq or probed).
+      // The plugin uses them to open seasons CinemaBox hides outside Iraq
+      // (title opened from a global catalog by IMDb/TMDB id), and sends a new
+      // report only when CinemaBox lists a season missing here.
       const stored = await store.get(seasonsKey(ref.cbx)).catch(() => null);
-      if (stored?.reported && Array.isArray(stored.seasons)) {
+      if (Array.isArray(stored?.seasons) && stored.seasons.length) {
         body.seasons = stored.seasons.map((s) => Number(s.id)).filter((n) => Number.isInteger(n) && n > 0);
+        if (stored.reported) body.reported = true;
       }
     }
     return json(body, 200, 0);

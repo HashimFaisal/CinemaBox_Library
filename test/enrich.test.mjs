@@ -432,18 +432,24 @@ test("a series opened by IMDb id keeps it in its episode ids; tmdb ids resolve t
   assert.equal((await get("/meta/series/tt0903747:1:1.json")).res.status, 404, "episode ids are not metas");
 });
 
-test("series xref carries the season ids reported from Iraq, so the plugin skips a known report", async () => {
+test("series xref carries every known season id; only an Iraqi report is marked reported", async () => {
   const store = memoryStore();
   const { get } = setup({ store });
   await get("/meta/series/cbx_21315.json");
   const before = await get("/_cbx/xref/tmdb/tv/1396.json");
   assert.equal(before.body.id, "cbx_21315");
-  assert.equal(before.body.seasons, undefined, "no list until a complete report is stored");
+  assert.notEqual(before.body.reported, true, "not reported until a complete report is stored");
   await store.put("seasons2:21315", { seasons: [{ id: 501, number: 1 }, { id: 502, number: 2 }], reported: true, at: Date.now() });
   const after = await get("/_cbx/xref/tmdb/tv/1396.json");
   assert.deepEqual(after.body.seasons, [501, 502]);
-  await store.put("seasons2:21315", { seasons: [{ id: 501, number: 1 }], probed: true, at: Date.now() });
-  assert.equal((await get("/_cbx/xref/tmdb/tv/1396.json")).body.seasons, undefined, "probed lists are not sent");
+  assert.equal(after.body.reported, true);
+  await store.put("seasons2:21315", { seasons: [{ id: 501, number: 1 }, { id: 503, number: 3 }], probed: true, at: Date.now() });
+  const probed = await get("/_cbx/xref/tmdb/tv/1396.json");
+  assert.deepEqual(probed.body.seasons, [501, 503], "probed seasons are sent so the plugin can open them outside Iraq");
+  assert.equal(probed.body.reported, undefined, "probed lists are not marked reported");
+  const byCbx = await get("/_cbx/xref/cbx/21315.json");
+  assert.equal(byCbx.body.id, "cbx_21315");
+  assert.deepEqual(byCbx.body.seasons, [501, 503], "library ids get the same season list");
   const movie = await get("/_cbx/xref/imdb/tt4154796.json?type=movie");
   if (movie.res.status === 200) assert.equal(movie.body.seasons, undefined);
 });
