@@ -58,3 +58,32 @@ test("series: new episodes marked, watch time listed, stored page left as it is"
   assert.equal(watchTimeText({ minutes: 45 * 73, episodes: 73 }), "مدة المشاهدة الكاملة: نحو 55 ساعة (73 حلقة متوفرة)");
   assert.equal(applyWatchTime({ type: "series", videos: [] }).app_extras, undefined);
 });
+
+test("coming episodes: the rest of a running season and the next season in the episode list", async () => {
+  const { addUpcomingEpisodes, seasonsInfo } = await import("../src/enrich-meta.js");
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  const record = {
+    type: "series",
+    status: "Returning Series",
+    seasons: [
+      { number: 1, airDate: "2026-11-01", episodeCount: 3 },
+      { number: 2, airDate: "2027-03-01", episodeCount: 2 },
+    ],
+    episodes: { 1: [{ e: 1, airDate: "2026-11-01" }, { e: 2, airDate: "2026-12-01" }, { e: 3, airDate: "2026-12-20", name: "Finale" }] },
+    nextEpisode: { season: 1, episode: 3, airDate: "2026-12-20" },
+  };
+  const meta = { id: "tt1", type: "series", videos: [{ id: "tt1:1:1", season: 1, episode: 1 }, { id: "tt1:1:2", season: 1, episode: 2 }] };
+  assert.equal(addUpcomingEpisodes(meta, record, now), 3);
+  assert.deepEqual(meta.videos.map((v) => `${v.id} ${v.title || ""}`), ["tt1:1:1 ", "tt1:1:2 ", "tt1:1:3 Finale [قريباً]", "tt1:2:1 الحلقة 1 [قريباً]", "tt1:2:2 الحلقة 2 [قريباً]"]);
+  assert.equal(meta.videos[2].released, "2026-12-20T00:00:00.000Z");
+  assert.equal(meta.videos[3].released, "2027-03-01T00:00:00.000Z");
+  assert.equal(meta.videos[4].released, undefined);
+  assert.match(meta.videos[4].overview, /لم يُعلن/);
+  assert.equal(meta.behaviorHints.hasScheduledVideos, true);
+  assert.equal(seasonsInfo(record, meta.videos, now).seasons[0].available, 2, "coming episodes are not counted as available");
+  assert.equal(addUpcomingEpisodes(meta, record, now), 0, "added once");
+  // A season announced without a date or episodes: one coming episode.
+  const sev = { id: "tt2", type: "series", videos: [{ id: "tt2:1:1", season: 1, episode: 1 }] };
+  addUpcomingEpisodes(sev, { type: "series", status: "Returning Series", seasons: [{ number: 1, airDate: "2020-01-01", episodeCount: 1 }, { number: 2, airDate: null, episodeCount: 0 }], episodes: {} }, now);
+  assert.deepEqual(sev.videos.map((v) => v.id), ["tt2:1:1", "tt2:2:1"]);
+});

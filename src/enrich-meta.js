@@ -45,6 +45,7 @@ export function seasonsInfo(record, videos = [], now = Date.now()) {
   const today = new Date(now).toISOString().slice(0, 10);
   const have = new Map();
   for (const v of Array.isArray(videos) ? videos : []) {
+    if (v?.upcoming) continue;
     const n = Number(v?.season);
     if (Number.isInteger(n) && n >= 1) have.set(n, (have.get(n) || 0) + 1);
   }
@@ -235,6 +236,60 @@ function applyEpisodes(videos, episodes) {
   }
 }
 
+// Coming episodes in the episode list (3.22.1), as Cinemeta lists them: the
+// episodes TMDB dates after today (the rest of a running season, the next
+// season) and, for an announced season without episode pages yet, its
+// episodes numbered 1..N (one when the count is unknown). Each is marked
+// "[قريباً]" with its date, has upcoming: true, and never replaces an
+// episode CinemaBox has. Nuvio shows them as not aired yet.
+export const SOON_MARK = "[قريباً]";
+export const UPCOMING_MAX = 40;
+export function addUpcomingEpisodes(meta, record, now = Date.now()) {
+  if (!meta || meta.type !== "series" || !record || record.none || !Array.isArray(meta.videos)) return 0;
+  const today = new Date(now).toISOString().slice(0, 10);
+  const have = new Set(meta.videos.map((v) => `${v.season}:${v.episode}`));
+  const info = seasonsInfo(record, meta.videos, now);
+  const episodes = record.episodes || {};
+  const added = [];
+  const add = (season, number, e) => {
+    if (added.length >= UPCOMING_MAX || have.has(`${season}:${number}`)) return;
+    have.add(`${season}:${number}`);
+    const day = e?.airDate && /^\d{4}-\d{2}-\d{2}/.test(e.airDate) ? e.airDate.slice(0, 10) : null;
+    const name = goodName(e?.name);
+    const when = day ? `تُعرض في ${day}` : "موعد عرضها لم يُعلن بعد";
+    const video = {
+      id: `${meta.id}:${season}:${number}`,
+      title: `${name || `الحلقة ${number}`} ${SOON_MARK}`,
+      season,
+      episode: number,
+      overview: e?.overview ? `${when}\n\n${ltr(e.overview)}` : when,
+      upcoming: true,
+    };
+    const released = day ? isoDate(day) : null;
+    if (released) video.released = released;
+    if (e?.still || meta.background) video.thumbnail = e?.still || meta.background;
+    added.push(video);
+  };
+  // Episodes dated after today, in any season TMDB lists.
+  for (const [n, eps] of Object.entries(episodes)) {
+    const season = Number(n);
+    if (!(season >= 1) || !Array.isArray(eps)) continue;
+    for (const e of eps) if (Number.isInteger(e?.e) && e.e >= 1 && e.airDate && e.airDate.slice(0, 10) > today) add(season, e.e, e);
+  }
+  // The next season: its listed episodes without a date, or 1..N.
+  const ns = info?.nextSeason;
+  if (ns) {
+    const listed = (Array.isArray(episodes[ns.season]) ? episodes[ns.season] : []).filter((e) => Number.isInteger(e?.e) && e.e >= 1);
+    if (listed.length) for (const e of listed) add(ns.season, e.e, e.airDate ? e : { ...e, airDate: e.e === 1 ? ns.airDate : null });
+    else for (let i = 1; i <= Math.max(1, Math.min(Number(ns.episodes) || 1, UPCOMING_MAX)); i++) add(ns.season, i, { airDate: i === 1 ? ns.airDate : null });
+  }
+  if (!added.length) return 0;
+  meta.videos = [...meta.videos, ...added].sort((a, b) => (Number(a.season) || 0) - (Number(b.season) || 0) || (Number(a.episode) || 0) - (Number(b.episode) || 0));
+  meta.behaviorHints = { ...(meta.behaviorHints || {}), hasScheduledVideos: true };
+  meta.app_extras = { ...(meta.app_extras || {}), upcomingEpisodes: added.length };
+  return added.length;
+}
+
 // Name shown for the title: the enrichment title (Arabic, then English, then
 // original). A dubbed CinemaBox copy keeps the mark so it is not confused
 // with the original in Nuvio.
@@ -375,6 +430,7 @@ export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() 
 
   if (meta.type === "series") {
     applyEpisodes(meta.videos, record.episodes);
+    addUpcomingEpisodes(meta, record, now);
     const posters = extras.seasonPosters || {};
     for (const v of meta.videos || []) if (posters[String(v.season)]) v.seasonPoster = posters[String(v.season)];
   }
