@@ -27,3 +27,31 @@ test("meta: ids in app_extras and MyAnimeList / AniList links", async () => {
   assert.deepEqual(meta.links.map((l) => l.url), ["https://myanimelist.net/anime/16498", "https://anilist.co/anime/16498"]);
   clearAnimeCache();
 });
+
+test("fillers: compact entries, marks counted across seasons, gaps leave the show unmarked", async () => {
+  const { fillerEntry, applyFillers, animeFillers, clearFillerCache, countable } = await import("../src/anime.js");
+  const { buildFillers } = await import("../scripts/build-anime.mjs");
+  assert.equal(fillerEntry({ episodes: 5, canon: [1, 2] }), null);
+  assert.deepEqual(fillerEntry({ episodes: 5, filler: [4, "3", 3], recap: [5], canon: [1] }), { n: 5, f: [3, 4], r: [5] });
+  assert.deepEqual(Object.keys(buildFillers({ shows: { 20: { episodes: 3, filler: [2] }, x: { filler: [1] }, 21: { canon: [1] } } })), ["20"]);
+
+  const ep = (season, episode) => ({ id: `tt1:${season}:${episode}`, title: `E${episode}`, season, episode });
+  const meta = { videos: [ep(0, 1), ep(1, 1), ep(1, 2), ep(2, 1), ep(2, 2), ep(2, 3)] };
+  assert.equal(applyFillers(meta, { n: 4, f: [3], m: [4], r: [2, 5] }), 3);
+  assert.deepEqual(meta.videos.map((v) => v.title), ["E1", "E1", "E2 [ملخص]", "E1 [فلر]", "E2 [مختلط]", "E3"], "past the known count is left alone; specials are not counted");
+  assert.equal(meta.videos[3].fillerType, "filler");
+  assert.deepEqual(meta.app_extras.fillers, { filler: 1, mixed: 1, recap: 1 });
+
+  assert.equal(countable([ep(1, 1), ep(1, 2), ep(2, 3)]), true, "numbering that goes on from the season before");
+  assert.equal(countable([ep(1, 1), ep(1, 3)]), false);
+  assert.equal(countable([ep(2, 1)]), false);
+  const gap = { videos: [ep(1, 1), ep(3, 1)] };
+  assert.equal(applyFillers(gap, { n: 2, f: [2] }), 0);
+  assert.equal(gap.videos[1].title, "E1");
+
+  clearFillerCache();
+  useAnimeAssets({ async fetch(req) { return new Response(req.url.endsWith("/fillers.json") ? JSON.stringify({ 20: { n: 220, f: [26] } }) : "{}"); } });
+  assert.deepEqual(await animeFillers(20), { n: 220, f: [26] });
+  assert.equal(await animeFillers(99), null);
+  clearFillerCache();
+});

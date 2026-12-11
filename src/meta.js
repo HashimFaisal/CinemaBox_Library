@@ -5,7 +5,7 @@ import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
 import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
 import { withDatasetRating } from "./imdbdata.js";
-import { animeIds, applyAnimeIds } from "./anime.js";
+import { animeFillers, animeIds, applyAnimeIds, applyFillers } from "./anime.js";
 
 // CinemaBox includes the cast section only in uncached responses. Cast seen once is
 // remembered per show; when it is missing one uncached request is made. Shows
@@ -115,7 +115,10 @@ function applyDatasetRating(meta, rating) {
 async function applyAnime(meta, record, type) {
   const tmdb = record && !record.none ? record.ids?.tmdb : null;
   if (!tmdb) return;
-  applyAnimeIds(meta, await animeIds(type, tmdb).catch(() => null));
+  const ids = await animeIds(type, tmdb).catch(() => null);
+  applyAnimeIds(meta, ids);
+  // Filler / mixed / recap episodes (series only).
+  if (type === "series" && ids?.mal) applyFillers(meta, await animeFillers(ids.mal).catch(() => null));
 }
 
 export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null, ratingCheck = null, imdbRatings = null } = {}) {
