@@ -3,7 +3,8 @@
 import { useAssets } from "./searchdata.js";
 import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
-import { fallbackMeta } from "./fallback.js";
+import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
+import { applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
 import { useAnimeAssets } from "./anime.js";
@@ -744,8 +745,14 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
           return record;
         },
-        answer(type, id, parsed, record, cbx) {
-          const meta = retarget(record.meta, record.publicId || id, id);
+        async answer(type, id, parsed, record, cbx) {
+          const meta = { ...retarget(record.meta, record.publicId || id, id) };
+          // Series page stored before 3.21.0: the seasons lines from the
+          // stored TMDB record (no CinemaBox request), until it is rebuilt.
+          if (type === "series" && cbx && !Array.isArray(meta?.app_extras?.seasonsInfo)) {
+            const enriched = await store.get(enrichKey("series", cbx)).catch(() => null);
+            if (enriched) applySeasons(meta, enriched);
+          }
           const fresh = record.v === metaVersion(type) && record.complete && Date.now() < freshUntil(record);
           // Saver mode: a complete page is answered as it is, without the
           // background rebuild (the next open after the quota reset rebuilds it).
@@ -910,8 +917,19 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           background(flow.edgePut(type, id, stored, show.id));
           return flow.answer(type, id, parsed, stored, show.id);
         }
-        // 4. Built now (first open of the title anywhere).
-        const record = await flow.build(type, id, show.id);
+        // 4. Built now (first open of the title anywhere). CinemaBox too slow
+        // or down: the TMDB page for now (fallback.js), asked again soon,
+        // while the build goes on in the background.
+        let record;
+        try {
+          record = await flow.build(type, id, show.id);
+        } catch (err) {
+          if (!(err instanceof UpstreamError) || !sources.tmdb) throw err;
+          const fallback = await fallbackMeta(sources.tmdb, type, id, parsed, { note: UPSTREAM_SLOW }).catch(() => null);
+          if (!fallback) throw err;
+          background(flow.build(type, id, show.id).catch(() => null));
+          return json({ meta: fallback }, 200, CACHE.fallbackPending, CACHE.fallbackPending);
+        }
         return json({ meta: record.meta }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, record.complete ? metaClientTtl(type) : CACHE.metaPartial);
       }
     } catch (err) {

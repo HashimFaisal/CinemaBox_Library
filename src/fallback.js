@@ -9,9 +9,10 @@ import { applyEnrichment } from "./enrich-meta.js";
 
 export const NOT_ON_CINEMABOX = "هذا العنوان غير متوفر حالياً في سينما بوكس.";
 export const STILL_LOOKING = "جارٍ البحث عن هذا العنوان في سينما بوكس، أعد فتح الصفحة بعد قليل.";
+export const UPSTREAM_SLOW = "خادم سينما بوكس بطيء الآن فلم تُحمَّل الحلقات والتشغيل بعد، أعد فتح الصفحة بعد قليل.";
 
 // tmdb: createTmdb client. parsed: { kind: "imdb" | "tmdb", value }.
-export async function fallbackMeta(tmdb, type, id, parsed, { pending = false } = {}) {
+export async function fallbackMeta(tmdb, type, id, parsed, { pending = false, note: given = "" } = {}) {
   if (!tmdb || (type !== "movie" && type !== "series")) return null;
   const kind = type === "movie" ? "movie" : "tv";
   let tmdbId = parsed?.kind === "tmdb" ? Number(parsed.value) : null;
@@ -28,9 +29,9 @@ export async function fallbackMeta(tmdb, type, id, parsed, { pending = false } =
   if (type === "series") meta.videos = [];
   applyEnrichment(meta, record);
   meta.id = id;
-  const note = pending ? STILL_LOOKING : NOT_ON_CINEMABOX;
+  const note = given || (pending ? STILL_LOOKING : NOT_ON_CINEMABOX);
   meta.description = [note, meta.description].filter(Boolean).join("\n\n");
-  meta.app_extras = { ...(meta.app_extras || {}), cinemabox: pending ? "pending" : "missing" };
+  meta.app_extras = { ...(meta.app_extras || {}), cinemabox: given ? "slow" : pending ? "pending" : "missing" };
   // No episodes yet on CinemaBox: Nuvio shows "not published yet".
   meta.behaviorHints = { ...(meta.behaviorHints || {}), defaultVideoId: type === "movie" ? id : undefined, hasScheduledVideos: type === "series" ? true : undefined };
   for (const k of Object.keys(meta.behaviorHints)) if (meta.behaviorHints[k] === undefined) delete meta.behaviorHints[k];

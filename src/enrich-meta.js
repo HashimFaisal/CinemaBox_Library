@@ -114,6 +114,32 @@ export function seasonLines(info) {
   return { headline, lines };
 }
 
+// Seasons lines added to a page built before 3.21.0 (stored pages are kept for
+// weeks and rebuilding needs CinemaBox): the headline above the story, the
+// lines after "عدد المواسم", and the app_extras fields. Done once per page.
+export function applySeasons(meta, record, now = Date.now()) {
+  if (!meta || meta.type !== "series" || !record || record.none) return meta;
+  if (Array.isArray(meta.app_extras?.seasonsInfo)) return meta;
+  const info = seasonsInfo(record, meta.videos, now);
+  if (!info) return meta;
+  const { headline, lines } = seasonLines(info);
+  let text = String(meta.description || "");
+  if (lines.length) {
+    const at = text.split("\n").findIndex((l) => l.startsWith("عدد المواسم:"));
+    if (at >= 0) {
+      const rows = text.split("\n");
+      rows.splice(at + 1, 0, ...lines);
+      text = rows.join("\n");
+    } else text = [text, lines.join("\n")].filter(Boolean).join("\n\n");
+  }
+  meta.description = [headline, text].filter(Boolean).join("\n\n");
+  const extras = { ...(meta.app_extras || {}), seasonsInfo: info.seasons };
+  if (info.nextSeason) extras.nextSeason = info.nextSeason;
+  if (info.nextEpisode) extras.nextEpisode = info.nextEpisode;
+  meta.app_extras = extras;
+  return meta;
+}
+
 // "— معلومات إضافية —" block appended to the overview: the facts Nuvio has
 // no field for (budget, revenue, profit, companies, every rating...).
 export function enrichmentBlock(record, { titleUrl = "", cbxRating = "", seasons = null } = {}) {

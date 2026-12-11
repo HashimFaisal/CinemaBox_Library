@@ -70,3 +70,16 @@ test("the page: headline above the story, lines in the block, data in app_extras
   applyEnrichment(movie, { type: "movie", titles: { ar: "فيلم" }, overview: "قصة" }, { now: NOW });
   assert.equal(movie.app_extras.seasonsInfo, undefined);
 });
+
+test("a page stored before 3.21.0 gets the seasons lines once", async () => {
+  const { applySeasons } = await import("../src/enrich-meta.js");
+  const meta = { type: "series", videos, description: "القصة\n\n— معلومات إضافية —\nعدد المواسم: 3 — عدد الحلقات: 21\nبلد الإنتاج: x" };
+  applySeasons(meta, record(), NOW);
+  const rows = meta.description.split("\n");
+  assert.equal(rows[0], "الموسم 3 قادم: يبدأ عرضه 2027-03-15 (10 حلقات)");
+  assert.equal(rows[rows.indexOf("عدد المواسم: 3 — عدد الحلقات: 21") + 1], "الموسم القادم: الموسم 3 — 2027-03-15 (10 حلقات)");
+  assert.ok(rows.includes("• الموسم 2: 8 حلقات — المتوفر 2"));
+  const once = meta.description;
+  applySeasons(meta, record(), NOW);
+  assert.equal(meta.description, once);
+});
