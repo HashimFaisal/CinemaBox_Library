@@ -18,6 +18,7 @@
 import { isDubbed } from "./ids.js";
 import { isReadableName, ltr, ONGOING_STATUS, seriesYears } from "./text.js";
 import { seriesRuntime } from "./enrich.js";
+import { localReleaseLine, officialLinks, watchLine } from "./watch.js";
 import { ageGuide, ageText, postCredits, postCreditsText, themeTags, warningTags } from "./highlights.js";
 
 export const UNAVAILABLE = "غير متاح";
@@ -161,6 +162,8 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "", seasons
   if (stinger) lines.push(`مشاهد بعد التترات: ${postCreditsText(stinger)}`);
   lines.push(`الحالة: ${record.statusAr || UNAVAILABLE}`);
   lines.push(`تاريخ الإصدار: ${record.released || UNAVAILABLE}`);
+  if (record.localRelease) lines.push(localReleaseLine(record.localRelease));
+  if (record.watch) lines.push(watchLine(record.watch));
   if (record.type === "series") {
     lines.push(`آخر عرض: ${record.lastAirDate || UNAVAILABLE}`);
     lines.push(`عدد المواسم: ${record.numberOfSeasons ?? UNAVAILABLE} — عدد الحلقات: ${record.numberOfEpisodes ?? UNAVAILABLE}`);
@@ -442,6 +445,10 @@ export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() 
   if (warnings.length) extras.warnings = warnings;
   const stinger = postCredits(record.keywords);
   if (stinger) extras.postCredits = stinger;
+  if (record.watch) extras.watchProviders = record.watch;
+  if (record.localRelease) extras.localRelease = record.localRelease;
+  const official = officialLinks(record.pages, record.watch);
+  if (official.length) meta.links = [...(Array.isArray(meta.links) ? meta.links.filter((l) => l?.category !== "روابط رسمية") : []), ...official];
   if (record.lastAirDate) extras.lastAirDate = record.lastAirDate;
   if (meta.type === "series" && Array.isArray(record.seasons)) {
     const posters = { ...(extras.seasonPosters || {}) };
