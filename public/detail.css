@@ -90,3 +90,35 @@
 .d-hero:has(.d-bg.blur) { min-height: 440px; }
 
 @media (max-width: 920px) { .d-head.no-poster { padding-top: 200px; min-height: 0; } }
+
+/* 3.33.0: calm, Apple TV style title and person pages. */
+.d-hero { margin-top: calc(-1 * var(--head)); min-height: 600px; }
+.d-bg { background-color: #000; }
+.d-hero::after { background: linear-gradient(to top, var(--bg) 0%, rgba(5,5,6,.85) 30%, rgba(5,5,6,.3) 68%, rgba(5,5,6,.55) 100%); }
+.d-head { padding-top: 150px; padding-bottom: 36px; }
+.d-poster { border: 0; border-radius: 16px; }
+.d-info h1 { font-weight: 700; }
+.d-alt, .d-line, .d-tag { color: rgba(245,245,247,.8); }
+.rt { background: rgba(255,255,255,.1); border: 0; border-radius: 8px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-weight: 600; }
+.d-genres span { border: 0; background: rgba(255,255,255,.1); color: rgba(245,245,247,.9); }
+.d-head .cta { gap: 12px; margin-top: 6px; }
+.btn.round span { display: none; }
+.btn.round.on { background: #f5f5f7; color: #000; }
+.d-next { background: rgba(255,255,255,.06); border: 0; border-radius: 16px; }
+.d-next b { color: var(--text); }
+.d-sec { margin: 48px 0; }
+.d-sec h2 { font-size: 1.3rem; font-weight: 600; margin-bottom: 16px; }
+.d-story { color: #d1d1d6; }
+.wg, .d-crew > div, .fact, .d-seasons { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.prov { background: rgba(255,255,255,.08); border: 0; }
+.d-eps li { background: rgba(255,255,255,.04); border: 0; border-radius: 12px; }
+.vid-card { border: 0; border-radius: 14px; }
+.vid-card .play { background: rgba(255,255,255,.9); }
+.vid-card .play svg { color: #000; }
+.pc img { border: 0; transition: transform .3s var(--ease), box-shadow .3s; }
+.pc:hover img { transform: scale(1.05); box-shadow: 0 0 0 2px rgba(255,255,255,.8); }
+.d-col::before { background: linear-gradient(90deg, rgba(5,5,6,.95), rgba(5,5,6,.55)); }
+.d-col { border-radius: 20px; }
+.linkbtn { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.lib { top: 8px; inset-inline-end: 8px; background: rgba(0,0,0,.65); backdrop-filter: blur(8px); }
+@media (max-width: 760px) { .d-hero { min-height: 0; } .d-head { padding-top: 120px; } .d-head .cta .btn.lg { padding: 12px 18px; } }

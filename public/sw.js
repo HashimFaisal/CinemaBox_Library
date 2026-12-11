@@ -1,7 +1,7 @@
-// CinemaBox Library web app (3.31.0): pages and data from the network first,
+// CinemaBox Library web app (3.31.0; network-first site files 3.33.0): pages and data from the network first,
 // the last copy when offline; the site files from the cache, refreshed in the
 // background.
-const CACHE = "cbx-site-3.31.0";
+const CACHE = "cbx-site-3.33.0";
 const SHELL = ["/", "/site.css", "/site.js", "/home.css", "/detail.css", "/logo.png", "/mylist", "/calendar"];
 
 self.addEventListener("install", (e) => {
@@ -17,11 +17,11 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   const asset = /\.(css|js|png|svg|webmanifest)$/.test(url.pathname) && !url.pathname.startsWith("/catalog/");
   if (asset) {
-    e.respondWith(caches.open(CACHE).then(async (c) => {
-      const hit = await c.match(req);
-      const fresh = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
-      return hit || fresh;
-    }));
+    // Network first (a new design never meets an old style sheet); the
+    // cached copy offline.
+    e.respondWith(caches.open(CACHE).then((c) => fetch(req)
+      .then((res) => { if (res.ok) c.put(req, res.clone()); return res; })
+      .catch(() => c.match(req))));
     return;
   }
   e.respondWith(fetch(req).then((res) => {

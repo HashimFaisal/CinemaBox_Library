@@ -11,29 +11,40 @@ window.CBXSite = (() => {
   const ORIGIN = location.origin;
   const TEXT = {
     ar: {
-      navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "ثبّت الآن",
+      navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English",
       footAbout: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio.", footData: "البيانات من TMDB وIMDb.", menu: "القائمة",
       copied: "تم نسخ الرابط.", opening: "جاري فتح Nuvio...",
       movie: "فيلم", series: "مسلسل",
       openNuvio: "افتح في Nuvio", details: "التفاصيل الكاملة", imdb: "IMDb", close: "إغلاق",
     },
     en: {
-      navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install now",
+      navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install", navSearch: "Search", navStatus: "Status", getApp: "Install", langSwitch: "عربي",
       footAbout: "CinemaBox movies and series library for Nuvio.", footData: "Data from TMDB and IMDb.", menu: "Menu",
       copied: "Link copied.", opening: "Opening Nuvio...",
       movie: "Movie", series: "Series",
       openNuvio: "Open in Nuvio", details: "Full details", imdb: "IMDb", close: "Close",
     },
   };
+  // Main navigation (3.33.0): four places, like Apple TV and Netflix. The
+  // other pages are reached from the home page, My List button and footer.
+  const ICON = {
+    home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',
+    browse: '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
+    my: '<path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"/>',
+  };
+  const svg = (k, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
   const PAGES = [
-    { href: "/", key: "navHome", match: /^\/(index(\.html)?)?$/ },
-    { href: "/browse", key: "navBrowse", match: /^\/(browse|title|person)/ },
-    { href: "/tonight", key: "navTonight", match: /^\/tonight/ },
-    { href: "/calendar", key: "navCalendar", match: /^\/calendar/ },
-    { href: "/mylist", key: "navMy", match: /^\/mylist/, count: true },
-    { href: "/setup", key: "navSetup", match: /^\/(setup|configure)/ },
-    { href: "/help", key: "navHelp", match: /^\/help/ },
-    { href: "/install", key: "navInstall", match: /^\/install/, cta: true },
+    { href: "/", key: "navHome", icon: "home", match: /^\/(index(\.html)?)?$/ },
+    { href: "/browse", key: "navBrowse", icon: "browse", match: /^\/(browse|title|person)/ },
+    { href: "/search", key: "navSearch", icon: "search", match: /^\/search/ },
+    { href: "/setup", key: "navSetup", icon: "settings", match: /^\/(setup|configure|install)/ },
+  ];
+  // Footer: every other page.
+  const MORE = [
+    { href: "/tonight", key: "navTonight" }, { href: "/calendar", key: "navCalendar" }, { href: "/mylist", key: "navMy" },
+    { href: "/install", key: "navInstall" }, { href: "/help", key: "navHelp" }, { href: "/status", key: "navStatus" },
   ];
   const params = new URLSearchParams(location.search);
   const store = {
@@ -61,32 +72,36 @@ window.CBXSite = (() => {
     return n;
   }
 
-  let navLinks = [];
   function header() {
     const here = location.pathname;
-    const links = () => PAGES.map((p) => el("a", { href: p.href, class: [p.match.test(here) ? "on" : "", p.cta ? "cta-nav" : ""].join(" ").trim() || null }, el("span", { "data-k": p.key }), p.count ? el("i", { class: "nav-count" }) : null));
-    const nav = el("nav", { class: "nav" }, links());
-    const drawer = el("div", { class: "drawer" }, links());
-    const menu = el("button", { class: "menu-btn", type: "button", "aria-label": "Menu", html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>' });
-    menu.onclick = () => drawer.classList.toggle("on");
-    const sw = el("div", { class: "lang", role: "group", "aria-label": "Language" },
-      el("button", { type: "button", "data-lang": "ar", text: "عربي" }), el("button", { type: "button", "data-lang": "en", text: "English" }));
-    for (const b of sw.querySelectorAll("button")) b.onclick = () => setLang(b.dataset.lang);
-    const dice = el("button", { class: "dice", type: "button", "data-title": "surprise", onclick: () => surprise(), html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="16" cy="16" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="16" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="16" r="1.4" fill="currentColor"/></svg>' });
-    const ver = el("small", { id: "site-ver" });
+    const link = (p, cls) => el("a", { href: p.href, class: [cls, p.match.test(here) ? "on" : ""].join(" ").trim(), "aria-current": p.match.test(here) ? "page" : null },
+      el("span", { class: "ico", html: svg(p.icon) }), el("span", { class: "lbl", "data-k": p.key }));
+    const nav = el("nav", { class: "nav", "aria-label": "Main" }, PAGES.map((p) => link(p, "")));
+    const lang = el("button", { class: "icon-btn lang-btn", type: "button", "data-k": "langSwitch", onclick: () => setLang(currentLang() === "ar" ? "en" : "ar") });
+    const myLink = el("a", { class: "icon-btn my-link", href: "/mylist", "data-title": "navMy", html: svg("my") }, el("i", { class: "nav-count", hidden: true }));
+    const get = el("a", { class: "btn white sm get-btn", href: "/install", "data-k": "getApp" });
     const top = el("header", { class: "top" },
-      el("div", { class: "wrap" }, el("a", { class: "brand", href: "/" }, el("img", { src: "/logo.png", alt: "" }), el("span", { text: "CinemaBox" }), ver), nav, dice, sw, menu),
-      drawer);
+      el("div", { class: "wrap" },
+        el("a", { class: "brand", href: "/", "aria-label": "CinemaBox" }, el("img", { src: "/logo.png", alt: "" }), el("span", { text: "CinemaBox" })),
+        nav, el("div", { class: "top-end" }, myLink, lang, get)));
     document.body.prepend(top);
-    navLinks = [...top.querySelectorAll("a[data-k]")];
+    // Glass header once the page scrolls.
+    const solid = () => top.classList.toggle("solid", window.scrollY > 24);
+    window.addEventListener("scroll", solid, { passive: true });
+    solid();
+    // Phones: a tab bar at the bottom, like the Apple TV and Netflix apps.
+    const tabs = el("nav", { class: "tabbar", "aria-label": "Main" },
+      [...PAGES, { href: "/mylist", key: "navMy", icon: "my", match: /^\/mylist/ }].map((p) => link(p, "tab")));
+    document.body.append(tabs);
     myChanged(countBadge);
-    fetch(`${ORIGIN}/_cbx/homerows.json`).then((r) => r.json()).then((b) => { if (b?.version) ver.textContent = `v${b.version}`; }).catch(() => {});
   }
+  const currentLang = () => lang;
   function footer() {
     const foot = el("footer", { class: "site-foot" },
       el("div", { class: "wrap" },
-        el("div", {}, el("b", { text: "CinemaBox Library" }), " · ", el("span", { "data-k": "footAbout" }), " ", el("span", { "data-k": "footData" })),
-        el("nav", {}, PAGES.map((p) => el("a", { href: p.href, "data-k": p.key })), el("a", { href: "/manifest.json", text: "manifest.json" }), el("a", { href: "/status", text: "status" }))));
+        el("div", { class: "foot-brand" }, el("img", { src: "/logo.png", alt: "" }), el("div", {}, el("b", { text: "CinemaBox Library" }), el("span", { "data-k": "footAbout" }))),
+        el("nav", {}, [...PAGES, ...MORE].map((p) => el("a", { href: p.href, "data-k": p.key }))),
+        el("small", { "data-k": "footData" })));
     document.body.append(foot);
     document.body.append(el("div", { class: "toast", id: "site-toast", role: "status", "aria-live": "polite" }));
   }
@@ -100,7 +115,6 @@ window.CBXSite = (() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.body.classList.toggle("en", lang === "en");
-    for (const b of document.querySelectorAll(".lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
     for (const n of document.querySelectorAll("[data-k]")) n.textContent = t(n.dataset.k);
     for (const n of document.querySelectorAll("[data-t]")) n.textContent = t(n.dataset.t);
     for (const n of document.querySelectorAll("[data-ph]")) n.placeholder = t(n.dataset.ph);
@@ -161,15 +175,17 @@ window.CBXSite = (() => {
     const id = cbxOf(m) || imdbOf(m);
     const a = el("a", { class: "poster", href: id ? `/title.html?type=${type}&id=${id}` : "#", title: m.name || "" });
     if (!id) a.addEventListener("click", (e) => { e.preventDefault(); details(m); });
-    a.append(el("div", { class: "ph", text: m.name || "" }));
+    const art = el("div", { class: "art" }, el("div", { class: "ph", text: m.name || "" }));
     if (m.poster) {
-      const img = el("img", { src: m.poster, alt: m.name || "", loading: "lazy", decoding: "async" });
+      const img = el("img", { src: m.poster, alt: m.name || "", class: "fade", loading: "lazy", decoding: "async" });
+      if (img.complete) img.classList.add("in");
+      img.onload = () => img.classList.add("in");
       img.onerror = () => img.remove();
-      a.append(img);
+      art.append(img);
     }
-    if (m.imdbRating && Number(m.imdbRating) > 0) a.append(el("span", { class: "badge", text: `★ ${m.imdbRating}` }));
-    if (id) a.append(myButton({ type, id, name: m.name || "", poster: m.poster || null, year: m.releaseInfo || null, rating: m.imdbRating || null, genres: Array.isArray(m.genres) ? m.genres.slice(0, 3) : [] }));
-    a.append(el("div", { class: "cap" }, el("b", { text: m.name || "", dir: "auto" }), el("span", { text: [extra.typeLabel ? t(type) : null, m.releaseInfo].filter(Boolean).join(" · ") })));
+    if (id) art.append(myButton({ type, id, name: m.name || "", poster: m.poster || null, year: m.releaseInfo || null, rating: m.imdbRating || null, genres: Array.isArray(m.genres) ? m.genres.slice(0, 3) : [] }));
+    a.append(art, el("div", { class: "cap" }, el("b", { text: m.name || "", dir: "auto" }),
+      el("span", { text: [extra.typeLabel ? t(type) : null, m.releaseInfo, m.imdbRating && Number(m.imdbRating) > 0 ? `★ ${m.imdbRating}` : null].filter(Boolean).join(" · ") })));
     return a;
   }
   let modal = null;
@@ -319,7 +335,7 @@ window.CBXSite = (() => {
   // Installable web app (manifest + service worker, sw.js).
   function webApp() {
     if (!document.querySelector("link[rel=manifest]")) document.head.append(el("link", { rel: "manifest", href: "/app.webmanifest" }));
-    if (!document.querySelector("meta[name=theme-color]")) document.head.append(el("meta", { name: "theme-color", content: "#0b0d10" }));
+    if (!document.querySelector("meta[name=theme-color]")) document.head.append(el("meta", { name: "theme-color", content: "#050506" }));
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 

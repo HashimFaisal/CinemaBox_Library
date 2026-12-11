@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#050506">
 <title>CinemaBox Library</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/site.css">
@@ -113,10 +113,9 @@
         el("div", { class: "cta" },
           trailers.length ? el("button", { class: "btn primary lg", type: "button", onclick: () => trailerModal(trailers[0].key), html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' }, t("trailer")) : null,
           el("a", { class: trailers.length ? "btn lg" : "btn primary lg", href: `nuvio://detail/${type}/${encodeURIComponent(imdbId || tt.id)}`, text: t("openNuvio") }),
-          S.myButton(myItem, { big: true }),
+          roundBtn(S.myButton(myItem, { big: true })),
           seenBtn(myItem),
-          el("button", { class: "btn ghost lg", type: "button", onclick: () => share(name), text: t("share") }),
-          el("a", { class: "btn ghost lg", href: "/install", text: t("install") })))].filter(Boolean));
+          el("button", { class: "btn round", type: "button", title: t("share"), "aria-label": t("share"), onclick: () => share(name), html: SHARE_ICON })))].filter(Boolean));
 
     const parts = [];
     if (r && r.nextEpisode) {
@@ -211,10 +210,15 @@
     S.catalog(type, "cbx-similar", `similar=${id}`).then((metas) => { similar = metas.slice(0, 20); show(similar); }).catch(() => {});
   }
 
+  // Round icon buttons beside the trailer (3.33.0): My List, Watched, Share.
+  const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/></svg>';
+  const SEEN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const SEEN_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+  function roundBtn(b) { b.classList.add("round"); return b; }
   // "شاهدته" (Watched log) and sharing (3.31.0).
   function seenBtn(item) {
-    const b = el("button", { class: "btn ghost lg", type: "button" });
-    const paint = () => { const on = S.my.has("seen", item.type, item.id); b.textContent = t(on ? "seenOn" : "seen"); b.classList.toggle("my-big", true); b.classList.toggle("on", on); };
+    const b = el("button", { class: "btn round", type: "button" });
+    const paint = () => { const on = S.my.has("seen", item.type, item.id); b.innerHTML = on ? SEEN_ON : SEEN_ICON; b.title = t(on ? "seenOn" : "seen"); b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(on)); b.classList.toggle("my-big", true); b.classList.toggle("on", on); };
     b.onclick = () => { if (S.my.has("seen", item.type, item.id)) S.my.remove("seen", item.type, item.id); else { S.my.add("seen", item); S.toast(t("seenAdded")); } paint(); };
     S.my.onChange(paint);
     paint();
