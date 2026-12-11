@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.21.4";
+export const ADDON_VERSION = "3.21.5";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -356,7 +356,6 @@ export const HOME_CATALOGS = [
   series("cbx-cartoon", "كرتون للأطفال", { categoryId: 39 }),
   // Collections, documentaries and TV.
   collection("cbx-col-marvel", "movie", "عالم مارفل", 6),
-  collection("cbx-col-top250", "movie", "أفضل 250 فيلماً", 19, "source"),
   // Best official IMDb rating among the library's titles (scripts/build-toprated.mjs).
   provider("cbx-top-imdb-movies", "أفلام الأعلى تقييماً على IMDb", "top-movies"),
   provider("cbx-top-imdb-series", "مسلسلات الأعلى تقييماً على IMDb", "top-series"),

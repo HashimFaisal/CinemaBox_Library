@@ -593,7 +593,7 @@ const detailsOf = (id, type, { year, image = "", background = "", logo = "" } = 
   sections: [],
 });
 
-test("collection rows get the release year from the details; the top 250 keeps its rank order", async () => {
+test("collection rows get the release year from the details; the old top 250 row is removed", async () => {
   const years = { 7476: 2001, 10133: 2013, 1459: 1988 };
   const overrides = {};
   for (const [id, year] of Object.entries(years)) overrides[`shows/shows/dynamic/${id}`] = () => detailsOf(Number(id), "MOVIE", { year });
@@ -601,9 +601,9 @@ test("collection rows get the release year from the details; the top 250 keeps i
   const { body } = await get(addon, "/catalog/movie/cbx-col-marvel.json");
   assert.equal(body.metas.find((m) => m.id === "cbx_10133").releaseInfo, "2013");
   assert.deepEqual(validateCatalogResponse(body, "movie"), []);
-  const ranked = await get(addon, "/catalog/movie/cbx-col-top250.json");
-  const source = fixture("collection38.json").results.filter((r) => r.type === "MOVIE").map((r) => `cbx_${r.id}`);
-  assert.deepEqual(ranked.body.metas.map((m) => m.id), source);
+  // 3.21.5: the old "أفضل 250 فيلماً" row is gone (replaced by the IMDb rows).
+  const gone = await get(addon, "/catalog/movie/cbx-col-top250.json");
+  assert.equal(gone.res.status, 404);
 });
 
 test("collections are ordered by the real release year from the details", async () => {

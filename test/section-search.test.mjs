@@ -374,7 +374,7 @@ test("collection search fetches known remaining collection pages concurrently", 
         results: [{ id: 1, type: "MOVIE", title: "Love", year: 2020 }],
       }), { status: 200 });
     }
-    const collection = /\/shows\/collections\/19\/more$/.test(u.pathname);
+    const collection = /\/shows\/collections\/6\/more$/.test(u.pathname);
     if (collection) {
       const pageNumber = Number(u.searchParams.get("page_number"));
       requested.push(pageNumber);
@@ -396,7 +396,7 @@ test("collection search fetches known remaining collection pages concurrently", 
     return new Response("not found", { status: 404 });
   };
   const addon = createAddon({ fetchImpl, store: memoryStore() });
-  const metas = await page(addon, "movie", "cbx-col-top250", "search=Love");
+  const metas = await page(addon, "movie", "cbx-col-marvel", "search=Love");
   assert.deepEqual(metas.map((m) => m.id), ["cbx_1"]);
   assert.deepEqual(requested.sort((a, b) => a - b), [1, 2, 3]);
   assert.ok(maxActive >= 2, `remaining collection pages should overlap (max concurrency: ${maxActive})`);
@@ -427,8 +427,8 @@ test("collection search reuses cached membership across different queries", asyn
     return new Response("not found", { status: 404 });
   };
   const addon = createAddon({ fetchImpl, store: memoryStore() });
-  const first = await page(addon, "movie", "cbx-col-top250", "search=Love");
-  const second = await page(addon, "movie", "cbx-col-top250", "search=Lost");
+  const first = await page(addon, "movie", "cbx-col-marvel", "search=Love");
+  const second = await page(addon, "movie", "cbx-col-marvel", "search=Lost");
   assert.deepEqual(first.map((m) => m.id), ["cbx_1"]);
   assert.deepEqual(second.map((m) => m.id), ["cbx_2"]);
   assert.deepEqual(collectionCalls, ["1"], "collection pages should be fetched once and reused for subsequent search terms");
