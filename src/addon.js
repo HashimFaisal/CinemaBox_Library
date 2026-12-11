@@ -7,7 +7,7 @@ import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
 import { applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
-import { useAnimeAssets } from "./anime.js";
+import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
@@ -754,6 +754,16 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           if (type === "series" && cbx && !Array.isArray(meta?.app_extras?.seasonsInfo)) {
             const enriched = await store.get(enrichKey("series", cbx)).catch(() => null);
             if (enriched) applySeasons(meta, enriched);
+          }
+          // Anime page stored before fillers could be marked (3.20.0 / gaps
+          // fixed in 3.21.4): marked from /an/fillers.json at answer time.
+          const mal = meta?.app_extras?.animeIds?.mal;
+          if (type === "series" && mal && !meta.app_extras.fillers && Array.isArray(meta.videos)) {
+            const entry = await animeFillers(mal).catch(() => null);
+            if (entry) {
+              const copy = { ...meta, videos: meta.videos.map((v) => ({ ...v })) };
+              if (applyFillers(copy, entry)) Object.assign(meta, copy);
+            }
           }
           const fresh = record.v === metaVersion(type) && record.complete && Date.now() < freshUntil(record);
           // Saver mode: a complete page is answered as it is, without the
