@@ -42,14 +42,85 @@ function stamped(response) {
 
 const cacheable = (response) => response.status === 200 && !/no-store/.test(response.headers.get("Cache-Control") || "");
 
+// Last good copy of a catalog page (3.21.3). Rows read live from CinemaBox
+// ("أحدث الأفلام", "أُضيف حديثاً", collections) took 13 s or came back empty
+// or 502 while CinemaBox was slow. Every complete page is also kept for
+// LAST_GOOD.ttl under its own key (Cache API: free, no quota). When a page
+// has to be built, the build gets LAST_GOOD.waitMs; past it, or when it ends
+// in an error or a thinner partial page, the last good copy is answered
+// (cached LAST_GOOD.answerTtl) and the build goes on in the background.
+// Searches are not kept: their words change all the time.
+export const LAST_GOOD = { ttl: 3 * 86400, waitMs: 3500, answerTtl: 60, partialTtl: 120 };
+const isSearch = (url) => /\/search=|[?&]search=/.test(new URL(url).pathname + new URL(url).search);
+const keepsLastGood = (url) => isCatalog(url) && !isSearch(url);
+export function lastGoodKey(key) {
+  const url = new URL(key.url);
+  url.searchParams.set("__cbx_lg", "1");
+  return new Request(url.toString(), { method: "GET" });
+}
+const refreshTtl = (response) => Number(response.headers.get("X-CBX-Refresh-TTL")) || sharedMaxAge(response);
+async function metasOf(response) {
+  try {
+    const body = await response.clone().json();
+    return Array.isArray(body?.metas) ? body.metas.length : -1;
+  } catch {
+    return -1;
+  }
+}
+// A complete page (not the short partial cache) with titles in it.
+async function isGood(response) {
+  return response.status === 200 && refreshTtl(response) > LAST_GOOD.partialTtl && (await metasOf(response)) > 0;
+}
+function asLastGood(response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", `public, max-age=${LAST_GOOD.ttl}, s-maxage=${LAST_GOOD.ttl}`);
+  return new Response(response.body, { status: 200, headers });
+}
+function fromLastGood(response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", `public, max-age=${LAST_GOOD.answerTtl}, s-maxage=${LAST_GOOD.answerTtl}`);
+  headers.set("X-CBX-Refresh-TTL", String(LAST_GOOD.answerTtl));
+  headers.set("X-CBX-Last-Good", "1");
+  headers.delete(BUILT);
+  return new Response(response.body, { status: 200, headers });
+}
+
 async function build(request, env, ctx, cache, key) {
   let response = await addon.handle(request, env, ctx);
   if (cache && cacheable(response)) {
     if (isCatalog(request.url)) response = stamped(response);
     const put = cache.put(key, response.clone()).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(put);
+    if (keepsLastGood(request.url) && (await isGood(response))) {
+      const keep = cache.put(lastGoodKey(key), asLastGood(response.clone())).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(keep);
+    }
   }
   return response;
+}
+
+// A catalog page to build: the build, or the last good copy when the build
+// is slow, fails or is thinner than it.
+async function buildOrLastGood(request, env, ctx, cache, key, waitMs = LAST_GOOD.waitMs) {
+  if (!cache || !keepsLastGood(request.url)) return build(request, env, ctx, cache, key);
+  const work = build(request, env, ctx, cache, key);
+  const kept = cache.match(lastGoodKey(key)).catch(() => null);
+  let timer;
+  const first = await Promise.race([work.then((r) => ({ r }), (e) => ({ e })), new Promise((resolve) => (timer = setTimeout(() => resolve(null), waitMs)))]);
+  clearTimeout(timer);
+  if (first?.r && (await isGood(first.r))) return first.r;
+  const last = await kept;
+  if (!last) {
+    if (first?.e) throw first.e;
+    return first ? first.r : work;
+  }
+  if (!first) {
+    if (ctx?.waitUntil) ctx.waitUntil(work.catch(() => null));
+    return fromLastGood(last);
+  }
+  if (first.e || first.r.status !== 200) return fromLastGood(last);
+  // A partial page: the fuller of the two.
+  return (await metasOf(first.r)) >= (await metasOf(last)) ? first.r : fromLastGood(last);
 }
 
 // Start queued work immediately whenever a slot is available. The drain
@@ -111,7 +182,7 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
       // Cache API unavailable on this host; continue without it.
     }
   }
-  return build(request, env, ctx, cache, key);
+  return buildOrLastGood(request, env, ctx, cache, key);
 }
 
 export default {

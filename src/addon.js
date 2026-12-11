@@ -590,6 +590,8 @@ async function resolveExternal(client, store, registry, sources, type, parsed) {
   return imdb ? resolveImdb(client, store, registry, sources, type, imdb) : null;
 }
 
+const META_BUILD_WAIT_MS = 8000;
+
 function withDeadline(promise, ms) {
   let timer;
   return Promise.race([promise, new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
@@ -920,16 +922,23 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // 4. Built now (first open of the title anywhere). CinemaBox too slow
         // or down: the TMDB page for now (fallback.js), asked again soon,
         // while the build goes on in the background.
-        let record;
-        try {
-          record = await flow.build(type, id, show.id);
-        } catch (err) {
+        // 3.21.3: the first build gets META_BUILD_WAIT_MS (a slow CinemaBox
+        // took over 40 s); past it the same build goes on in the background.
+        const building = flow.build(type, id, show.id);
+        const done = await withDeadline(building.then((r) => ({ r }), (e) => ({ e })), META_BUILD_WAIT_MS);
+        const late = !done && sources.tmdb;
+        if (done?.e || late) {
+          const err = done?.e || new UpstreamError("CinemaBox slow");
           if (!(err instanceof UpstreamError) || !sources.tmdb) throw err;
           const fallback = await fallbackMeta(sources.tmdb, type, id, parsed, { note: UPSTREAM_SLOW }).catch(() => null);
-          if (!fallback) throw err;
-          background(flow.build(type, id, show.id).catch(() => null));
-          return json({ meta: fallback }, 200, CACHE.fallbackPending, CACHE.fallbackPending);
+          if (!fallback) {
+            if (done) throw err;
+          } else {
+            background(done ? flow.build(type, id, show.id).catch(() => null) : building.catch(() => null));
+            return json({ meta: fallback }, 200, CACHE.fallbackPending, CACHE.fallbackPending);
+          }
         }
+        const record = done ? done.r : await building;
         return json({ meta: record.meta }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, record.complete ? metaClientTtl(type) : CACHE.metaPartial);
       }
     } catch (err) {
