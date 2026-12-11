@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.12.0";
+export const ADDON_VERSION = "3.13.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -553,6 +553,8 @@ export const CACHE = {
   metaClientMovie: 3600,
   // Catalog page whose cards could not all be completed (retried soon).
   catalogPartial: 120,
+  // "Similar titles" (similar.js): TMDB recommendations change slowly.
+  similar: 86400,
   // Catalog page with titles whose universal id (tt) is being linked now: the
   // card id changes from cbx_ to tt within minutes (subtitle addons need tt).
   catalogLinking: 300,

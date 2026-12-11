@@ -2,6 +2,7 @@
 
 import { useAssets } from "./searchdata.js";
 import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
+import { SIMILAR_CATALOGS } from "./similar.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
@@ -70,6 +71,9 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
         { name: "skip", isRequired: false },
       ],
     })),
+    // "Similar titles" for one title (similar.js): a required extra keeps it
+    // off every home screen; needs TMDB.
+    ...(imdb ? SIMILAR_CATALOGS.map((c) => ({ type: c.type, id: c.id, name: c.name, extra: [{ name: "similar", isRequired: true }], showInHome: false })) : []),
   ];
 
   const manifest = {
@@ -846,6 +850,12 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
+        if (result.kind === "similar") {
+          const age = result.complete ? CACHE.similar : CACHE.catalogPartial;
+          const response = json({ metas: result.metas }, 200, age);
+          response.headers.set("X-CBX-Refresh-TTL", String(age));
+          return response;
+        }
         const base = result.kind === "search"
           ? (result.searchComplete === false ? CACHE.searchPartial : result.complete ? CACHE.search : CACHE.catalogPartial)
           : (result.complete ? CACHE.catalog : CACHE.catalogPartial);

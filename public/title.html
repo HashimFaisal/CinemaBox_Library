@@ -112,6 +112,17 @@
   }
   parts.push(attribution());
   root.replaceChildren(...parts);
+  // Similar titles available in CinemaBox (catalog cbx-similar, similar.js).
+  if (enr.enabled) {
+    load(`/catalog/${type}/cbx-similar/similar=${id}.json`).then((s) => {
+      const metas = (s.body && Array.isArray(s.body.metas) ? s.body.metas : []).filter((m) => m.cinemaboxId).slice(0, 18);
+      if (!metas.length) return;
+      const box = el("div", { class: "people" }, metas.map((m) =>
+        el("a", { class: "person", href: `/title.html?type=${type}&id=${m.cinemaboxId}` }, img(m.poster, m.name), el("div", { class: "n", text: m.name }), m.releaseInfo ? el("div", { class: "c", text: String(m.releaseInfo) }) : null)));
+      root.insertBefore(el("h2", { text: type === "series" ? "مسلسلات مشابهة في CinemaBox" : "أفلام مشابهة في CinemaBox" }), root.lastElementChild);
+      root.insertBefore(box, root.lastElementChild);
+    }).catch(() => {});
+  }
 })();
 </script>
 </body>
