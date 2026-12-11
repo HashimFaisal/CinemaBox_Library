@@ -179,3 +179,75 @@ export function applyRuntime(meta) {
   meta.app_extras = { ...meta.app_extras, runtimeText: t.text };
   return meta;
 }
+
+// ---------------------------------------------------------------------------
+// 3.28.0
+
+// Calendar reminder (TV Time / Trakt calendar): a Google Calendar link for
+// the next episode, the next season or a film not out yet (all-day event).
+export const REMINDER_CATEGORY = "تذكير";
+const compact = (date) => date.replace(/-/g, "");
+const nextDay = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
+export function reminder(meta, now = Date.now()) {
+  const ex = meta?.app_extras || {};
+  const name = String(meta?.name || "").trim();
+  if (!name) return null;
+  const candidates = [];
+  if (meta.type === "series") {
+    if (ex.nextEpisode?.airDate) candidates.push({ date: ex.nextEpisode.airDate, what: `${name} — الموسم ${ex.nextEpisode.season} الحلقة ${ex.nextEpisode.episode}` });
+    if (ex.nextSeason?.airDate) candidates.push({ date: ex.nextSeason.airDate, what: `${name} — بداية الموسم ${ex.nextSeason.season}` });
+  } else if (meta.type === "movie" && meta.released) {
+    candidates.push({ date: String(meta.released).slice(0, 10), what: `${name} — موعد العرض` });
+  }
+  const next = candidates
+    .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(String(c.date).slice(0, 10)) && daysUntil(c.date, now) >= 0)
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!next) return null;
+  const date = String(next.date).slice(0, 10);
+  const q = new URLSearchParams({ action: "TEMPLATE", text: next.what, dates: `${compact(date)}/${compact(nextDay(date))}`, details: "تذكير من سينما بوكس" });
+  return { date, text: next.what, url: `https://calendar.google.com/calendar/render?${q.toString()}` };
+}
+export function applyReminder(meta, now = Date.now()) {
+  if (!meta || (Array.isArray(meta.links) && meta.links.some((l) => l?.category === REMINDER_CATEGORY))) return meta;
+  const r = reminder(meta, now);
+  if (!r) return meta;
+  meta.links = [...(Array.isArray(meta.links) ? meta.links : []), { name: `أضف إلى التقويم (${r.date})`, category: REMINDER_CATEGORY, url: r.url }];
+  meta.app_extras = { ...(meta.app_extras || {}), reminder: { date: r.date, text: r.text } };
+  return meta;
+}
+
+// Watch time of every season (Bingeclock), after its line in "الحلقات في
+// كل موسم": "• الموسم 1: 7 حلقات — متوفرة كلها — نحو 5 ساعات".
+export function seasonMinutes(meta) {
+  const usual = parseInt(String(meta?.runtime || ""), 10);
+  const per = new Map();
+  for (const v of Array.isArray(meta?.videos) ? meta.videos : []) {
+    if (!v || v.upcoming || v.available === false || !(Number(v.season) >= 1)) continue;
+    const m = Number(v.runtime) > 0 ? Number(v.runtime) : usual > 0 ? usual : 0;
+    if (!m) continue;
+    per.set(Number(v.season), (per.get(Number(v.season)) || 0) + m);
+  }
+  return per;
+}
+const spanText = (minutes) => {
+  // After "نحو": "ساعتين", not "ساعتان".
+  if (minutes < 120) return `${minutes} دقيقة`;
+  const h = Math.round(minutes / 60);
+  return h === 2 ? "ساعتين" : h <= 10 ? `${h} ساعات` : `${h} ساعة`;
+};
+export function applySeasonTimes(meta) {
+  if (!meta || meta.type !== "series" || meta.app_extras?.seasonMinutes !== undefined) return meta;
+  const per = seasonMinutes(meta);
+  if (per.size < 2) return meta;
+  let changed = 0;
+  const rows = String(meta.description || "").split("\n").map((l) => {
+    const m = /^• الموسم (\d+): /.exec(l);
+    if (!m || !per.has(Number(m[1])) || l.includes(" — نحو ")) return l;
+    changed++;
+    return `${l} — نحو ${spanText(per.get(Number(m[1])))}`;
+  });
+  if (!changed) return meta;
+  meta.description = rows.join("\n");
+  meta.app_extras = { ...meta.app_extras, seasonMinutes: Object.fromEntries(per) };
+  return meta;
+}
