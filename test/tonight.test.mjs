@@ -37,6 +37,7 @@ test("tonight: Arabic durations", () => {
   assert.equal(duration(45), "45 دقيقة");
   assert.equal(duration(125), "ساعتان و5 دقائق");
   assert.equal(duration(185), "3 ساعات و5 دقائق");
+  assert.equal(duration(181), "3 ساعات ودقيقة واحدة");
 });
 
 test("tonight: foreign titles only (no Arabic, Asian, Turkish, Indian, anime or animation)", () => {
@@ -72,7 +73,7 @@ test("tonight: time, company and mood rules", () => {
   const hour = rankTitles(POOL, C("bored", "1h", "alone"));
   assert.ok(hour.every((r) => r.it.t === "s"));
   const eps = rankTitles(POOL, C("happy", "1h", "alone"));
-  assert.match(reasonOf(eps[0].it, C("happy", "1h", "alone"), eps[0].fit), /مدة حلقته 25 دقيقة، فيكفي وقتك لـحلقتان الليلة/);
+  assert.match(reasonOf(eps[0].it, C("happy", "1h", "alone"), eps[0].fit), /مدة حلقته 25 دقيقة، ويكفي وقتك لمشاهدة حلقتين الليلة/);
   const whole = rankTitles(POOL, C("bored", "3h", "alone")).find((r) => r.it.c === 6);
   assert.match(reasonOf(whole.it, C("bored", "3h", "alone"), whole.fit), /تشاهده كاملاً الليلة \(4 حلقات، 3 ساعات\)/);
 });

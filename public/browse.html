@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>CinemaBox Library • تصفّح</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/detail.css">
+<style>
+  .b-search { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 6px 6px 6px 14px; margin-top: 16px; max-width: 760px; }
+  [dir="rtl"] .b-search { padding: 6px 14px 6px 6px; }
+  .b-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(229,9,20,.18); }
+  .b-search svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+  .b-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 1.05rem; padding: 10px 0; }
+  .b-search .btn { flex: none; }
+  .b-hint { color: var(--muted); font-size: .84rem; margin-top: 8px; }
+  .b-label { color: var(--muted); font-size: .78rem; font-weight: 700; flex: none; align-self: center; padding-inline-end: 4px; }
+  .b-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 4px 0 14px; flex-wrap: wrap; }
+  .b-title h2 { margin: 0; font-size: 1.3rem; }
+  .b-title span { color: var(--muted); font-size: .88rem; }
+  .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+  .people-grid .pc img { width: 130px; height: 130px; }
+  .people-grid .pc span { margin-top: 4px; }
+  @media (max-width: 920px) { .toolbar { top: 62px; } .people-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); } .people-grid .pc img { width: 96px; height: 96px; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <span class="kicker" data-t="kicker"></span>
+    <h1 data-t="title"></h1>
+    <p data-t="lead"></p>
+    <form class="b-search" id="form" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" autocomplete="off" enterkeyhint="search" data-ph="searchPh">
+      <button class="btn primary" type="submit" data-t="searchBtn"></button>
+    </form>
+    <div class="b-hint" data-t="hint"></div>
+  </div>
+  <div class="toolbar">
+    <div class="chips" id="modes"></div>
+    <div class="chips" id="chips1"></div>
+    <div class="chips" id="chips2"></div>
+  </div>
+  <div class="b-title"><h2 id="resTitle"></h2><span id="resCount"></span></div>
+  <div id="results"></div>
+  <div class="more"><button class="btn" type="button" id="more" hidden data-t="loadMore"></button></div>
+</main>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      kicker: "المكتبة", title: "تصفّح وابحث", lead: "كل صفوف CinemaBox، والاكتشاف حسب النوع والسنة والمنشأ والمنصة، والبحث عن أي فيلم أو مسلسل أو ممثل.",
+      searchPh: "ابحث عن فيلم، مسلسل، ممثل أو مخرج...", searchBtn: "ابحث", hint: "يمكنك البحث بالعربية أو الإنجليزية أو برقم IMDb (مثل tt0111161).",
+      rows: "الصفوف", discover: "اكتشف", titles: "الأعمال", people: "الممثلون وصنّاع العمل", all: "الكل", movies: "أفلام", series: "مسلسلات",
+      type: "النوع", genre: "التصنيف", filter: "الفئة", loadMore: "عرض المزيد", loading: "جاري التحميل...", none: "لا توجد نتائج.", failed: "تعذر التحميل، حاول مرة أخرى.",
+      count: (n) => `${n} عمل`, pcount: (n) => `${n} شخص`, resultsFor: (q) => `نتائج «${q}»`, peopleFor: (q) => `أشخاص باسم «${q}»`, typeQuery: "اكتب كلمة للبحث.",
+      job: { Acting: "تمثيل", Directing: "إخراج", Writing: "كتابة", Production: "إنتاج" },
+    },
+    en: {
+      kicker: "Library", title: "Browse and search", lead: "Every CinemaBox row, discovery by genre, year, origin and service, and search for any movie, series or actor.",
+      searchPh: "Search a movie, series, actor or director...", searchBtn: "Search", hint: "Search in Arabic or English, or by IMDb id (e.g. tt0111161).",
+      rows: "Rows", discover: "Discover", titles: "Titles", people: "Cast and crew", all: "All", movies: "Movies", series: "Series",
+      type: "Type", genre: "Genre", filter: "Filter", loadMore: "Load more", loading: "Loading...", none: "No results.", failed: "Could not load, try again.",
+      count: (n) => `${n} titles`, pcount: (n) => `${n} people`, resultsFor: (q) => `Results for "${q}"`, peopleFor: (q) => `People named "${q}"`, typeQuery: "Type something to search.",
+      job: { Acting: "Acting", Directing: "Directing", Writing: "Writing", Production: "Production" },
+    },
+  });
+  const EN_SEG = "cfg_eyJsbiI6ImVuIn0";
+  const SKIP = new Set(["cbx-search", "cbx-similar", "cbx-tonight"]);
+  const params = S.params;
+  const st = {
+    mode: params.get("q") ? (params.get("tab") === "people" ? "people" : "titles") : params.get("tab") === "people" ? "people" : params.get("d") ? "discover" : "rows",
+    q: params.get("q") || "", row: params.get("row") || "", d: params.get("d") || "", g: params.get("g") || "", type: params.get("type") || "all",
+  };
+  const manifests = {};
+  let cats = [];
+  let items = [];
+  let ended = false;
+  let token = 0;
+  const qInput = document.getElementById("q");
+  qInput.value = st.q;
+  const results = document.getElementById("results");
+  const more = document.getElementById("more");
+
+  const prefix = () => (S.lang === "en" ? `/${EN_SEG}` : "");
+  async function manifest() {
+    const k = S.lang;
+    if (!manifests[k]) manifests[k] = fetch(`${prefix()}/manifest.json`).then((r) => r.json()).catch(() => ({ catalogs: [] }));
+    const m = await manifests[k];
+    cats = (m.catalogs || []).filter((c) => !SKIP.has(c.id) && !(c.extra || []).some((e) => e.name === "search"));
+    return cats;
+  }
+  const isDiscover = (c) => (c.extra || []).some((e) => e.name === "genre" && e.isRequired);
+  const genreOf = (c) => (c.extra || []).find((e) => e.name === "genre");
+  const sync = () => {
+    const p = new URLSearchParams();
+    if (st.mode === "titles" || st.mode === "people") { if (st.q) p.set("q", st.q); if (st.mode === "people") p.set("tab", "people"); }
+    else if (st.mode === "discover") { if (st.d) p.set("d", st.d); if (st.g) p.set("g", st.g); }
+    else { if (st.row) p.set("row", st.row); if (st.g) p.set("g", st.g); if (st.type !== "all") p.set("type", st.type); }
+    history.replaceState(null, "", `${location.pathname}${p.toString() ? `?${p}` : ""}`);
+  };
+  const chip = (label, on, fn) => el("button", { class: "chipbtn", type: "button", "aria-pressed": String(Boolean(on)), text: label, onclick: fn });
+  const catName = (c) => String(c.name || c.id).replace(/^CinemaBox\s*[•·-]\s*/, "");
+
+  function renderBars() {
+    const modes = st.q ? [["titles", t("titles")], ["people", t("people")], ["rows", t("rows")], ["discover", t("discover")]] : [["rows", t("rows")], ["discover", t("discover")], ["people", t("people")]];
+    document.getElementById("modes").replaceChildren(...modes.map(([m, l]) => chip(l, st.mode === m, () => { st.mode = m; if (m !== "titles" && m !== "people") st.g = ""; go(); })));
+    const c1 = document.getElementById("chips1");
+    const c2 = document.getElementById("chips2");
+    c1.replaceChildren(); c2.replaceChildren();
+    if (st.mode === "rows") {
+      const list = cats.filter((c) => !isDiscover(c) && (st.type === "all" || c.type === st.type || mixed(c)));
+      if (!list.some((c) => c.id === `cbx-${st.row}`)) st.row = (list[0] && list[0].id.replace(/^cbx-/, "")) || "";
+      c1.append(el("span", { class: "b-label", text: t("type") }), ...[["all", t("all")], ["movie", t("movies")], ["series", t("series")]].map(([k, l]) => chip(l, st.type === k, () => { st.type = k; st.g = ""; go(); })),
+        el("span", { style: "width:10px;flex:none" }), ...list.map((c) => chip(catName(c), c.id === `cbx-${st.row}`, () => { st.row = c.id.replace(/^cbx-/, ""); st.g = ""; go(); })));
+      const cur = cats.find((c) => c.id === `cbx-${st.row}`);
+      const g = cur && genreOf(cur);
+      if (g && g.options && g.options.length) c2.append(el("span", { class: "b-label", text: t("genre") }), chip(t("all"), !st.g, () => { st.g = ""; go(); }), ...g.options.map((o) => chip(o, st.g === o, () => { st.g = o; go(); })));
+    } else if (st.mode === "discover") {
+      const list = cats.filter(isDiscover);
+      if (!list.some((c) => `${c.type}:${c.id}` === st.d)) { st.d = list[0] ? `${list[0].type}:${list[0].id}` : ""; st.g = ""; }
+      c1.append(...list.map((c) => chip(catName(c), `${c.type}:${c.id}` === st.d, () => { st.d = `${c.type}:${c.id}`; st.g = ""; go(); })));
+      const cur = list.find((c) => `${c.type}:${c.id}` === st.d);
+      const g = cur && genreOf(cur);
+      if (g) {
+        if (!g.options.includes(st.g)) st.g = g.options[0] || "";
+        c2.append(el("span", { class: "b-label", text: t("filter") }), ...g.options.map((o) => chip(o, st.g === o, () => { st.g = o; go(); })));
+      }
+    }
+  }
+  // Rows that mix movies and series are listed under both types.
+  const mixed = (c) => ["trending", "recently-added", "new-episodes", "coming-episodes", "on-netflix", "on-shahid", "top-imdb-series"].includes(c.id.replace(/^cbx-/, ""));
+
+  const skel = () => el("div", { class: "posters" }, Array.from({ length: 12 }, () => el("div", { class: "skel" })));
+  function setTitle(title, count) {
+    document.getElementById("resTitle").textContent = title || "";
+    document.getElementById("resCount").textContent = count || "";
+  }
+  async function fetchCatalog(type, id, extra) {
+    const enc = Object.entries(extra).filter(([, v]) => v !== "" && v !== null && v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+    const res = await fetch(`${prefix()}/catalog/${type}/${id}${enc ? `/${enc}` : ""}.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    return Array.isArray(body.metas) ? body.metas : [];
+  }
+  let source = null;
+  async function page() {
+    if (!source || ended) return;
+    const my = token;
+    more.disabled = true;
+    try {
+      const metas = await fetchCatalog(source.type, source.id, { ...source.extra, skip: items.length || "" });
+      if (my !== token) return;
+      const seen = new Set(items.map((m) => `${m.type}:${m.id}`));
+      const fresh = metas.filter((m) => !seen.has(`${m.type}:${m.id}`));
+      if (!fresh.length || source.noPaging) ended = true;
+      items.push(...fresh);
+      draw();
+    } catch {
+      if (my !== token) return;
+      if (!items.length) results.replaceChildren(el("div", { class: "empty", text: t("failed") }));
+      ended = true;
+    }
+    more.disabled = false;
+    more.hidden = ended;
+  }
+  function draw() {
+    const list = st.mode === "titles" && st.type !== "all" ? items.filter((m) => m.type === st.type) : items;
+    results.replaceChildren(list.length ? el("div", { class: "posters" }, list.map((m) => S.poster(m, { typeLabel: true }))) : el("div", { class: "empty", text: t("none") }));
+    setTitle(document.getElementById("resTitle").textContent, list.length ? t("count", list.length) : "");
+  }
+  async function searchPeople() {
+    const my = token;
+    results.replaceChildren(skel());
+    try {
+      const res = await fetch(`/api/people.json?q=${encodeURIComponent(st.q)}&lang=${S.lang}`);
+      const body = await res.json();
+      if (my !== token) return;
+      const people = (body && body.people) || [];
+      setTitle(t("peopleFor", st.q), people.length ? t("pcount", people.length) : "");
+      const jobs = t("job");
+      results.replaceChildren(people.length ? el("div", { class: "people-grid" }, people.map((p) => el("a", { class: "pc", href: `/person.html?id=${p.id}` },
+        (() => { const i = el("img", { src: p.photo || "/logo.png", alt: p.name, loading: "lazy" }); i.onerror = () => { i.src = "/logo.png"; }; return i; })(),
+        el("b", { dir: "auto", text: p.name }), el("span", { dir: "auto", text: [jobs[p.job] || p.job, ...(p.known || []).slice(0, 2)].filter(Boolean).join(" · ") }))))
+        : el("div", { class: "empty", text: t("none") }));
+    } catch { if (my === token) results.replaceChildren(el("div", { class: "empty", text: t("failed") })); }
+  }
+
+  async function go() {
+    token += 1;
+    items = []; ended = false; source = null; more.hidden = true;
+    await manifest();
+    renderBars();
+    sync();
+    if (st.mode === "people") {
+      if (!st.q) { setTitle(t("people"), ""); results.replaceChildren(el("div", { class: "empty", text: t("typeQuery") })); qInput.focus(); return; }
+      return searchPeople();
+    }
+    results.replaceChildren(skel());
+    if (st.mode === "titles") {
+      setTitle(t("resultsFor", st.q), "");
+      source = { type: "movie", id: "cbx-search", extra: { search: st.q } };
+      renderTypeChips();
+    } else if (st.mode === "discover") {
+      const [type, id] = st.d.split(":");
+      const c = cats.find((x) => x.type === type && x.id === id);
+      setTitle(c ? `${catName(c)}${st.g ? ` · ${st.g}` : ""}` : "", "");
+      source = { type, id, extra: { genre: st.g } };
+    } else {
+      const c = cats.find((x) => x.id === `cbx-${st.row}`);
+      if (!c) { results.replaceChildren(el("div", { class: "empty", text: t("none") })); return; }
+      setTitle(`${catName(c)}${st.g ? ` · ${st.g}` : ""}`, "");
+      source = { type: c.type, id: c.id, extra: { genre: st.g } };
+    }
+    page();
+  }
+  function renderTypeChips() {
+    if (st.mode !== "titles") return;
+    const c1 = document.getElementById("chips1");
+    c1.replaceChildren(el("span", { class: "b-label", text: t("type") }), ...[["all", t("all")], ["movie", t("movies")], ["series", t("series")]].map(([k, l]) => chip(l, st.type === k, () => { st.type = k; draw(); renderTypeChips(); })));
+  }
+  more.onclick = page;
+  document.getElementById("form").onsubmit = (e) => {
+    e.preventDefault();
+    st.q = qInput.value.trim();
+    if (!st.q) { st.mode = "rows"; return go(); }
+    if (st.mode !== "people") st.mode = "titles";
+    st.type = "all";
+    go();
+  };
+  // Infinite scroll with the "load more" button as a fallback (TV remotes).
+  new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting) && !more.hidden && !more.disabled) page(); }, { rootMargin: "600px" }).observe(more);
+  let first = true;
+  S.onLang(() => { if (first) { first = false; go(); return; } st.g = ""; go(); });
+})();
+</script>
+</body>
+</html>

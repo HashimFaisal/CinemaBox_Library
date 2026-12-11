@@ -2,92 +2,133 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
 <title>CinemaBox Library • ماذا أشاهد الليلة؟</title>
-<link rel="stylesheet" href="/meta.css">
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
 <style>
-  .intro { color:var(--muted); margin:6px 0 18px; }
-  .step h2 { margin:22px 0 8px; }
-  .tabs button { padding:8px 18px; }
-  .go { font:inherit; font-weight:700; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:10px 26px; cursor:pointer; margin-top:22px; }
-  .go:disabled { opacity:.5; cursor:default; }
-  .pick { display:flex; gap:20px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-top:26px; }
-  .pick img { width:160px; aspect-ratio:2/3; object-fit:cover; border-radius:10px; border:1px solid var(--line); background:#0b0d10; flex:none; }
-  .why { background:#241417; border:1px solid #5a1d24; border-radius:10px; padding:10px 12px; margin:12px 0; }
-  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
-  .actions a, .actions button { font:inherit; text-decoration:none; background:var(--bg); color:inherit; border:1px solid var(--line); border-radius:999px; padding:6px 16px; cursor:pointer; }
-  .actions .main { background:var(--accent); border-color:var(--accent); color:#fff; }
-  @media (max-width:560px) { .pick { flex-direction:column; } .pick img { width:130px; } }
+  .tn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .q { margin-bottom: 18px; }
+  .q h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  .q .chips { flex-wrap: wrap; overflow: visible; }
+  .q .chipbtn { padding: 10px 18px; font-size: .95rem; }
+  .res { min-height: 360px; position: sticky; top: 80px; }
+  .pick { position: relative; overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: var(--panel); }
+  .pick .bd { position: absolute; inset: 0; background-size: cover; background-position: center; filter: blur(36px) brightness(.45) saturate(1.3); transform: scale(1.3); }
+  .pick .in { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 18px; padding: 20px; }
+  .pick img { width: 170px; aspect-ratio: 2/3; object-fit: cover; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+  .pick h2 { margin: 0 0 4px; font-size: 1.5rem; line-height: 1.2; }
+  .pick .sub { color: #c9d0d7; font-size: .9rem; margin-bottom: 10px; }
+  .pick .gs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pick .gs span { border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: 1px 10px; font-size: .82rem; }
+  .why { background: rgba(229,9,20,.14); border: 1px solid rgba(229,9,20,.45); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: .95rem; }
+  .why b { display: block; color: var(--accent2); font-size: .8rem; margin-bottom: 2px; }
+  .ph-res { display: grid; place-items: center; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 20px; min-height: 360px; padding: 24px; }
+  .ph-res svg { width: 54px; height: 54px; color: var(--accent2); margin-bottom: 10px; }
+  @media (max-width: 920px) { .tn { grid-template-columns: minmax(0, 1fr); } .res { position: static; min-height: 0; } .ph-res { min-height: 180px; } }
+  @media (max-width: 520px) { .pick .in { grid-template-columns: 110px minmax(0, 1fr); padding: 14px; gap: 12px; } .pick img { width: 110px; } .pick h2 { font-size: 1.15rem; } }
 </style>
 </head>
 <body>
-<main>
-  <h1 style="margin-top:28px">ماذا أشاهد الليلة؟</h1>
-  <p class="intro">قل لنا مزاجك، وكم عندك من الوقت، ومع من ستشاهد، ونختار لك عملاً واحداً مناسباً من CinemaBox ونشرح لك سبب اختياره. الاقتراحات من الأفلام والمسلسلات الأجنبية (الأمريكية والأوروبية).</p>
-  <div class="step"><h2>ما مزاجك الآن؟</h2><div class="tabs" data-key="mood">
-    <button data-v="happy">أريد أن أضحك</button><button data-v="sad">مزاجي حزين</button><button data-v="bored">أشعر بالملل</button><button data-v="action">أريد أكشن</button>
-  </div></div>
-  <div class="step"><h2>كم عندك من الوقت؟</h2><div class="tabs" data-key="time">
-    <button data-v="1h">ساعة</button><button data-v="2h">ساعتان</button><button data-v="3h">3 ساعات</button>
-  </div></div>
-  <div class="step"><h2>مع من ستشاهد؟</h2><div class="tabs" data-key="with">
-    <button data-v="alone">وحدي</button><button data-v="family">مع العائلة</button><button data-v="friends">مع الأصدقاء</button>
-  </div></div>
-  <button class="go" id="go" disabled>اقترح عليّ</button>
-  <div id="out"></div>
-  <footer>الاختيار يتغير كل يوم، وزر «اقتراح آخر» يعطيك خياراً ثانياً. التقييمات من IMDb والبيانات من TMDB.</footer>
+<main class="wrap">
+  <div class="page-head">
+    <span class="kicker" data-t="kicker"></span>
+    <h1 data-t="title"></h1>
+    <p data-t="lead"></p>
+  </div>
+  <div class="tn">
+    <section class="panel">
+      <div class="q"><h2 data-t="qMood"></h2><div class="chips" data-key="mood"></div></div>
+      <div class="q"><h2 data-t="qTime"></h2><div class="chips" data-key="time"></div></div>
+      <div class="q"><h2 data-t="qWith"></h2><div class="chips" data-key="with"></div></div>
+      <button class="btn primary lg" id="go" type="button" disabled data-t="go"></button>
+      <p style="color:var(--muted);font-size:.84rem;margin:14px 0 0" data-t="note"></p>
+    </section>
+    <div class="res" id="out"></div>
+  </div>
 </main>
-<script src="/meta-common.js"></script>
+<script src="/site.js"></script>
 <script>
 (() => {
-  const { el, load } = window.CBX;
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      kicker: "اقتراح ذكي", title: "ماذا أشاهد الليلة؟", lead: "قل لنا مزاجك ووقتك ومع من ستشاهد، ونختار لك عملاً أجنبياً واحداً (أمريكي أو أوروبي) ونشرح سبب اختياره.",
+      qMood: "ما مزاجك الآن؟", qTime: "كم عندك من الوقت؟", qWith: "مع من ستشاهد؟", go: "اقترح عليّ",
+      moods: [["happy", "أريد أن أضحك"], ["sad", "مزاجي حزين"], ["bored", "أشعر بالملل"], ["action", "أريد أكشن"]],
+      times: [["1h", "ساعة"], ["2h", "ساعتان"], ["3h", "3 ساعات"]], withs: [["alone", "وحدي"], ["family", "مع العائلة"], ["friends", "مع الأصدقاء"]],
+      note: "الاختيار يتغير كل يوم، و«اقتراح آخر» يعطيك خياراً ثانياً. التقييمات من IMDb والبيانات من TMDB.",
+      empty: "اختر الإجابات الثلاث ثم اضغط «اقترح عليّ».", picking: "نختار لك...", offline: "تعذر الاتصال بالمكتبة.", notReady: "الاقتراحات قيد التجهيز، حاول بعد قليل.", none: "لم نجد عملاً مناسباً، جرّب وقتاً أطول أو مزاجاً آخر.",
+      why: "لماذا هذا الاختيار؟", openNuvio: "افتح في Nuvio", details: "تفاصيل العمل", another: "اقتراح آخر", movie: "فيلم", series: "مسلسل", min: (n, s) => `${n} دقيقة${s ? " للحلقة" : ""}`, all: "لكل الأعمار",
+    },
+    en: {
+      kicker: "Smart pick", title: "What to Watch Tonight?", lead: "Tell us your mood, your time and who you are watching with, and we pick one foreign (American or European) title and tell you why.",
+      qMood: "How are you feeling?", qTime: "How much time do you have?", qWith: "Who are you watching with?", go: "Pick for me",
+      moods: [["happy", "I want to laugh"], ["sad", "Feeling sad"], ["bored", "Feeling bored"], ["action", "I want action"]],
+      times: [["1h", "1 hour"], ["2h", "2 hours"], ["3h", "3 hours"]], withs: [["alone", "Alone"], ["family", "With family"], ["friends", "With friends"]],
+      note: "The pick changes every day, and \"Another pick\" gives you a second option. Ratings from IMDb, data from TMDB.",
+      empty: "Answer the three questions, then tap \"Pick for me\".", picking: "Picking...", offline: "Could not reach the library.", notReady: "Picks are being prepared, try again soon.", none: "No match found, try more time or another mood.",
+      why: "Why this pick?", openNuvio: "Open in Nuvio", details: "Title details", another: "Another pick", movie: "Movie", series: "Series", min: (n, s) => `${n} min${s ? " per episode" : ""}`, all: "All ages",
+    },
+  });
   const choice = { mood: null, time: null, with: null };
-  let n = 0;
+  const params = S.params;
+  for (const k of Object.keys(choice)) if (params.get(k)) choice[k] = params.get(k);
+  let n = Number(params.get("n")) || 0;
+  let last = null;
   const go = document.getElementById("go");
   const out = document.getElementById("out");
-  const params = new URLSearchParams(location.search);
-  for (const group of document.querySelectorAll(".tabs[data-key]")) {
-    const key = group.dataset.key;
-    const set = (v) => {
-      choice[key] = v;
-      for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === v));
-      go.disabled = !(choice.mood && choice.time && choice.with);
-    };
-    for (const b of group.querySelectorAll("button")) { b.setAttribute("aria-pressed", "false"); b.onclick = () => { set(b.dataset.v); n = 0; }; }
-    const pre = params.get(key);
-    if (pre && group.querySelector(`button[data-v="${pre}"]`)) set(pre);
+  const ready = () => choice.mood && choice.time && choice.with;
+  function renderChoices() {
+    const lists = { mood: t("moods"), time: t("times"), with: t("withs") };
+    for (const box of document.querySelectorAll(".chips[data-key]")) {
+      const key = box.dataset.key;
+      if (!lists[key].some(([v]) => v === choice[key])) choice[key] = null;
+      box.replaceChildren(...lists[key].map(([v, l]) => el("button", { class: "chipbtn", type: "button", "aria-pressed": String(choice[key] === v), text: l,
+        onclick: () => { choice[key] = v; n = 0; renderChoices(); } })));
+    }
+    go.disabled = !ready();
   }
-  const show = (text) => { out.replaceChildren(el("div", { class: "state", text })); };
+  const msg = (k) => out.replaceChildren(el("div", { class: "ph-res", html: '<div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg></div>' }, el("div", { text: t(k) })));
+  function renderPick() {
+    if (!last) return ready() ? null : msg("empty");
+    const p = last;
+    const en = S.lang === "en";
+    const sub = [t(p.type), p.year, p.runtime ? t("min", p.runtime, p.type === "series") : null, p.imdb ? `IMDb ${Number(p.imdb).toFixed(1)}` : null, p.age !== null && p.age !== undefined ? (p.age === 0 ? t("all") : `+${p.age}`) : null].filter(Boolean).join(" · ");
+    const bd = el("div", { class: "bd" });
+    if (p.poster) bd.style.backgroundImage = `url("${String(p.poster).replace(/"/g, "%22")}")`;
+    out.replaceChildren(el("div", { class: "pick" }, bd,
+      el("div", { class: "in" },
+        el("img", { src: p.poster || "/logo.png", alt: p.name || "" }),
+        el("div", {},
+          el("h2", { dir: "auto", text: (en && p.en) || p.name }),
+          !en && p.en && p.en !== p.name ? el("div", { class: "sub", dir: "auto", text: p.en }) : null,
+          el("div", { class: "sub", text: sub }),
+          el("div", { class: "gs" }, ((en ? p.genresEn : p.genres) || p.genres || []).map((g) => el("span", { text: g }))),
+          el("div", { class: "why" }, el("b", { text: t("why") }), el("span", { dir: "auto", text: (en && p.reasonEn) || p.reason })),
+          el("div", { class: "cta" },
+            el("a", { class: "btn primary", href: p.app, text: t("openNuvio") }),
+            el("a", { class: "btn", href: p.page, text: t("details") }),
+            el("button", { class: "btn ghost", type: "button", text: t("another"), onclick: () => { n += 1; ask(); } }))))));
+  }
   async function ask() {
-    show("نختار لك...");
+    msg("picking");
     const q = new URLSearchParams({ ...choice, n: String(n) });
     history.replaceState(null, "", `?${q}`);
-    let res;
-    try { res = await load(`/api/tonight.json?${q}`); } catch (_) { return show("تعذر الاتصال بالمكتبة."); }
-    if (res.status === 503) return show("الاقتراحات قيد التجهيز، حاول بعد قليل.");
-    const p = res.body && res.body.pick;
-    if (res.status !== 200 || !p) return show("لم نجد عملاً مناسباً لهذا الاختيار، جرّب وقتاً أطول أو مزاجاً آخر.");
-    const sub = [p.type === "movie" ? "فيلم" : "مسلسل", p.year, p.runtime ? `${p.runtime} دقيقة${p.type === "series" ? " للحلقة" : ""}` : null, p.imdb ? `IMDb ${Number(p.imdb).toFixed(1)}` : null, p.age !== null && p.age !== undefined ? (p.age === 0 ? "لكل الأعمار" : `+${p.age}`) : null].filter(Boolean).join(" • ");
-    const another = el("button", { type: "button", text: "اقتراح آخر" });
-    another.onclick = () => { n += 1; ask(); };
-    out.replaceChildren(el("div", { class: "pick" },
-      p.poster ? el("img", { src: p.poster, alt: p.name, loading: "lazy" }) : null,
-      el("div", {},
-        el("h2", { text: p.name, style: "margin:0" }),
-        p.en && p.en !== p.name ? el("div", { class: "sub", text: p.en }) : null,
-        el("div", { class: "sub", text: sub }),
-        el("div", { class: "chips" }, (p.genres || []).map((g) => el("span", { class: "chip", text: g }))),
-        el("div", { class: "why", text: p.reason }),
-        el("div", { class: "actions" },
-          el("a", { class: "main", href: p.app, text: "افتح في التطبيق" }),
-          el("a", { href: p.page, text: "تفاصيل العمل" }),
-          another,
-        ),
-      ),
-    ));
+    try {
+      const res = await fetch(`/api/tonight.json?${q}`);
+      if (res.status === 503) return msg("notReady");
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body || !body.pick) return msg("none");
+      last = body.pick;
+      renderPick();
+    } catch { msg("offline"); }
   }
   go.onclick = () => { n = 0; ask(); };
-  if (!go.disabled) ask();
+  let first = true;
+  S.onLang(() => { renderChoices(); renderPick(); if (first) { first = false; if (ready()) ask(); } });
 })();
 </script>
 </body>

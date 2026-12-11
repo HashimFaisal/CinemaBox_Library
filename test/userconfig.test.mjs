@@ -78,7 +78,7 @@ const manifestOf = async (addon, seg) => {
 
 test("config: encode / parse round trip, unknown rows dropped", () => {
   const cfg = normalizeConfig({ o: ["anime", "cbx-trending", "nope"], h: ["tv-shows"], rs: 0 });
-  assert.deepEqual(cfg, { order: ["anime", "trending"], hidden: ["tv-shows"], rowSearch: false, genreFilter: true, lists: [] });
+  assert.deepEqual(cfg, { order: ["anime", "trending"], hidden: ["tv-shows"], rowSearch: false, genreFilter: true, lists: [], lang: "ar" });
   assert.deepEqual(parseConfigSegment(configSegment(cfg)), cfg);
   assert.equal(parseConfigSegment("cfg_%%%"), null);
   assert.equal(parseConfigSegment("cfg_" + Buffer.from("[1]").toString("base64url")), null);

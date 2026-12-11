@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>CinemaBox Library • المساعدة</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .hp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 26px; }
+  .hp-grid a { text-decoration: none; }
+  .faq { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  .faq details { border-bottom: 1px solid var(--line); padding: 14px 18px; }
+  .faq details:last-child { border: 0; }
+  .faq summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; color: var(--accent2); font-size: 1.3rem; line-height: 1; flex: none; }
+  .faq details[open] summary::after { content: "−"; }
+  .faq p { margin: 10px 0 0; color: #cfd6dd; }
+  .hp-search { width: 100%; max-width: 560px; border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 12px 14px; margin: 14px 0 0; outline: none; }
+  .hp-search:focus { border-color: var(--accent); }
+  h2.hp { font-size: 1.3rem; margin: 34px 0 12px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <span class="kicker" data-t="kicker"></span>
+    <h1 data-t="title"></h1>
+    <p data-t="lead"></p>
+    <input class="hp-search" id="find" type="search" data-ph="findPh">
+  </div>
+  <div class="hp-grid" id="cards"></div>
+  <h2 class="hp" data-t="faqTitle"></h2>
+  <div class="faq" id="faq"></div>
+  <h2 class="hp" data-t="fixTitle"></h2>
+  <div class="faq" id="fix"></div>
+  <h2 class="hp" data-t="toolsTitle"></h2>
+  <div class="cta" id="tools"></div>
+</main>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      kicker: "المساعدة", title: "كيف نساعدك؟", lead: "كل ما تحتاج معرفته لتثبيت CinemaBox وتخصيصه واستخدامه في Nuvio.", findPh: "ابحث في الأسئلة...",
+      cards: [["ثبّت المكتبة", "ضغطة واحدة من جهازك أو رمز QR.", "/install"], ["خصّص الصفوف", "رتّب واخفِ واختر اللغة.", "/setup"], ["ماذا أشاهد الليلة؟", "اقتراح واحد حسب مزاجك.", "/tonight"], ["تصفّح وابحث", "أفلام، مسلسلات وممثلون.", "/browse"]],
+      faqTitle: "الأسئلة الشائعة", fixTitle: "حل المشكلات", toolsTitle: "أدوات",
+      faq: [
+        ["ما هي CinemaBox Library؟", "إضافة كتالوج وبيانات لتطبيق Nuvio: صفوف رئيسية جاهزة، أسماء وقصص بالعربية، تقييمات IMDb وTMDB، إعلانات، طاقم العمل، أين تشاهده، الحلقات القادمة وأعمال مشابهة. هي إضافة بيانات فقط ولا تحتوي على روابط تشغيل."],
+        ["كيف أثبّتها؟", "افتح صفحة التثبيت من الجهاز الذي عليه Nuvio واضغط «ثبّت في Nuvio»؛ يفتح التطبيق ويطلب تأكيد الإضافة. من التلفاز امسح رمز QR بهاتفك أو انسخ الرابط وأضفه من شاشة الإضافات."],
+        ["كيف أغيّر ترتيب الصفوف أو أخفي بعضها؟", "افتح الإعدادات (أو زر «إعداد» بجانب الإضافة داخل Nuvio)، اسحب الصفوف أو استخدم الأسهم، أوقف ما لا تريده، ثم اضغط «ثبّت في Nuvio» لتحديث الإضافة بالإعدادات الجديدة."],
+        ["هل يمكن أن تكون الأسماء بالإنجليزية؟", "نعم. في الإعدادات اختر لغة أسماء الصفوف في التطبيق: العربية أو الإنجليزية. ويمكن تغيير لغة الموقع من الزر أعلى الصفحة."],
+        ["ما هي «ماذا أشاهد الليلة؟»", "تختار المزاج والوقت ومع من ستشاهد، فنقترح عملاً أجنبياً واحداً (أمريكي أو أوروبي) مع سبب الاختيار. لا تشمل الأعمال العربية والآسيوية والهندية والأنمي والكرتون."],
+        ["هل أحتاج حساباً؟", "لا. الإعدادات محفوظة داخل رابط الإضافة نفسه، فلا حاجة لتسجيل دخول. إذا استخدمت حساب nuvio.tv فستُزامَن الإضافة مع كل أجهزتك."],
+        ["كيف أضيف قائمة TMDB خاصة بي؟", "في الإعدادات ← قوائم TMDB، ألصق رابط القائمة أو رقمها، وستظهر صفاً في الرئيسية."],
+        ["ما هي مجموعات Nuvio؟", "ملف جاهز يضيف صفحات مرتبة (اكتشف، منصات البث، عربي، عالمي...) إلى Nuvio. نزّله من صفحة التثبيت واستورده من nuvio.tv ← Collections ← Import."],
+        ["من أين تأتي البيانات؟", "من مكتبة CinemaBox، مع معلومات إضافية من TMDB وIMDb (عبر OMDb) وبيانات أين تشاهده من JustWatch عبر TMDB."],
+      ],
+      fix: [
+        ["لم يفتح Nuvio عند الضغط على زر التثبيت", "تأكد أن Nuvio مثبت ومحدّث. إن لم يفتح، انسخ الرابط من صفحة التثبيت وأضفه يدوياً: الإضافات ← إضافة رابط."],
+        ["لا تظهر صفوف CinemaBox في الرئيسية", "تأكد أن الإضافة مفعّلة في قائمة الإضافات، ثم أعد فتح التطبيق. إذا خصّصت الصفوف تأكد أنك ثبّت الرابط الجديد بعد الحفظ."],
+        ["التغييرات في الإعدادات لا تظهر", "الإعدادات جزء من الرابط، لذلك بعد أي تعديل اضغط «ثبّت في Nuvio» مرة أخرى لتحديث الإضافة."],
+        ["بعض الأعمال بلا قصة عربية أو بلا ملصق", "تُستكمل المعلومات تلقائياً من TMDB وIMDb. افتح صفحة العمل بعد قليل، وغالباً تظهر خلال دقائق."],
+        ["مواسم مسلسل ناقصة", "استخدم صفحة مزامنة المواسم من شبكة عراقية لتحديث بيانات المسلسل."],
+      ],
+      tools: [["حالة الخدمة", "/status"], ["مزامنة المواسم", "/sync"], ["فحص عمل", "/check"], ["manifest.json", "/manifest.json"]],
+    },
+    en: {
+      kicker: "Help", title: "How can we help?", lead: "Everything you need to install, customize and use CinemaBox in Nuvio.", findPh: "Search the questions...",
+      cards: [["Install the library", "One tap on your device, or a QR code.", "/install"], ["Customize rows", "Reorder, hide, choose a language.", "/setup"], ["What to Watch Tonight", "One pick for your mood.", "/tonight"], ["Browse and search", "Movies, series and people.", "/browse"]],
+      faqTitle: "Frequently asked questions", fixTitle: "Troubleshooting", toolsTitle: "Tools",
+      faq: [
+        ["What is CinemaBox Library?", "A catalog and metadata add-on for Nuvio: ready home rows, Arabic or English names and stories, IMDb and TMDB ratings, trailers, cast, where to watch, upcoming episodes and similar titles. It is metadata only and has no playback links."],
+        ["How do I install it?", "Open the Install page on the device with Nuvio and tap \"Install in Nuvio\"; the app opens and asks you to confirm. On a TV, scan the QR code with your phone or copy the link and add it from the add-ons screen."],
+        ["How do I reorder or hide rows?", "Open Settings (or the \"Configure\" button next to the add-on in Nuvio), drag the rows or use the arrows, switch off what you do not want, then tap \"Install in Nuvio\" to update the add-on."],
+        ["Can the names be in English?", "Yes. In Settings choose the app row-name language: Arabic or English. The website language switch is at the top of the page."],
+        ["What is \"What to Watch Tonight\"?", "Pick your mood, time and company and we suggest one foreign (American or European) title with the reason why. Arabic, Asian, Indian, anime and kids cartoons are not included."],
+        ["Do I need an account?", "No. Your settings live inside the add-on link, so there is no sign-in. With a nuvio.tv account the add-on syncs to all your devices."],
+        ["How do I add my own TMDB list?", "In Settings → TMDB lists, paste the list link or number and it becomes a home row."],
+        ["What are Nuvio collections?", "A ready file that adds organized pages (Discover, Streaming services, Arabic, World...) to Nuvio. Download it on the Install page and import it at nuvio.tv → Collections → Import."],
+        ["Where does the data come from?", "From the CinemaBox library, with extra details from TMDB and IMDb (via OMDb) and where-to-watch data from JustWatch through TMDB."],
+      ],
+      fix: [
+        ["Nuvio did not open from the install button", "Make sure Nuvio is installed and up to date. Otherwise copy the link on the Install page and add it manually: Add-ons → Add link."],
+        ["CinemaBox rows do not show on Home", "Check that the add-on is enabled, then reopen the app. If you customized rows, make sure you installed the new link after saving."],
+        ["Settings changes do not show", "Settings are part of the link, so after any change tap \"Install in Nuvio\" again to update the add-on."],
+        ["Some titles have no story or poster", "Details are completed automatically from TMDB and IMDb. Open the title page again in a few minutes."],
+        ["Series seasons are missing", "Use the season sync page from an Iraqi network to refresh the series data."],
+      ],
+      tools: [["Service status", "/status"], ["Season sync", "/sync"], ["Check a title", "/check"], ["manifest.json", "/manifest.json"]],
+    },
+  });
+  const find = document.getElementById("find");
+  const qa = (list) => list.map(([q, a]) => el("details", {}, el("summary", { text: q }), el("p", { text: a })));
+  function render() {
+    document.getElementById("cards").replaceChildren(...t("cards").map(([h, p, href]) => el("a", { class: "feature", href }, el("h3", { text: h }), el("p", { text: p }))));
+    document.getElementById("faq").replaceChildren(...qa(t("faq")));
+    document.getElementById("fix").replaceChildren(...qa(t("fix")));
+    document.getElementById("tools").replaceChildren(...t("tools").map(([n, h]) => el("a", { class: "btn", href: h, text: n })));
+    filter();
+  }
+  function filter() {
+    const q = find.value.trim().toLowerCase();
+    for (const d of document.querySelectorAll(".faq details")) {
+      const hit = !q || d.textContent.toLowerCase().includes(q);
+      d.hidden = !hit;
+      if (q && hit) d.open = true;
+    }
+  }
+  find.oninput = filter;
+  S.onLang(render);
+})();
+</script>
+</body>
+</html>

@@ -2,127 +2,228 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CinemaBox Library • تفاصيل العمل</title>
-<link rel="stylesheet" href="/meta.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>CinemaBox Library</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/detail.css">
 </head>
 <body>
-<div class="hero" id="hero"></div>
-<main id="root"><div class="state">جاري التحميل...</div></main>
-<script src="/meta-common.js"></script>
+<div class="d-hero" id="hero"><div class="d-bg" id="bg"></div><div class="wrap d-head" id="head"><div class="d-state" data-t="loading"></div></div></div>
+<main class="wrap" id="root"></main>
+<script src="/site.js"></script>
 <script>
-(async () => {
-  const { el, fact, img, money, nf, params, state, load, attribution, date, NA, job } = window.CBX;
-  const root = document.getElementById("root");
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      loading: "جاري التحميل...", badId: "معرّف العمل غير صحيح.", offline: "تعذر الاتصال بالمكتبة.", notFound: "العمل غير موجود في المكتبة.", failed: "تعذر تحميل البيانات، حاول لاحقاً.",
+      movie: "فيلم", series: "مسلسل", min: (n) => `${n} دقيقة`, perEp: " للحلقة",
+      trailer: "شاهد الإعلان", openNuvio: "افتح في Nuvio", install: "ثبّت CinemaBox", story: "القصة", watch: "أين تشاهده", stream: "اشتراك", free: "مجاناً", rent: "إيجار", buy: "شراء",
+      watchIn: (r) => `في ${r === "AE" ? "الإمارات" : "السعودية"} (بيانات JustWatch)`, trailers: "الإعلانات", cast: "طاقم التمثيل", as: (c) => `بدور ${c}`, crew: "صنّاع العمل",
+      directors: "الإخراج", writers: "الكتابة", producers: "الإنتاج", seasons: "المواسم والحلقات", eps: (n) => `${n} حلقة`, season: (n) => `الموسم ${n}`, episode: (n) => `الحلقة ${n}`,
+      next: "الحلقة القادمة", nextLine: (e) => `الموسم ${e.season} الحلقة ${e.episode}${e.name ? ` — ${e.name}` : ""}`, collection: "سلسلة الأفلام", collectionOf: (n) => `هذا الفيلم جزء من ${n}`,
+      similar: (ty) => (ty === "series" ? "مسلسلات مشابهة" : "أفلام مشابهة"), info: "معلومات العمل", status: "الحالة", released: "تاريخ الإصدار", firstAir: "بداية العرض", lastAir: "آخر عرض",
+      seasonsCount: "المواسم / الحلقات", countries: "بلد الإنتاج", language: "اللغة الأصلية", budget: "الميزانية", revenue: "الإيرادات العالمية", companies: "شركات الإنتاج", networks: "القنوات / المنصات", awards: "الجوائز",
+      age: "التصنيف العمري", votes: (n) => `${n} صوت`, links: "روابط", homepage: "الموقع الرسمي", wiki: "ويكيبيديا", na: "غير متاح", more: "اقرأ المزيد", less: "عرض أقل",
+      noEnrich: "المعلومات الإضافية قيد التحضير، أعد فتح الصفحة بعد لحظات.", eTitle: "الحلقات", noEps: "تفاصيل الحلقات غير متاحة",
+      credit: "البيانات الإضافية من TMDB وIMDb. يستخدم هذا المنتج واجهة TMDB البرمجية لكنه غير معتمد من TMDB. CinemaBox Library إضافة بيانات فقط ولا تحتوي على روابط تشغيل.",
+    },
+    en: {
+      loading: "Loading...", badId: "Invalid title id.", offline: "Could not reach the library.", notFound: "This title is not in the library.", failed: "Could not load the data, try again later.",
+      movie: "Movie", series: "Series", min: (n) => `${n} min`, perEp: " per episode",
+      trailer: "Watch trailer", openNuvio: "Open in Nuvio", install: "Install CinemaBox", story: "Story", watch: "Where to watch", stream: "Stream", free: "Free", rent: "Rent", buy: "Buy",
+      watchIn: (r) => `In ${r === "AE" ? "the UAE" : "Saudi Arabia"} (JustWatch data)`, trailers: "Trailers", cast: "Cast", as: (c) => `as ${c}`, crew: "Crew",
+      directors: "Directed by", writers: "Written by", producers: "Produced by", seasons: "Seasons and episodes", eps: (n) => `${n} episodes`, season: (n) => `Season ${n}`, episode: (n) => `Episode ${n}`,
+      next: "Next episode", nextLine: (e) => `Season ${e.season} Episode ${e.episode}${e.name ? ` — ${e.name}` : ""}`, collection: "Collection", collectionOf: (n) => `Part of ${n}`,
+      similar: (ty) => (ty === "series" ? "Similar series" : "Similar movies"), info: "Details", status: "Status", released: "Release date", firstAir: "First aired", lastAir: "Last aired",
+      seasonsCount: "Seasons / episodes", countries: "Country", language: "Original language", budget: "Budget", revenue: "Worldwide box office", companies: "Production companies", networks: "Networks", awards: "Awards",
+      age: "Age rating", votes: (n) => `${n} votes`, links: "Links", homepage: "Official site", wiki: "Wikipedia", na: "Not available", more: "Read more", less: "Show less",
+      noEnrich: "More details are being prepared, open the page again in a moment.", eTitle: "Episodes", noEps: "Episode details are not available",
+      credit: "Extra data from TMDB and IMDb. This product uses the TMDB API but is not endorsed or certified by TMDB. CinemaBox Library is a metadata add-on and has no playback links.",
+    },
+  });
+  const params = S.params;
   const type = params.get("type") === "series" ? "series" : "movie";
-  const id = params.get("id") || "";
-  if (!/^cbx_\d+$/.test(id)) return state(root, "معرّف العمل غير صحيح.");
-  let res;
-  try { res = await load(`/api/title/${type}/${id}.json`); } catch (_) { return state(root, "تعذر الاتصال بالمكتبة."); }
-  if (res.status === 404) return state(root, "العمل غير موجود في المكتبة.");
-  if (res.status !== 200 || !res.body) return state(root, "تعذر تحميل البيانات، حاول لاحقاً.");
-  const t = res.body.title;
-  const enr = res.body.enrichment || {};
-  const r = enr.record && !enr.record.none ? enr.record : null;
-  document.title = `${t.name} • CinemaBox Library`;
-  const bg = (r && r.backdrop) || t.background;
-  if (bg) document.getElementById("hero").style.backgroundImage = `url("${bg.replace(/"/g, "")}")`;
+  let id = params.get("id") || "";
+  const head = document.getElementById("head");
+  const root = document.getElementById("root");
+  const nf = new Intl.NumberFormat("en-US");
+  const state = (k) => { head.replaceChildren(el("div", { class: "d-state", text: t(k) })); };
+  let data = null;
 
-  const head = el("div", { class: "head" },
-    img((r && r.poster) || t.poster, t.name, "poster"),
-    el("div", {},
-      el("h1", { text: (r && (r.titles.ar || r.titles.en)) || t.name }),
-      r && r.titles.en && r.titles.en !== ((r && (r.titles.ar || r.titles.en)) || t.name) ? el("div", { class: "sub", text: r.titles.en }) : null,
-      r && r.titles.original && r.titles.original !== r.titles.en ? el("div", { class: "sub", text: `الاسم الأصلي: ${r.titles.original}` }) : null,
-      el("div", { class: "sub", text: [type === "movie" ? "فيلم" : "مسلسل", (r && r.released ? r.released.slice(0, 4) : null) || t.year, r && r.certification, r && r.runtime ? `${r.runtime} دقيقة${type === "series" ? " للحلقة" : ""}` : null].filter(Boolean).join(" • ") }),
-      el("div", { class: "chips" }, ((r && r.genres.length ? r.genres : t.genres) || []).map((g) => el("span", { class: "chip", text: g }))),
-    ),
-  );
-  const parts = [head];
-  // Enrichment first; CinemaBox only when no enrichment source has a story.
-  const story = [(r && r.overview) || t.description].filter(Boolean);
-  parts.push(el("h2", { text: "القصة" }), story.length ? el("div", { class: "bio" }, story.map((x) => el("p", { text: x }))) : el("div", { class: "na", text: NA }));
+  const img = (src, alt, cls) => {
+    const n = el("img", { src: src || "/logo.png", alt: alt || "", loading: "lazy", class: cls });
+    n.onerror = () => { n.src = "/logo.png"; n.classList.add("noimg"); };
+    return n;
+  };
+  const section = (title, ...kids) => el("section", { class: "d-sec" }, el("h2", { text: title }), ...kids);
+  const trailerModal = (key) => {
+    const m = el("div", { class: "modal on", role: "dialog" });
+    const close = () => m.remove();
+    m.onclick = (e) => { if (e.target === m) close(); };
+    m.append(el("div", { class: "box vid" },
+      el("button", { class: "x", type: "button", text: "×", onclick: close }),
+      el("iframe", { src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0`, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "", title: "Trailer" })));
+    document.body.append(m);
+    document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
+  };
 
-  if (!enr.enabled) {
-    parts.push(el("p", { class: "note", text: "نظام المعلومات الإضافية غير مفعّل على هذا الخادم (لم يُضبط مفتاح TMDB)." }));
-  } else if (!r) {
-    parts.push(el("p", { class: "note", text: enr.pending ? "المعلومات الإضافية قيد التحضير، أعد فتح الصفحة بعد لحظات." : enr.record && enr.record.none ? "لم يُعثر على تطابق موثّق لهذا العمل في TMDB ولا في OMDb (IMDb)، لذلك تُعرض بيانات CinemaBox فقط تجنباً لعرض بيانات عمل آخر." : "تعذر تحميل المعلومات الإضافية الآن." }));
-  } else {
-    const m = r.money || {};
-    const rating = (x) => (x && x.value ? `${x.value}/10${x.votes ? ` • ${nf.format(x.votes)} صوت` : ""}` : null);
-    const facts = [
-      fact("الحالة", r.statusAr),
-      fact(type === "movie" ? "تاريخ الإصدار" : "بداية العرض", r.released),
-      type === "series" ? fact("آخر عرض", r.lastAirDate) : null,
-      type === "series" ? fact("المواسم / الحلقات", r.numberOfSeasons ? `${r.numberOfSeasons} مواسم • ${r.numberOfEpisodes ?? "?"} حلقة` : null) : null,
-      fact("بلد الإنتاج", r.countries.join("، ")),
-      fact("اللغة الأصلية", r.originalLanguage),
-      r.ratings.imdb || !t.rating ? fact("تقييم IMDb", rating(r.ratings.imdb)) : fact("تقييم IMDb", `${t.rating}/10`, "حسب CinemaBox؛ عدد المصوّتين غير متاح"),
-      fact("تقييم TMDB", rating(r.ratings.tmdb)),
-      r.ratings.rottenTomatoes ? fact("تقييم Rotten Tomatoes", r.ratings.rottenTomatoes) : null,
-      r.ratings.metacritic ? fact("تقييم Metacritic", `${r.ratings.metacritic}/100`) : null,
-      ...(type === "movie" ? [
-        fact("الميزانية", money(m.budget)),
-        fact("الإيرادات العالمية (الإجمالي)", money(m.revenue)),
-        fact("الإيرادات المحلية", money(m.domestic), "الولايات المتحدة وكندا"),
-        fact("الربح التقديري", m.profit !== null && m.profit !== undefined ? money(m.profit) : null, "الإيرادات العالمية ناقص الميزانية. تقدير وليس صافي الربح (لا يشمل التسويق وحصص دور العرض)."),
-      ] : [fact("الميزانية والإيرادات", null, "لا تنشرها المصادر المستخدمة للمسلسلات")]),
-      fact("شركات الإنتاج", r.companies.map((c) => c.name).join("، ")),
-      type === "series" ? fact("القنوات / المنصات", r.networks.map((n) => n.name).join("، ")) : null,
-      fact("شركات التوزيع", null),
-      fact("الجوائز والترشيحات", r.awards),
-    ];
-    parts.push(el("h2", { text: "معلومات العمل" }), el("div", { class: "facts" }, facts));
+  function render() {
+    if (!data) return;
+    const tt = data.title;
+    const enr = data.enrichment || {};
+    const r = enr.record && !enr.record.none ? enr.record : null;
+    const en = S.lang === "en";
+    const name = (r && (en ? r.titles.en || r.titles.ar : r.titles.ar || r.titles.en)) || tt.name || "";
+    const alt = r && [r.titles.en, r.titles.ar, r.titles.original].find((x) => x && x !== name);
+    document.title = `${name} • CinemaBox Library`;
+    const bg = (r && r.backdrop) || tt.background;
+    if (bg) document.getElementById("bg").style.backgroundImage = `url("${String(bg).replace(/"/g, "%22")}")`;
+    const year = (r && r.released ? r.released.slice(0, 4) : null) || tt.year;
+    const runtime = r && r.runtime ? t("min", r.runtime) + (type === "series" ? t("perEp") : "") : null;
+    const imdbId = r && r.ids && r.ids.imdb;
+    const trailers = (r && r.trailers) || [];
+    const rate = [];
+    const imdbR = r && r.ratings.imdb ? r.ratings.imdb : tt.rating ? { value: tt.rating } : null;
+    if (imdbR) rate.push(el("span", { class: "rt imdb", title: imdbR.votes ? t("votes", nf.format(imdbR.votes)) : "" }, el("b", { text: "IMDb" }), String(imdbR.value)));
+    if (r && r.ratings.tmdb) rate.push(el("span", { class: "rt" }, el("b", { text: "TMDB" }), String(r.ratings.tmdb.value)));
+    if (r && r.ratings.rottenTomatoes) rate.push(el("span", { class: "rt" }, el("b", { text: "RT" }), String(r.ratings.rottenTomatoes)));
+    if (r && r.ratings.metacritic) rate.push(el("span", { class: "rt" }, el("b", { text: "MC" }), String(r.ratings.metacritic)));
+    if (r && r.certification) rate.push(el("span", { class: "rt age", text: r.certification }));
 
-    // People from OMDb have no TMDB id (no person page): shown without a link.
-    const personCard = (p, line) =>
-      el(p.id ? "a" : "div", p.id ? { class: "person", href: `/person.html?id=${p.id}` } : { class: "person" }, img(p.photo, p.name), el("div", { class: "n", text: p.name }), line ? el("div", { class: "c", text: line }) : null);
-    if (r.cast.length) parts.push(el("h2", { text: "طاقم التمثيل" }), el("div", { class: "people" }, r.cast.map((c) => personCard(c, c.character ? `بدور ${c.character}` : null))));
-    else parts.push(el("h2", { text: "طاقم التمثيل" }), el("div", { class: "na", text: NA }));
-    const crew = [
-      ["الإخراج", r.directors],
-      ["الكتابة وصناعة العمل", r.writers],
-      ["الإنتاج", r.producers],
-    ];
-    for (const [label, list] of crew) {
-      parts.push(el("h2", { text: label }), list.length ? el("div", { class: "people" }, list.map((p) => personCard(p, p.job && p.job !== "Director" ? job(p.job) : p.episodes ? `${p.episodes} حلقة` : null))) : el("div", { class: "na", text: NA }));
+    const logo = r && r.logo && !en ? el("img", { class: "d-logo", src: r.logo, alt: name }) : null;
+    if (logo) logo.onerror = () => logo.replaceWith(el("h1", { text: name, dir: "auto" }));
+    head.replaceChildren(
+      img((r && r.poster) || tt.poster, name, "d-poster"),
+      el("div", { class: "d-info" },
+        el("div", { class: "kicker", text: t(type) }),
+        logo || el("h1", { text: name, dir: "auto" }),
+        logo ? el("h1", { class: "sr", text: name }) : null,
+        alt ? el("div", { class: "d-alt" }, el("bdi", { text: alt })) : null,
+        el("div", { class: "d-line", text: [year, runtime, r && r.originalLanguage].filter(Boolean).join("  ·  ") }),
+        rate.length ? el("div", { class: "d-rates" }, rate) : null,
+        el("div", { class: "d-genres" }, ((r && r.genres.length ? r.genres : tt.genres) || []).slice(0, 5).map((g) => el("span", { text: g }))),
+        r && r.tagline ? el("p", { class: "d-tag", text: r.tagline, dir: "auto" }) : null,
+        el("div", { class: "cta" },
+          trailers.length ? el("button", { class: "btn primary lg", type: "button", onclick: () => trailerModal(trailers[0].key), html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' }, t("trailer")) : null,
+          el("a", { class: trailers.length ? "btn lg" : "btn primary lg", href: `nuvio://detail/${type}/${encodeURIComponent(imdbId || tt.id)}`, text: t("openNuvio") }),
+          el("a", { class: "btn ghost lg", href: "/install", text: t("install") }))));
+
+    const parts = [];
+    if (r && r.nextEpisode) {
+      parts.push(el("div", { class: "d-next" }, el("b", { text: t("next") }), el("span", { dir: "auto", text: t("nextLine", r.nextEpisode) }), r.nextEpisode.airDate ? el("time", { text: r.nextEpisode.airDate }) : null));
     }
-    if (type === "series" && r.seasons && r.seasons.length) {
-      const box = el("div", { class: "list" });
+    const story = (r && r.overview) || tt.description;
+    if (story) {
+      const p = el("p", { class: "d-story", dir: "auto", text: story });
+      parts.push(section(t("story"), p));
+    }
+    if (r && r.watch) {
+      const w = r.watch;
+      const groups = [["stream", w.stream], ["free", w.free], ["rent", w.rent], ["buy", w.buy]].filter(([, l]) => l && l.length);
+      parts.push(section(t("watch"),
+        el("div", { class: "d-watch" }, groups.map(([k, l]) => el("div", { class: "wg" }, el("b", { text: t(k) }), el("div", { class: "wl" }, l.map((n) => el("span", { class: "prov", text: n })))))),
+        el("p", { class: "d-note" }, t("watchIn", w.region), w.link ? " · " : null, w.link ? el("a", { href: w.link, target: "_blank", rel: "noopener", text: "TMDB" }) : null)));
+    }
+    if (trailers.length) {
+      parts.push(section(t("trailers"), el("div", { class: "d-vids" }, trailers.map((v) =>
+        el("button", { class: "vid-card", type: "button", onclick: () => trailerModal(v.key) },
+          el("img", { src: `https://i.ytimg.com/vi/${encodeURIComponent(v.key)}/hqdefault.jpg`, alt: "", loading: "lazy" }),
+          el("span", { class: "play", html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' }),
+          el("span", { class: "vt", dir: "auto", text: v.name || t("trailer") }))))));
+    }
+    if (r && r.cast && r.cast.length) {
+      parts.push(section(t("cast"), el("div", { class: "d-people" }, r.cast.slice(0, 30).map((c) =>
+        el(c.id ? "a" : "div", { class: "pc", href: c.id ? `/person.html?id=${c.id}` : null },
+          img(c.photo, c.name), el("b", { text: c.name, dir: "auto" }), c.character ? el("span", { dir: "auto", text: c.character }) : null)))));
+    }
+    if (r) {
+      const crew = [["directors", r.directors], ["writers", r.writers], ["producers", (r.producers || []).slice(0, 6)]].filter(([, l]) => l && l.length);
+      if (crew.length) parts.push(section(t("crew"), el("div", { class: "d-crew" }, crew.map(([k, l]) =>
+        el("div", {}, el("b", { text: t(k) }), el("div", {}, l.map((p, i) => [i ? "، " : null, p.id ? el("a", { href: `/person.html?id=${p.id}`, text: p.name, dir: "auto" }) : el("span", { text: p.name, dir: "auto" })])))))));
+    }
+    if (type === "series" && r && r.seasons && r.seasons.length) {
+      const box = el("div", { class: "d-seasons" });
       for (const s of r.seasons) {
         const eps = (r.episodes && r.episodes[s.number]) || [];
         box.append(el("details", {},
-          el("summary", { text: `${s.name || `الموسم ${s.number}`} — ${s.episodeCount ?? "?"} حلقة${s.airDate ? ` • \u2066${s.airDate}\u2069` : ""}` }),
-          s.overview ? el("p", { class: "note", text: s.overview }) : null,
-          eps.length ? el("ol", { class: "eps" }, eps.map((e) => el("li", { value: e.e },
-            el("div", { text: `${e.name || `الحلقة ${e.e}`}${e.airDate ? ` — \u2066${e.airDate}\u2069` : ""}${e.rating ? ` • ${e.rating}/10` : ""}` }),
-            e.overview ? el("div", { class: "note", text: e.overview }) : null,
-          ))) : el("div", { class: "na", text: "تفاصيل الحلقات غير متاحة" }),
-        ));
+          el("summary", {}, el("b", { text: s.name || t("season", s.number), dir: "auto" }), el("span", { text: [s.episodeCount ? t("eps", s.episodeCount) : null, s.airDate].filter(Boolean).join(" · ") })),
+          s.overview ? el("p", { class: "d-note", dir: "auto", text: s.overview }) : null,
+          eps.length ? el("ol", { class: "d-eps" }, eps.map((e) => el("li", {},
+            el("div", { class: "eh" }, el("b", { dir: "auto", text: `${e.e}. ${e.name || t("episode", e.e)}` }), el("span", { text: [e.airDate, e.rating ? `★ ${e.rating}` : null].filter(Boolean).join(" · ") })),
+            e.overview ? el("p", { dir: "auto", text: e.overview }) : null))) : el("p", { class: "d-note", text: t("noEps") })));
       }
-      parts.push(el("h2", { text: "المواسم والحلقات" }), box);
+      parts.push(section(t("seasons"), box));
     }
-    parts.push(el("p", { class: "note" },
-      `آخر تحديث: ${date(r.updatedAt)} • المصادر: `,
-      r.sources.tmdb ? el("a", { href: r.sources.tmdb, target: "_blank", rel: "noopener" }, "TMDB") : null,
-      r.sources.tmdb && r.sources.imdb ? " • " : null,
-      r.sources.imdb ? el("a", { href: r.sources.imdb, target: "_blank", rel: "noopener" }, "IMDb") : null,
-      r.sources.omdb ? (r.sources.tmdb ? " (تقييم IMDb والإيرادات المحلية والجوائز عبر OMDb)" : " (عبر OMDb)") : null,
-    ));
+    if (r && r.collection && r.collection.name) {
+      parts.push(el("a", { class: "d-col", href: `https://www.themoviedb.org/collection/${r.collection.id}`, target: "_blank", rel: "noopener", style: bg ? `background-image:url("${String(bg).replace(/"/g, "%22")}")` : null },
+        el("span", { class: "kicker", text: t("collection") }), el("b", { dir: "auto", text: t("collectionOf", r.collection.name) })));
+    }
+    const simBox = el("div", { class: "strip", id: "similar" });
+    const simSec = section(t("similar", type), simBox);
+    simSec.hidden = true;
+    parts.push(simSec);
+    if (r) {
+      const fact = (k, v) => (v === null || v === undefined || v === "" ? null : el("div", { class: "fact" }, el("b", { text: t(k) }), el("span", { dir: "auto", text: String(v) })));
+      const money = (n) => (Number.isFinite(n) && n > 0 ? `$${nf.format(n)}` : null);
+      const facts = [
+        fact("status", en ? r.status : r.statusAr),
+        fact(type === "movie" ? "released" : "firstAir", r.released),
+        type === "series" ? fact("lastAir", r.lastAirDate) : null,
+        type === "series" && r.numberOfSeasons ? fact("seasonsCount", `${r.numberOfSeasons} / ${r.numberOfEpisodes ?? "?"}`) : null,
+        fact("countries", (r.countries || []).join("، ")),
+        fact("language", r.originalLanguage),
+        fact("age", r.certification),
+        type === "movie" ? fact("budget", money(r.money && r.money.budget)) : null,
+        type === "movie" ? fact("revenue", money(r.money && r.money.revenue)) : null,
+        fact("companies", (r.companies || []).map((c) => c.name).join("، ")),
+        type === "series" ? fact("networks", (r.networks || []).map((n) => n.name).join("، ")) : null,
+        fact("awards", r.awards),
+      ].filter(Boolean);
+      parts.push(section(t("info"), el("div", { class: "facts" }, facts)));
+      const links = [
+        r.sources && r.sources.imdb ? ["IMDb", r.sources.imdb] : null,
+        r.sources && r.sources.tmdb ? ["TMDB", r.sources.tmdb] : null,
+        r.pages && r.pages.homepage ? [t("homepage"), r.pages.homepage] : null,
+        r.pages && r.pages.wikidata ? [t("wiki"), `https://www.wikidata.org/wiki/Special:GoToLinkedPage/${en ? "enwiki" : "arwiki"}/${r.pages.wikidata}`] : null,
+      ].filter(Boolean);
+      if (links.length) parts.push(el("div", { class: "d-links" }, links.map(([n, u]) => el("a", { class: "btn sm", href: u, target: "_blank", rel: "noopener", text: n }))));
+    } else if (enr.enabled) {
+      parts.push(el("p", { class: "d-note", text: t("noEnrich") }));
+    }
+    parts.push(el("p", { class: "d-credit", text: t("credit") }));
+    root.replaceChildren(...parts);
+    loadSimilar(simSec, simBox);
   }
-  parts.push(attribution());
-  root.replaceChildren(...parts);
-  // Similar titles available in CinemaBox (catalog cbx-similar, similar.js).
-  if (enr.enabled) {
-    load(`/catalog/${type}/cbx-similar/similar=${id}.json`).then((s) => {
-      const metas = (s.body && Array.isArray(s.body.metas) ? s.body.metas : []).filter((m) => m.cinemaboxId).slice(0, 18);
-      if (!metas.length) return;
-      const box = el("div", { class: "people" }, metas.map((m) =>
-        el("a", { class: "person", href: `/title.html?type=${type}&id=${m.cinemaboxId}` }, img(m.poster, m.name), el("div", { class: "n", text: m.name }), m.releaseInfo ? el("div", { class: "c", text: String(m.releaseInfo) }) : null)));
-      root.insertBefore(el("h2", { text: type === "series" ? "مسلسلات مشابهة في CinemaBox" : "أفلام مشابهة في CinemaBox" }), root.lastElementChild);
-      root.insertBefore(box, root.lastElementChild);
-    }).catch(() => {});
+  let similar = null;
+  function loadSimilar(sec, box) {
+    const show = (metas) => { if (!metas.length) return; box.replaceChildren(...metas.map((m) => S.poster(m))); sec.hidden = false; };
+    if (similar) return show(similar);
+    S.catalog(type, "cbx-similar", `similar=${id}`).then((metas) => { similar = metas.slice(0, 20); show(similar); }).catch(() => {});
   }
+
+  async function start() {
+    if (!/^(cbx_\d+|tt\d{5,10})$/.test(id)) return state("badId");
+    try {
+      if (id.startsWith("tt")) {
+        const res = await fetch(`/api/title/${type}/${id}.json`);
+        const body = await res.json().catch(() => null);
+        if (!res.ok || !body || !body.redirect) return state(res.status === 404 ? "notFound" : "failed");
+        id = body.redirect;
+        history.replaceState(null, "", `/title.html?type=${body.type || type}&id=${id}`);
+      }
+      const res = await fetch(`/api/title/${type}/${id}.json`);
+      if (res.status === 404) return state("notFound");
+      data = await res.json().catch(() => null);
+      if (!res.ok || !data) return state("failed");
+    } catch { return state("offline"); }
+    render();
+  }
+  S.onLang(() => (data ? render() : null));
+  start();
 })();
 </script>
 </body>
