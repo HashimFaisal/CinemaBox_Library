@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.20.1";
+export const ADDON_VERSION = "3.21.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -10,6 +10,11 @@ export const ADDON_VERSION = "3.20.1";
 // whole library (each rebuild costs Worker requests from the daily quota).
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
 export const DATA_VERSION = "3.12.0";
+// Series title pages only (3.21.0: seasons, next season and next episode):
+// bumping it rebuilds series pages as they are opened, catalogs and movie
+// pages keep their cached copies.
+export const SERIES_META_VERSION = "3.21.0";
+export const metaVersion = (type) => (type === "series" ? `${DATA_VERSION}+s${SERIES_META_VERSION}` : DATA_VERSION);
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -24,7 +29,7 @@ export function edgeCacheKey(url) {
   // anything of the addon's own: they survive a new version, so a deploy does
   // not read the details of every title again (index builds by release date
   // need thousands of them). Bump CARD_FORMAT when cardFromDetails changes.
-  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : DATA_VERSION);
+  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : /\/meta\/series\//.test(key.pathname) ? metaVersion("series") : DATA_VERSION);
   return new Request(key.toString(), { method: "GET" });
 }
 

@@ -7,7 +7,7 @@ import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
 import { useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
-import { ADDON_VERSION, CACHE, DATA_VERSION, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
@@ -296,7 +296,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         type,
         mode,
         prefix: "metasync",
-        select: (t, ids) => metaStore.needs(t, ids, Date.now(), DATA_VERSION),
+        select: (t, ids) => metaStore.needs(t, ids, Date.now(), metaVersion(t)),
         scan: Number(searchParams.get("scan")) || undefined,
         max: Number(searchParams.get("max")) || undefined,
         readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
@@ -739,13 +739,13 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           // expose the verified CinemaBox id to the CinemaBox scraper so it can
           // skip a separate xref round trip when Nuvio passes meta to providers.
           meta.cinemaboxId = `${ID_PREFIX}${showId}`;
-          const record = metaRecord({ type, meta, publicId: id, version: DATA_VERSION, sources: metaSources, complete, hints });
+          const record = metaRecord({ type, meta, publicId: id, version: metaVersion(type), sources: metaSources, complete, hints });
           await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
           return record;
         },
         answer(type, id, parsed, record, cbx) {
           const meta = retarget(record.meta, record.publicId || id, id);
-          const fresh = record.v === DATA_VERSION && record.complete && Date.now() < freshUntil(record);
+          const fresh = record.v === metaVersion(type) && record.complete && Date.now() < freshUntil(record);
           // Saver mode: a complete page is answered as it is, without the
           // background rebuild (the next open after the quota reset rebuilds it).
           if (!fresh && !(flow.saver && record.complete)) {
