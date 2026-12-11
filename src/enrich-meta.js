@@ -18,7 +18,7 @@
 import { isDubbed } from "./ids.js";
 import { isReadableName, ltr, ONGOING_STATUS, seriesYears } from "./text.js";
 import { seriesRuntime } from "./enrich.js";
-import { ageGuide, ageText, themeTags, warningTags } from "./highlights.js";
+import { ageGuide, ageText, postCredits, postCreditsText, themeTags, warningTags } from "./highlights.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -157,6 +157,8 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "", seasons
   if (themes.length) lines.push(`طابع العمل: ${themes.join(" · ")}`);
   const warnings = warningTags(record.keywords);
   if (warnings.length) lines.push(`تنبيهات المحتوى: ${warnings.join("، ")}`);
+  const stinger = postCredits(record.keywords);
+  if (stinger) lines.push(`مشاهد بعد التترات: ${postCreditsText(stinger)}`);
   lines.push(`الحالة: ${record.statusAr || UNAVAILABLE}`);
   lines.push(`تاريخ الإصدار: ${record.released || UNAVAILABLE}`);
   if (record.type === "series") {
@@ -438,6 +440,8 @@ export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() 
   if (themes.length) extras.themes = themes;
   const warnings = warningTags(record.keywords);
   if (warnings.length) extras.warnings = warnings;
+  const stinger = postCredits(record.keywords);
+  if (stinger) extras.postCredits = stinger;
   if (record.lastAirDate) extras.lastAirDate = record.lastAirDate;
   if (meta.type === "series" && Array.isArray(record.seasons)) {
     const posters = { ...(extras.seasonPosters || {}) };

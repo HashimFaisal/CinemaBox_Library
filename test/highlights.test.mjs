@@ -171,3 +171,60 @@ test("finales: last episode of a counted season, last episode of an ended series
   assert.equal(running.videos[1].title, `E2 ${SEASON_FINALE}`);
   assert.equal(applyFinales(ended).videos.filter((x) => x.title.includes("[")).length, 2, "marked once");
 });
+
+// 3.25.0
+import { postCredits, postCreditsText, boxOffice, boxOfficeText, applyBoxOffice, applyLongEpisodes, LONG_MARK, externalLinks, applyExternalLinks, applyAgeAndThemes as quick, POST_CREDITS_TAG } from "../src/highlights.js";
+
+test("post-credits scenes from TMDB keywords", () => {
+  assert.equal(postCredits([1, 2]), null);
+  assert.deepEqual(postCredits([179430]), { during: false, after: true });
+  assert.equal(postCreditsText({ during: true, after: true }), "نعم — مشهد أثناء التترات وآخر بعد نهايتها");
+  assert.equal(postCreditsText({ during: true, after: false }), "نعم — مشهد أثناء التترات");
+  const meta = quick({ type: "movie", description: "قصة", app_extras: { postCredits: { during: false, after: true } } });
+  assert.ok(meta.description.split("\n")[0].includes(POST_CREDITS_TAG));
+});
+
+test("box office verdict", () => {
+  assert.equal(boxOffice(500000, 9e6), null);
+  assert.equal(boxOffice(1e8, 0), null);
+  assert.equal(boxOffice(185e6, 1008480529).verdict, "نجاح ساحق");
+  assert.equal(boxOffice(1e8, 3e8).verdict, "نجاح تجاري");
+  assert.equal(boxOffice(1e8, 1.5e8).verdict, "دون نقطة التعادل التقديرية");
+  assert.equal(boxOffice(1e8, 4e7).verdict, "خسارة في شباك التذاكر");
+  assert.equal(boxOfficeText(boxOffice(1e8, 3e8)), "حصيلة شباك التذاكر: نجاح تجاري — الإيرادات 3 أضعاف الميزانية (التعادل نحو 2.5 ضعف)");
+  const description = "قصة\n\n— معلومات إضافية —\nالميزانية: $185,000,000\nالإيرادات العالمية (الإجمالي): $1,008,480,529\nالربح التقديري: $823,480,529 (تقدير)\nتقييم IMDb: 9.1/10";
+  const m = applyBoxOffice({ type: "movie", description, app_extras: {} });
+  const rows = m.description.split("\n");
+  assert.equal(rows[rows.findIndex((l) => l.startsWith("الربح التقديري:")) + 1], "حصيلة شباك التذاكر: نجاح ساحق — الإيرادات 5.5 ضعف الميزانية (التعادل نحو 2.5 ضعف)");
+  assert.equal(m.app_extras.boxOffice.ratio, 5.5);
+  const none = applyBoxOffice({ type: "movie", description: "الميزانية: غير متاح\nالإيرادات العالمية (الإجمالي): غير متاح", app_extras: {} });
+  assert.ok(!none.description.includes("حصيلة"));
+});
+
+test("long episodes marked against the usual runtime", () => {
+  const videos = Array.from({ length: 8 }, (_, i) => ({ id: `tt1:1:${i + 1}`, season: 1, episode: i + 1, title: `حلقة ${i + 1}`, runtime: i === 7 ? 90 : 45 }));
+  videos.push({ id: "tt1:0:1", season: 0, episode: 1, title: "خاصة", runtime: 120 });
+  const m = applyLongEpisodes({ type: "series", videos, app_extras: {} });
+  assert.equal(m.app_extras.longEpisodes, 1);
+  assert.equal(m.app_extras.usualRuntime, 45);
+  assert.ok(m.videos[7].title.endsWith(LONG_MARK));
+  assert.ok(!m.videos[8].title.includes(LONG_MARK));
+  assert.ok(!m.videos[0].title.includes(LONG_MARK));
+  const few = applyLongEpisodes({ type: "series", videos: videos.slice(5), app_extras: {} });
+  assert.equal(few.app_extras.longEpisodes, undefined);
+});
+
+test("pages of the title on IMDb, Letterboxd and Trakt", () => {
+  assert.deepEqual(externalLinks({ type: "movie", id: "cbx_1" }), []);
+  const movie = externalLinks({ type: "movie", id: "cbx_1", imdb_id: "tt0468569" }).map((l) => l.url);
+  assert.deepEqual(movie, [
+    "https://www.imdb.com/title/tt0468569/",
+    "https://www.imdb.com/title/tt0468569/parentalguide",
+    "https://letterboxd.com/imdb/tt0468569/",
+    "https://trakt.tv/search/imdb/tt0468569?id_type=movie",
+  ]);
+  const series = applyExternalLinks({ type: "series", id: "tt0903747", links: [{ name: "x", category: "السلسلة", url: "u" }] });
+  assert.equal(series.links.length, 4);
+  assert.ok(!series.links.some((l) => l.url.includes("letterboxd")));
+  assert.equal(applyExternalLinks(series).links.length, 4);
+});

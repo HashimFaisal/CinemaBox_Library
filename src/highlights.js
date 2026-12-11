@@ -175,7 +175,7 @@ function rated(videos) {
   });
 }
 
-const clean = (title) => String(title || "").replace(/\s*\[(?:جديد|قريباً|فلر|مختلط|ملخص|الأعلى تقييماً|نهاية الموسم|الحلقة الأخيرة)\]/g, "").trim();
+const clean = (title) => String(title || "").replace(/\s*\[(?:جديد|قريباً|فلر|مختلط|ملخص|الأعلى تقييماً|نهاية الموسم|الحلقة الأخيرة|حلقة طويلة)\]/g, "").trim();
 const round1 = (n) => Math.round(n * 10) / 10;
 
 // -> { best: [{ season, episode, title, rating, id }], seasons: [{ season, average, rated }] } | null
@@ -267,11 +267,12 @@ export function applyAgeAndThemes(meta) {
   } else badge = ex.awardsBadge || null;
   if (!text.startsWith(QUICK_MARK)) {
     const tags = [guide ? guide.label : null, ...themes.slice(0, 3)].filter(Boolean);
+    if (ex.postCredits) tags.push(POST_CREDITS_TAG);
     if (warnings.length) tags.push(`تنبيه: ${warnings.join("، ")}`);
     const second = [badge, ...criticScores(text)].filter(Boolean);
     // A line with the age alone repeats Nuvio's own badge: only with themes,
     // warnings, an award or a critics score.
-    const lines = [themes.length || warnings.length ? tags.join(" · ") : null, second.length ? second.join(" · ") : null].filter(Boolean);
+    const lines = [themes.length || warnings.length || ex.postCredits ? tags.join(" · ") : null, second.length ? second.join(" · ") : null].filter(Boolean);
     if (lines.length) text = `${QUICK_MARK}${lines.join("\n")}\n\n${text}`;
   }
   meta.description = text;
@@ -376,4 +377,108 @@ export function criticScores(description) {
   const rt = /^تقييم Rotten Tomatoes: (\d{1,3}%)$/m.exec(text)?.[1];
   const mc = /^تقييم Metacritic: (\d{1,3})\/100$/m.exec(text)?.[1];
   return [rt ? `Rotten Tomatoes ${rt}` : null, mc ? `Metacritic ${mc}` : null].filter(Boolean);
+}
+
+// ---------------------------------------------------------------------------
+// 3.25.0: features of IMDb, Letterboxd, Box Office Mojo, Trakt and the
+// "after credits" apps, all at answer time or from data already stored.
+
+// Post-credits scenes (TMDB keywords "duringcreditsstinger" 179431 and
+// "aftercreditsstinger" 179430, checked on themoviedb.org), as the
+// "After Credits" apps: tells the viewer to wait for the end of the credits.
+export const STINGERS = { during: 179431, after: 179430 };
+export function postCredits(keywords) {
+  const have = new Set((Array.isArray(keywords) ? keywords : []).map(Number));
+  const during = have.has(STINGERS.during);
+  const after = have.has(STINGERS.after);
+  return during || after ? { during, after } : null;
+}
+export function postCreditsText(p) {
+  if (!p) return "";
+  if (p.during && p.after) return "نعم — مشهد أثناء التترات وآخر بعد نهايتها";
+  return p.after ? "نعم — مشهد بعد نهاية التترات" : "نعم — مشهد أثناء التترات";
+}
+export const POST_CREDITS_TAG = "انتظر مشهد ما بعد التترات";
+
+// Box office verdict (Box Office Mojo / The Numbers): worldwide gross over
+// budget. A film needs about 2.5 times its budget to cover marketing and the
+// cinemas' share, the usual rule of the trade press.
+export const BOX_OFFICE = { breakEven: 2.5, hit: 5, minBudget: 1e6 };
+const dollars = (s) => {
+  const m = /^\$([\d,]+)$/.exec(String(s || "").trim());
+  return m ? Number(m[1].replace(/,/g, "")) : null;
+};
+export function boxOffice(budget, revenue) {
+  const b = Number(budget);
+  const r = Number(revenue);
+  if (!(b >= BOX_OFFICE.minBudget) || !(r > 0)) return null;
+  const ratio = Math.round((r / b) * 10) / 10;
+  let verdict;
+  if (ratio >= BOX_OFFICE.hit) verdict = "نجاح ساحق";
+  else if (ratio >= BOX_OFFICE.breakEven) verdict = "نجاح تجاري";
+  else if (ratio >= 1) verdict = "دون نقطة التعادل التقديرية";
+  else verdict = "خسارة في شباك التذاكر";
+  return { ratio, verdict, hit: ratio >= BOX_OFFICE.breakEven };
+}
+const times = (x) => (x >= 3 && x <= 10 && Number.isInteger(x) ? `${x} أضعاف` : x === 2 ? "ضعفي" : `${x} ضعف`);
+export const boxOfficeText = (o) => (o ? `حصيلة شباك التذاكر: ${o.verdict} — الإيرادات ${times(o.ratio)} الميزانية (التعادل نحو ${BOX_OFFICE.breakEven} ضعف)` : "");
+
+export function applyBoxOffice(meta) {
+  if (!meta || meta.type !== "movie" || meta.app_extras?.boxOffice !== undefined) return meta;
+  const text = String(meta.description || "");
+  const budget = dollars(/^الميزانية: (.+)$/m.exec(text)?.[1]);
+  const revenue = dollars(/^الإيرادات العالمية \(الإجمالي\): (.+)$/m.exec(text)?.[1]);
+  const o = boxOffice(budget, revenue);
+  if (!o) return meta;
+  const rows = text.split("\n");
+  const at = rows.findIndex((l) => l.startsWith("الربح التقديري:"));
+  const after = at >= 0 ? at : rows.findIndex((l) => l.startsWith("الإيرادات العالمية (الإجمالي):"));
+  rows.splice(after + 1, 0, boxOfficeText(o));
+  meta.description = rows.join("\n");
+  meta.app_extras = { ...(meta.app_extras || {}), boxOffice: o };
+  return meta;
+}
+
+// Long episodes (Trakt / Plex runtimes): an episode much longer than the
+// usual one of the series, often a double episode or a special finale.
+export const LONG_MARK = "[حلقة طويلة]";
+export const LONG = { minEpisodes: 6, factor: 1.4, extra: 15 };
+export function applyLongEpisodes(meta) {
+  if (!meta || meta.type !== "series" || !Array.isArray(meta.videos) || meta.app_extras?.longEpisodes !== undefined) return meta;
+  const timed = meta.videos.filter((v) => Number(v?.season) >= 1 && Number(v?.runtime) > 0);
+  if (timed.length < LONG.minEpisodes) return meta;
+  const sorted = timed.map((v) => Number(v.runtime)).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const limit = Math.max(median * LONG.factor, median + LONG.extra);
+  let n = 0;
+  meta.videos = meta.videos.map((v) => {
+    if (!(Number(v?.season) >= 1) || !(Number(v?.runtime) >= limit) || String(v.title || "").includes(LONG_MARK)) return v;
+    n++;
+    return { ...v, title: `${v.title || ""} ${LONG_MARK}`.trim() };
+  });
+  meta.app_extras = { ...(meta.app_extras || {}), longEpisodes: n, usualRuntime: median };
+  return meta;
+}
+
+// Pages of the title on the big libraries (Stremio / Nuvio links): IMDb,
+// IMDb's parents guide, Letterboxd (films) and Trakt, from the IMDb id.
+export const LINKS_CATEGORY = "صفحات العمل";
+export function externalLinks(meta) {
+  const tt = [meta?.imdb_id, meta?.id].map((x) => String(x || "").split(":")[0]).find((x) => /^tt\d{5,10}$/.test(x));
+  if (!tt) return [];
+  const links = [
+    { name: "IMDb", category: LINKS_CATEGORY, url: `https://www.imdb.com/title/${tt}/` },
+    { name: "دليل الأهل (IMDb)", category: LINKS_CATEGORY, url: `https://www.imdb.com/title/${tt}/parentalguide` },
+  ];
+  if (meta.type === "movie") links.push({ name: "Letterboxd", category: LINKS_CATEGORY, url: `https://letterboxd.com/imdb/${tt}/` });
+  links.push({ name: "Trakt", category: LINKS_CATEGORY, url: `https://trakt.tv/search/imdb/${tt}?id_type=${meta.type === "movie" ? "movie" : "show"}` });
+  return links;
+}
+export function applyExternalLinks(meta) {
+  if (!meta) return meta;
+  const own = Array.isArray(meta.links) ? meta.links : [];
+  if (own.some((l) => l?.category === LINKS_CATEGORY)) return meta;
+  const add = externalLinks(meta);
+  if (add.length) meta.links = [...own, ...add];
+  return meta;
 }
