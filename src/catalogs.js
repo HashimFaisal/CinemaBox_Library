@@ -635,7 +635,11 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     searchComplete = got.complete;
   } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx, extra.genre);
   else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
-  else result = await searchCatalog(client, store, def, extra.search, skip, ctx);
+  else {
+    result = await searchCatalog(client, store, def, extra.search, skip, ctx);
+    // Partial or empty search (a source failed): cached seconds, not minutes.
+    if (result?.provisional) searchComplete = false;
+  }
 
   let raw;
   let cards;

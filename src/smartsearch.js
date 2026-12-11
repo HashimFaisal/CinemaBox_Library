@@ -244,7 +244,13 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
     return { hits, mapped };
   })().catch(() => LATE);
   const [cbx, side, works, sounds, aliases] = await Promise.all([
-    cinemaboxResults(client, type, q),
+    // CinemaBox down or slow (timeout, open breaker): the search still
+    // answers from TMDB, the registry and the static data, marked partial so
+    // it is cached only briefly and asked again soon.
+    cinemaboxResults(client, type, q).catch(() => {
+      partial = true;
+      return [];
+    }),
     tmdb ? deadline(tmdbSide, wait) : { hits: [], mapped: [] },
     tmdb ? deadline(personWorks(tmdb, registry, type, q).catch(() => LATE), waitMs ? wait : Math.min(wait, SMART_SEARCH.personWaitMs || wait)) : [],
     // Transliterations and typos ("انترستيلر", "opennheimer"): titles whose
