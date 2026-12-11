@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.13.0";
+export const ADDON_VERSION = "3.14.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -306,6 +306,9 @@ const row = (id, type, name, kind, more = {}) => ({ id, type, name, kind, ...mor
 const movies = (id, name, params) => row(id, "movie", name, "list", { params });
 const series = (id, name, params) => row(id, "series", name, "list", { params });
 const collection = (id, type, name, value, order = "year") => row(id, type, name, "collection", { value, order });
+// provider -> titles a streaming service offers that CinemaBox has
+//             (providers.js, static data built once a day).
+const provider = (id, name, key) => row(id, "movie", name, "provider", { key });
 const mixed = (id, name, mode, params) =>
   row(id, "movie", name, "mixed", { mode, sources: [{ type: "movie", params }, { type: "series", params }] });
 
@@ -315,6 +318,10 @@ export const HOME_CATALOGS = [
   mixed("cbx-recently-added", "أُضيف حديثاً", "rank", ADDED),
   movies("cbx-latest-movies", "أحدث الأفلام", {}),
   series("cbx-latest-series", "أحدث المسلسلات", {}),
+  // Streaming services (providers.js): what they offer, playable here. The
+  // other services are in Discover (cbx-browse-providers).
+  provider("cbx-on-netflix", "على Netflix", "netflix"),
+  provider("cbx-on-shahid", "على شاهد", "shahid"),
   // Arabic.
   series("cbx-series-arabic", "مسلسلات عربية", { categoryId: 34 }),
   series("cbx-ramadan", "دراما رمضان", { categoryId: 50 }),
@@ -383,6 +390,11 @@ export function yearOptions(now = new Date(), type = "movie") {
   out.push({ label: beforeLabel(first), kind: "year", value: { before: first } });
   return out;
 }
+
+const STREAMING = [
+  ["Netflix", "netflix"], ["شاهد", "shahid"], ["OSN+", "osn"], ["Disney+", "disney"],
+  ["Prime Video", "prime"], ["Apple TV+", "apple"], ["STARZPLAY", "starz"],
+];
 
 const BROWSE = [
   {
@@ -483,6 +495,14 @@ const BROWSE = [
       listOption("مسرحيات", { categoryId: 46 }),
       listOption("عروض المصارعة", { categoryId: 45 }),
     ],
+  },
+  {
+    // Streaming services (providers.js): movies and series of each service
+    // that CinemaBox has, most popular first.
+    id: "cbx-browse-providers",
+    type: "movie",
+    name: "منصات البث",
+    options: () => STREAMING.map(([label, key]) => ({ label, kind: "provider", key })),
   },
 ];
 
