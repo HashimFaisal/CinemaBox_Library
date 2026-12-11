@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>CinemaBox Library • قائمتي</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .ml-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 18px; align-items: start; margin-bottom: 18px; }
+  .ml-app { margin-top: 34px; background: linear-gradient(135deg, rgba(229,9,20,.16), rgba(20,24,29,.9)); border: 1px solid rgba(229,9,20,.35); border-radius: 16px; padding: 16px 18px; }
+  .ml-app h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .ml-app p { margin: 0 0 12px; color: #cfd6dd; font-size: .92rem; }
+  .ml-app .cta { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0 0 18px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 1.5rem; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: .85rem; }
+  .ml-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .ml-bar .grow { flex: 1; }
+  .ml-bar select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
+  .mycard { display: grid; gap: 6px; }
+  .mycard .acts { display: flex; gap: 6px; }
+  .mycard .acts button { flex: 1; font-size: .78rem; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
+  .mycard .acts button:hover { color: var(--text); border-color: #3a434d; }
+  .mycard time { font-size: .76rem; color: var(--muted); text-align: center; }
+  .pick { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; background: var(--panel); border: 1px solid var(--accent); border-radius: 16px; padding: 14px; margin-bottom: 18px; }
+  .pick img { width: 150px; aspect-ratio: 2/3; object-fit: cover; border-radius: 12px; }
+  .pick h3 { margin: 0 0 6px; font-size: 1.3rem; }
+  .pick .cta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .ml-empty { text-align: center; padding: 50px 16px; border: 1px dashed var(--line); border-radius: 16px; color: var(--muted); }
+  .ml-empty h3 { color: var(--text); margin: 0 0 8px; }
+  .ml-empty .cta { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  @media (max-width: 820px) { .ml-top { grid-template-columns: 1fr; } .ml-app { margin-top: 0; } .pick { grid-template-columns: 100px minmax(0, 1fr); } .pick img { width: 100px; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="ml-top">
+    <div class="page-head">
+      <span class="kicker" data-t="kicker"></span>
+      <h1 data-t="title"></h1>
+      <p data-t="lead"></p>
+    </div>
+    <div class="ml-app" id="app">
+      <h3 data-t="appTitle"></h3>
+      <p data-t="appLead"></p>
+      <div class="cta">
+        <button class="btn primary" type="button" id="toApp" data-t="toApp"></button>
+        <button class="btn" type="button" id="copyApp" data-t="copyApp"></button>
+      </div>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="ml-bar">
+    <div class="chips" id="types"></div>
+    <span class="grow"></span>
+    <select id="sort" aria-label="sort"></select>
+    <button class="btn sm primary" type="button" id="shuffle" data-t="shuffle"></button>
+    <button class="btn sm" type="button" id="export" data-t="export"></button>
+    <label class="btn sm" style="cursor:pointer"><span data-t="import"></span><input type="file" id="import" accept="application/json" hidden></label>
+  </div>
+  <div id="pick"></div>
+  <div class="posters" id="grid"></div>
+</main>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t, my } = S;
+  S.add({
+    ar: {
+      kicker: "مكتبتك الشخصية", title: "قائمتي", lead: "احفظ ما تريد مشاهدته وما شاهدته. القائمة محفوظة في هذا المتصفح، ويمكنك إظهارها صفاً في الصفحة الرئيسية لتطبيق Nuvio.",
+      appTitle: "قائمتي داخل Nuvio", appLead: "يضيف صف \"قائمتي\" بعد \"ماذا أشاهد الليلة؟\" مع إعداداتك الحالية. بعد أي تعديل اضغط مرة أخرى لتحديثه.",
+      toApp: "أظهرها في Nuvio", copyApp: "انسخ الرابط", preparing: "جاري تجهيز الرابط...", noneForApp: "أضف أعمالاً إلى قائمتي أولاً.",
+      tabWatch: (n) => `أريد مشاهدته (${n})`, tabSeen: (n) => `شاهدته (${n})`,
+      all: "الكل", movies: "أفلام", series: "مسلسلات",
+      sortRecent: "الأحدث إضافة", sortName: "الاسم", sortRating: "الأعلى تقييماً", sortYear: "سنة الإصدار",
+      shuffle: "اختر لي من قائمتي", export: "نسخة احتياطية", import: "استيراد", imported: (n) => `تم استيراد ${n} عمل.`, badFile: "الملف غير صالح.",
+      markSeen: "شاهدته", remove: "إزالة", backToWatch: "أعده للقائمة", watchedOn: (d) => `شوهد ${d}`,
+      pickTitle: "اختيارك من قائمتك", another: "اختيار آخر", open: "التفاصيل", openNuvio: "افتح في Nuvio",
+      stTotal: "في قائمتي", stSeen: "شاهدته", stYear: "شاهدته هذا العام", stGenre: "نوعك المفضل", stNone: "—",
+      emptyWatch: "قائمتك فارغة", emptyWatchP: "اضغط زر + على أي ملصق، أو \"أضف إلى قائمتي\" في صفحة العمل.", emptySeen: "لم تسجّل أي عمل بعد", emptySeenP: "اضغط \"شاهدته\" في صفحة العمل أو هنا ليظهر سجلك وإحصاءاتك.",
+      goBrowse: "تصفّح المكتبة", goTonight: "ماذا أشاهد الليلة؟",
+    },
+    en: {
+      kicker: "Your personal library", title: "My List", lead: "Save what you want to watch and what you have watched. The list is kept in this browser, and you can show it as a row on the Nuvio home screen.",
+      appTitle: "My List inside Nuvio", appLead: "Adds a \"My List\" row after \"What to Watch Tonight?\" with your current settings. After any change, tap again to update it.",
+      toApp: "Show it in Nuvio", copyApp: "Copy link", preparing: "Preparing the link...", noneForApp: "Add titles to My List first.",
+      tabWatch: (n) => `Want to watch (${n})`, tabSeen: (n) => `Watched (${n})`,
+      all: "All", movies: "Movies", series: "Series",
+      sortRecent: "Recently added", sortName: "Name", sortRating: "Top rated", sortYear: "Release year",
+      shuffle: "Pick from my list", export: "Backup", import: "Import", imported: (n) => `Imported ${n} titles.`, badFile: "Invalid file.",
+      markSeen: "Watched", remove: "Remove", backToWatch: "Back to list", watchedOn: (d) => `Watched ${d}`,
+      pickTitle: "Your pick from your list", another: "Another pick", open: "Details", openNuvio: "Open in Nuvio",
+      stTotal: "In My List", stSeen: "Watched", stYear: "Watched this year", stGenre: "Favorite genre", stNone: "—",
+      emptyWatch: "Your list is empty", emptyWatchP: "Tap + on any poster, or \"Add to My List\" on a title page.", emptySeen: "Nothing logged yet", emptySeenP: "Tap \"Watched\" on a title page or here to build your history and stats.",
+      goBrowse: "Browse the library", goTonight: "What to Watch Tonight?",
+    },
+  });
+  const st = { tab: S.params.get("tab") === "seen" ? "seen" : "watch", type: "", sort: "recent", pick: null };
+
+  const metaOf = (x) => ({ id: x.id, type: x.type, name: x.name, poster: x.poster, releaseInfo: x.year, imdbRating: x.rating, genres: x.genres || [] });
+  const yearOf = (x) => Number(String(x.year || "").slice(0, 4)) || 0;
+  const date = (ms) => new Date(ms).toLocaleDateString(S.lang === "ar" ? "ar" : "en", { year: "numeric", month: "short", day: "numeric" });
+
+  function items() {
+    let list = my.list(st.tab).filter((x) => !st.type || x.type === st.type);
+    if (st.sort === "name") list = list.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    else if (st.sort === "rating") list = list.slice().sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
+    else if (st.sort === "year") list = list.slice().sort((a, b) => yearOf(b) - yearOf(a));
+    return list;
+  }
+
+  function stats() {
+    const watch = my.list("watch");
+    const seen = my.list("seen");
+    const y = new Date().getFullYear();
+    const g = new Map();
+    for (const x of seen.concat(watch)) for (const n of x.genres || []) g.set(n, (g.get(n) || 0) + 1);
+    const top = [...g.entries()].sort((a, b) => b[1] - a[1])[0];
+    const box = (n, l) => el("div", { class: "stat" }, el("b", { text: String(n) }), el("span", { text: l }));
+    document.getElementById("stats").replaceChildren(
+      box(watch.length, t("stTotal")), box(seen.length, t("stSeen")),
+      box(seen.filter((x) => new Date(x.at).getFullYear() === y).length, t("stYear")),
+      box(top ? top[0] : t("stNone"), t("stGenre")));
+  }
+
+  function card(x) {
+    const box = el("div", { class: "mycard" }, S.poster(metaOf(x), { typeLabel: true }));
+    const acts = el("div", { class: "acts" });
+    if (st.tab === "watch") {
+      acts.append(el("button", { type: "button", text: t("markSeen"), onclick: () => { my.add("seen", x); render(); } }));
+      acts.append(el("button", { type: "button", text: t("remove"), onclick: () => { my.remove("watch", x.type, x.id); render(); } }));
+    } else {
+      acts.append(el("button", { type: "button", text: t("backToWatch"), onclick: () => { my.remove("seen", x.type, x.id); my.add("watch", x); render(); } }));
+      acts.append(el("button", { type: "button", text: t("remove"), onclick: () => { my.remove("seen", x.type, x.id); render(); } }));
+      box.append(el("time", { text: t("watchedOn", date(x.at)) }));
+    }
+    box.append(acts);
+    return box;
+  }
+
+  function showPick() {
+    const node = document.getElementById("pick");
+    const x = st.pick;
+    if (!x) return node.replaceChildren();
+    const page = `/title.html?type=${x.type}&id=${x.id}`;
+    node.replaceChildren(el("div", { class: "pick" },
+      el("img", { src: x.poster || "/logo.png", alt: "" }),
+      el("div", {},
+        el("span", { class: "kicker", text: t("pickTitle") }),
+        el("h3", { text: x.name || "", dir: "auto" }),
+        el("div", { class: "meta", style: "color:var(--muted)", text: [t(x.type), x.year, x.rating ? `IMDb ${x.rating}` : null, (x.genres || []).join(" · ")].filter(Boolean).join(" · ") }),
+        el("div", { class: "cta" },
+          el("a", { class: "btn primary", href: `nuvio://detail/${x.type}/${encodeURIComponent(x.id)}`, text: t("openNuvio") }),
+          el("a", { class: "btn", href: page, text: t("open") }),
+          el("button", { class: "btn ghost", type: "button", text: t("another"), onclick: shuffle })))));
+  }
+  function shuffle() {
+    const list = my.list("watch").filter((x) => !st.type || x.type === st.type);
+    if (!list.length) return S.toast(t("noneForApp"));
+    let x = list[Math.floor(Math.random() * list.length)];
+    if (list.length > 1 && st.pick && x.id === st.pick.id) x = list[(list.indexOf(x) + 1) % list.length];
+    st.pick = x;
+    showPick();
+    document.getElementById("pick").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function render() {
+    const chip = (label, on, fn) => el("button", { class: "chipbtn", type: "button", "aria-pressed": String(Boolean(on)), text: label, onclick: fn });
+    document.getElementById("tabs").replaceChildren(
+      chip(t("tabWatch", my.list("watch").length), st.tab === "watch", () => { st.tab = "watch"; render(); }),
+      chip(t("tabSeen", my.list("seen").length), st.tab === "seen", () => { st.tab = "seen"; render(); }));
+    document.getElementById("types").replaceChildren(...[["", "all"], ["movie", "movies"], ["series", "series"]].map(([v, k]) => chip(t(k), st.type === v, () => { st.type = v; render(); })));
+    const sort = document.getElementById("sort");
+    sort.replaceChildren(...[["recent", "sortRecent"], ["name", "sortName"], ["rating", "sortRating"], ["year", "sortYear"]].map(([v, k]) => el("option", { value: v, text: t(k), selected: st.sort === v ? "" : null })));
+    sort.value = st.sort;
+    stats();
+    showPick();
+    const list = items();
+    const grid = document.getElementById("grid");
+    if (!list.length) {
+      grid.style.display = "block";
+      grid.replaceChildren(el("div", { class: "ml-empty" },
+        el("h3", { text: t(st.tab === "watch" ? "emptyWatch" : "emptySeen") }),
+        el("p", { text: t(st.tab === "watch" ? "emptyWatchP" : "emptySeenP") }),
+        el("div", { class: "cta" }, el("a", { class: "btn primary", href: "/browse", text: t("goBrowse") }), el("a", { class: "btn", href: "/tonight", text: t("goTonight") }))));
+      return;
+    }
+    grid.style.display = "";
+    grid.replaceChildren(...list.map(card));
+  }
+  document.getElementById("sort").onchange = (e) => { st.sort = e.target.value; render(); };
+  document.getElementById("shuffle").onclick = shuffle;
+
+  // Backup and import (JSON of both lists).
+  document.getElementById("export").onclick = () => {
+    const blob = new Blob([JSON.stringify({ app: "cinemabox", v: 1, watch: my.list("watch"), seen: my.list("seen") }, null, 1)], { type: "application/json" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: "cinemabox-my-list.json" });
+    document.body.append(a); a.click(); a.remove();
+  };
+  document.getElementById("import").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const body = JSON.parse(await f.text());
+      const ok = (x) => x && (x.type === "movie" || x.type === "series") && /^(cbx_\d+|tt\d+)$/.test(String(x.id));
+      let n = 0;
+      for (const kind of ["watch", "seen"]) {
+        const cur = my.list(kind);
+        const keys = new Set(cur.map((x) => `${x.type}:${x.id}`));
+        for (const x of (Array.isArray(body[kind]) ? body[kind] : []).filter(ok)) if (!keys.has(`${x.type}:${x.id}`)) { cur.push(x); n++; }
+        my.set(kind, cur);
+      }
+      S.toast(t("imported", n));
+      render();
+    } catch { S.toast(t("badFile")); }
+    e.target.value = "";
+  };
+
+  // My List as a Nuvio row: the saved settings plus "my" (src/mylist.js).
+  const b64d = (s) => { const b = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4); return new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))); };
+  const b64e = (text) => { let bin = ""; for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  async function cbxIdOf(x) {
+    if (/^cbx_\d+$/.test(x.id)) return x.id;
+    if (x.cbx) return x.cbx;
+    const res = await fetch(`/api/title/${x.type}/${x.id}.json`).catch(() => null);
+    const body = res && res.ok ? await res.json().catch(() => null) : null;
+    if (body?.redirect) {
+      const list = my.list("watch");
+      const it = list.find((y) => y.type === x.type && y.id === x.id);
+      if (it) { it.cbx = body.redirect; my.set("watch", list); }
+      return body.redirect;
+    }
+    return null;
+  }
+  async function appSegment() {
+    const list = my.list("watch").slice(0, 100);
+    if (!list.length) { S.toast(t("noneForApp")); return null; }
+    S.toast(t("preparing"));
+    const ids = await Promise.all(list.map(cbxIdOf));
+    const token = list.map((x, i) => (ids[i] ? `${x.type === "movie" ? "m" : "s"}${ids[i].slice(4)}` : null)).filter(Boolean).join("-");
+    let raw = {};
+    const seg = S.config();
+    if (seg) { try { raw = JSON.parse(b64d(seg.slice(4))) || {}; } catch { raw = {}; } }
+    if (S.lang === "en" && !raw.ln) raw.ln = "en";
+    raw.my = token;
+    const out = `cfg_${b64e(JSON.stringify(raw))}`;
+    S.saveConfig(out);
+    return out;
+  }
+  document.getElementById("toApp").onclick = async () => { const seg = await appSegment(); if (seg) S.install(seg); };
+  document.getElementById("copyApp").onclick = async () => { const seg = await appSegment(); if (seg) S.copyText(S.manifestUrl(seg)); };
+
+  my.onChange(() => { stats(); });
+  S.onLang(render);
+  render();
+})();
+</script>
+</body>
+</html>

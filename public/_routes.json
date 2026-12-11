@@ -34,6 +34,13 @@
     "/site.css",
     "/site.js",
     "/home.css",
-    "/detail.css"
+    "/detail.css",
+    "/calendar",
+    "/calendar.html",
+    "/mylist",
+    "/mylist.html",
+    "/sw.js",
+    "/app.webmanifest",
+    "/icon-192.png"
   ]
 }

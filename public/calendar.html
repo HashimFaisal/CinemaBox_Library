@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>CinemaBox Library • التقويم</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .cal-days { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 10px; scrollbar-width: thin; }
+  .cal-day { flex: none; min-width: 74px; text-align: center; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 14px; padding: 8px 10px; cursor: pointer; }
+  .cal-day b { display: block; font-size: 1.25rem; line-height: 1.2; }
+  .cal-day span { font-size: .76rem; color: var(--muted); }
+  .cal-day i { display: block; font-style: normal; font-size: .7rem; color: var(--accent2); margin-top: 2px; }
+  .cal-day[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+  .cal-day[aria-pressed="true"] span, .cal-day[aria-pressed="true"] i { color: #fff; }
+  .cal-day.today { box-shadow: inset 0 0 0 2px var(--accent2); }
+  .cal-day.empty-day { opacity: .45; }
+  .cal-group { margin: 22px 0 8px; display: flex; align-items: baseline; gap: 10px; }
+  .cal-group h2 { margin: 0; font-size: 1.15rem; }
+  .cal-group small { color: var(--muted); }
+  .cal-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+  .ep { position: relative; display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; text-decoration: none; color: inherit; overflow: hidden; }
+  .ep:hover { border-color: #3a434d; }
+  .ep img { width: 92px; aspect-ratio: 2/3; object-fit: cover; border-radius: 10px; background: var(--card); }
+  .ep h3 { margin: 2px 0 4px; font-size: 1rem; line-height: 1.3; }
+  .ep .se { font-weight: 800; color: var(--accent2); font-size: .88rem; }
+  .ep .nm { color: #cfd6dd; font-size: .86rem; margin-top: 2px; }
+  .ep .net { color: var(--muted); font-size: .8rem; margin-top: 6px; }
+  .ep .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .ep .tags span { font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: var(--card2); border: 1px solid var(--line); }
+  .ep .tags .new { background: rgba(229,9,20,.18); border-color: rgba(229,9,20,.5); color: #ffb3b7; }
+  .ep .tags .fin { background: rgba(255,196,0,.12); border-color: rgba(255,196,0,.45); color: #ffe08a; }
+  .ep .tags .soon { background: rgba(61,220,132,.1); border-color: rgba(61,220,132,.4); color: #a8f0c6; }
+  .cal-note { color: var(--muted); font-size: .85rem; margin-top: 26px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <span class="kicker" data-t="kicker"></span>
+    <h1 data-t="title"></h1>
+    <p data-t="lead"></p>
+  </div>
+  <div class="cal-days" id="days"></div>
+  <div class="chips" id="filters"></div>
+  <div id="out"><div class="posters"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+  <p class="cal-note" data-t="note"></p>
+</main>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      kicker: "تقويم الحلقات", title: "التقويم", lead: "حلقات المسلسلات التي عُرضت هذا الأسبوع والقادمة خلال أسبوعين، يوماً بيوم.",
+      all: "كل الأيام", fAll: "الكل", fSoon: "القادمة", fAired: "عُرضت", fNew: "بدايات المواسم", fFin: "النهايات", fMine: "من قائمتي",
+      today: "اليوم", tomorrow: "غداً", yesterday: "أمس", count: (n) => `${n} حلقة`, se: (s, e) => `الموسم ${s} · الحلقة ${e}`,
+      tagNew: "بداية موسم", tagFin: "النهاية", tagSoon: "قريباً", none: "لا توجد حلقات في هذا الاختيار.", failed: "تعذّر تحميل التقويم. حاول مرة أخرى.",
+      note: "المواعيد من TMDB حسب تاريخ العرض الأصلي، وقد يتأخر توفّر الحلقة في التطبيق بضع ساعات.",
+    },
+    en: {
+      kicker: "Episode calendar", title: "Calendar", lead: "Series episodes that aired this week and the ones coming in the next two weeks, day by day.",
+      all: "All days", fAll: "All", fSoon: "Upcoming", fAired: "Aired", fNew: "Season premieres", fFin: "Finales", fMine: "From My List",
+      today: "Today", tomorrow: "Tomorrow", yesterday: "Yesterday", count: (n) => `${n} episode${n === 1 ? "" : "s"}`, se: (s, e) => `S${s} · E${e}`,
+      tagNew: "Premiere", tagFin: "Finale", tagSoon: "Soon", none: "No episodes for this choice.", failed: "Could not load the calendar. Try again.",
+      note: "Dates are from TMDB by original air date; an episode may take a few hours to appear in the app.",
+    },
+  });
+  const st = { day: "", filter: "all" };
+  let data = null;
+
+  const dayDate = (d) => new Date(`${d}T12:00:00Z`);
+  const shift = (d, n) => new Date(dayDate(d).getTime() + n * 86400000).toISOString().slice(0, 10);
+  function dayName(d) {
+    if (!data) return d;
+    if (d === data.today) return t("today");
+    if (d === shift(data.today, 1)) return t("tomorrow");
+    if (d === shift(data.today, -1)) return t("yesterday");
+    return dayDate(d).toLocaleDateString(S.lang === "ar" ? "ar" : "en", { weekday: "long" });
+  }
+  const short = (d) => dayDate(d).toLocaleDateString(S.lang === "ar" ? "ar" : "en", { weekday: "short" });
+  const full = (d) => dayDate(d).toLocaleDateString(S.lang === "ar" ? "ar" : "en", { day: "numeric", month: "long" });
+  const mine = () => new Set(S.my.list("watch").concat(S.my.list("seen")).flatMap((x) => [x.id, x.cbx].filter(Boolean)));
+
+  function keep(e) {
+    if (st.filter === "soon") return e.upcoming;
+    if (st.filter === "aired") return !e.upcoming;
+    if (st.filter === "new") return e.premiere;
+    if (st.filter === "fin") return e.finale;
+    if (st.filter === "mine") return mine().has(e.id);
+    return true;
+  }
+
+  function entry(e) {
+    const en = S.lang === "en";
+    const name = (en && e.en) || e.name || "";
+    const a = el("a", { class: "ep", href: `/title.html?type=series&id=${e.id}` },
+      el("img", { src: e.poster || "/logo.png", alt: "", loading: "lazy" }),
+      el("div", {},
+        e.season ? el("div", { class: "se", text: t("se", e.season, e.episode ?? "?") }) : null,
+        el("h3", { text: name, dir: "auto" }),
+        e.episodeName && !/^(الحلقة|Episode)\s*\d+$/i.test(e.episodeName) ? el("div", { class: "nm", dir: "auto", text: e.episodeName }) : null,
+        el("div", { class: "tags" },
+          e.premiere ? el("span", { class: "new", text: t("tagNew") }) : null,
+          e.finale ? el("span", { class: "fin", text: t("tagFin") }) : null,
+          e.upcoming ? el("span", { class: "soon", text: t("tagSoon") }) : null),
+        e.network ? el("div", { class: "net", text: e.network }) : null));
+    a.append(S.myButton({ type: "series", id: e.id, cbx: e.id, name: e.name || "", poster: e.poster, year: null, rating: null, genres: [] }));
+    return a;
+  }
+
+  function render() {
+    if (!data) return;
+    const daysNode = document.getElementById("days");
+    const all = [];
+    for (let d = data.from; d <= data.to; d = shift(d, 1)) all.push(d);
+    const byDay = new Map(data.days.map((x) => [x.date, x.items]));
+    const btn = (d) => {
+      const n = (byDay.get(d) || []).filter(keep).length;
+      return el("button", { type: "button", class: ["cal-day", d === data.today ? "today" : "", n ? "" : "empty-day"].join(" ").trim(), "aria-pressed": String(st.day === d), onclick: () => { st.day = st.day === d ? "" : d; render(); } },
+        el("span", { text: short(d) }), el("b", { text: String(dayDate(d).getUTCDate()) }), el("i", { text: n ? String(n) : "·" }));
+    };
+    daysNode.replaceChildren(el("button", { type: "button", class: "cal-day", "aria-pressed": String(!st.day), onclick: () => { st.day = ""; render(); } }, el("span", { text: "" }), el("b", { text: "∞", style: "font-size:1.1rem" }), el("i", { text: t("all") })), ...all.map(btn));
+    const chip = (k, v) => el("button", { class: "chipbtn", type: "button", "aria-pressed": String(st.filter === v), text: t(k), onclick: () => { st.filter = v; render(); } });
+    document.getElementById("filters").replaceChildren(chip("fAll", "all"), chip("fSoon", "soon"), chip("fAired", "aired"), chip("fNew", "new"), chip("fFin", "fin"), chip("fMine", "mine"));
+    const out = document.getElementById("out");
+    const days = (st.day ? [st.day] : data.days.map((x) => x.date).sort((a, b) => (a < data.today) - (b < data.today) || (a < data.today ? b.localeCompare(a) : a.localeCompare(b))));
+    const parts = [];
+    for (const d of days) {
+      const items = (byDay.get(d) || []).filter(keep);
+      if (!items.length) continue;
+      parts.push(el("div", { class: "cal-group" }, el("h2", { text: dayName(d) }), el("small", { text: `${full(d)} · ${t("count", items.length)}` })));
+      parts.push(el("div", { class: "cal-list" }, items.map(entry)));
+    }
+    out.replaceChildren(...(parts.length ? parts : [el("div", { class: "empty", style: "margin-top:16px", text: t("none") })]));
+  }
+
+  fetch("/api/calendar.json").then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((b) => {
+    data = b;
+    render();
+  }).catch(() => { document.getElementById("out").replaceChildren(el("div", { class: "empty", text: t("failed") })); });
+  S.onLang(render);
+  S.my.onChange(() => (st.filter === "mine" ? render() : null));
+})();
+</script>
+</body>
+</html>

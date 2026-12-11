@@ -87,8 +87,10 @@ section.panel { background: var(--panel); border: 1px solid var(--line); border-
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: #222831; border: 1px solid var(--line); color: var(--text); padding: 10px 16px; border-radius: 12px; transition: .2s; z-index: 60; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-@media (max-width: 920px) {
+@media (max-width: 1100px) {
   .nav { display: none; }
+  .dice { margin-inline-start: auto; }
+  .lang { margin-inline-start: 0 !important; }
   .menu-btn { display: grid; }
   .lang { margin-inline-start: auto; }
   .drawer.on { display: grid; gap: 4px; padding: 10px 18px 16px; border-bottom: 1px solid var(--line); background: rgba(11,13,16,.97); }
@@ -97,7 +99,8 @@ section.panel { background: var(--panel); border: 1px solid var(--line); border-
   .posters { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
   .strip { grid-auto-columns: 120px; }
 }
-@media (max-width: 420px) { .brand small { display: none; } }
+@media (max-width: 420px) { .brand small { display: none; } .top .wrap { gap: 8px; } .dice { width: 36px; height: 36px; } .lang button { padding: 4px 9px; } }
+@media (max-width: 370px) { .brand span { display: none; } }
 
 /* Sections */
 .sec { padding: 40px 0 6px; }
@@ -163,3 +166,23 @@ section.panel { background: var(--panel); border: 1px solid var(--line); border-
   .modal .bd { height: 160px; }
   .modal h3 { margin-top: 74px; font-size: 1.08rem; }
 }
+
+/* 3.31.0: My List, surprise, TV focus */
+.nav a { display: inline-flex; align-items: center; gap: 6px; }
+.nav-count { font-style: normal; font-size: .7rem; font-weight: 800; background: var(--accent); color: #fff; border-radius: 999px; min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; }
+.nav-count[hidden] { display: none; }
+.drawer a { display: flex; align-items: center; gap: 8px; }
+.dice { width: 38px; height: 38px; flex: none; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; display: grid; place-items: center; }
+.dice:hover { background: var(--card2); }
+.dice svg { width: 20px; height: 20px; }
+.my-btn { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 3; width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(10,12,15,.72); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .15s, background .15s; }
+.my-btn svg { width: 16px; height: 16px; }
+.my-btn.on { background: var(--accent); border-color: var(--accent); opacity: 1; }
+.poster:hover .my-btn, .poster:focus-within .my-btn, .poster:focus .my-btn { opacity: 1; }
+@media (hover: none) { .my-btn { opacity: 1; } }
+.poster .badge { z-index: 2; }
+.btn.my-big { display: inline-flex; align-items: center; gap: 8px; }
+.btn.my-big svg { width: 18px; height: 18px; }
+.btn.my-big.on { background: #1f2a22; border-color: #2f5d3a; color: #b9f3c8; }
+a:focus-visible, button:focus-visible, .poster:focus-visible, [tabindex="0"]:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 10px; }
+.poster:focus-visible { transform: scale(1.04); box-shadow: 0 0 0 3px var(--accent), 0 12px 30px rgba(0,0,0,.5); }
