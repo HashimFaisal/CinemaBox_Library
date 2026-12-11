@@ -5,6 +5,7 @@ import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
 import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
 import { withDatasetRating } from "./imdbdata.js";
+import { animeIds, applyAnimeIds } from "./anime.js";
 
 // CinemaBox includes the cast section only in uncached responses. Cast seen once is
 // remembered per show; when it is missing one uncached request is made. Shows
@@ -110,6 +111,13 @@ function applyDatasetRating(meta, rating) {
   if (rating) meta.imdbRating = String(rating.value);
 }
 
+// MyAnimeList / AniList / Kitsu / AniDB ids of an anime (anime.js).
+async function applyAnime(meta, record, type) {
+  const tmdb = record && !record.none ? record.ids?.tmdb : null;
+  if (!tmdb) return;
+  applyAnimeIds(meta, await animeIds(type, tmdb).catch(() => null));
+}
+
 export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null, ratingCheck = null, imdbRatings = null } = {}) {
   const showId = parseContentId(id);
   if (!showId) throw new NotFoundError("invalid_id");
@@ -131,6 +139,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     const record = withDatasetRating(stored, official);
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
     applyDatasetRating(meta, official);
+    await applyAnime(meta, record, "movie");
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
     const [posterKnown] = await Promise.all([imdbPoster(meta, imdbId, posterCheck), imdbRatingFallback(meta, record, "movie", imdbId, ratingCheck)]);
     return { meta, complete: !pending && posterKnown, hints: storeHints(record) };
@@ -160,6 +169,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   const record = withDatasetRating(stored, official);
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
   applyDatasetRating(meta, official);
+  await applyAnime(meta, record, "series");
   // Episodes without a picture show the series background (or the season
   // poster) instead of an empty frame.
   for (const v of meta.videos || []) if (!v.thumbnail && (meta.background || v.seasonPoster)) v.thumbnail = meta.background || v.seasonPoster;

@@ -189,6 +189,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/build-providers.mjs
+      # Anime ids (scripts/build-anime.mjs, src/anime.js), once a day.
+      - name: Restore anime ids
+        id: ancache
+        uses: actions/cache@v4
+        with:
+          path: public/an
+          key: anime-ids-v1-${{ steps.day.outputs.day }}
+          restore-keys: anime-ids-v1-
+      - name: Anime ids (once a day)
+        if: steps.ancache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/build-anime.mjs
       - name: Static home rows (free, unlimited)
         env:
           CBX_BASE: https://cinemabox-library.pages.dev

@@ -11,6 +11,15 @@
 import { PAGE_SIZE } from "./config.js";
 
 export const PROVIDER_REGIONS = ["SA", "AE"];
+// "Episodes this week" row, built by the same script.
+export const WEEK_KEY = "week";
+export const WEEK_DAYS = 7;
+
+// { from, to } YYYY-MM-DD: the last WEEK_DAYS days up to today (UTC).
+export function weekWindow(now = new Date()) {
+  const day = (d) => new Date(d).toISOString().slice(0, 10);
+  return { from: day(now.getTime() - (WEEK_DAYS - 1) * 86400e3), to: day(now) };
+}
 export const PROVIDER_MAX = 400;
 
 // names: TMDB provider_name values seen for the service (matched case-insensitively).
