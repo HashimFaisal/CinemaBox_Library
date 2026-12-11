@@ -17,12 +17,23 @@
     "/person",
     "/tonight.html",
     "/tonight",
+    "/qrcode.js",
     "/meta.css",
     "/meta-common.js",
     "/setup",
     "/setup.html",
     "/status",
     "/status.html",
-    "/nuvio-collections.json"
+    "/nuvio-collections.json",
+    "/browse",
+    "/browse.html",
+    "/install",
+    "/install.html",
+    "/help",
+    "/help.html",
+    "/site.css",
+    "/site.js",
+    "/home.css",
+    "/detail.css"
   ]
 }

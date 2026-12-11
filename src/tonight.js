@@ -14,27 +14,27 @@ export const TONIGHT_KEY = "tonight";
 export const TONIGHT_TOP = 12;
 
 export const MOODS = [
-  { id: "happy", label: "أريد أن أضحك", want: "وتريد أن تضحك", need: ["comedy"],
+  { id: "happy", label: "أريد أن أضحك", en: "I want to laugh", want: "وتريد أن تضحك", wantEn: "want to laugh", need: ["comedy"],
     weights: { comedy: 3, family: 1, romance: 0.8, music: 0.8, adventure: 0.5 }, avoid: ["horror", "war"], minus: { crime: -1.5, thriller: -1, drama: -0.5 } },
-  { id: "sad", label: "مزاجي حزين", want: "ومزاجك حزين وتحتاج شيئاً دافئاً يرفع معنوياتك", need: ["family", "romance", "comedy"],
+  { id: "sad", label: "مزاجي حزين", en: "Feeling sad", want: "ومزاجك حزين وتحتاج شيئاً دافئاً يرفع معنوياتك", wantEn: "need something warm to lift your mood", need: ["family", "romance", "comedy"],
     weights: { family: 2, romance: 2, comedy: 1.5, drama: 1.2, music: 1 }, avoid: ["horror", "war", "crime"], minus: { thriller: -2 }, calm: true },
-  { id: "bored", label: "أشعر بالملل", want: "وتشعر بالملل وتريد شيئاً يشدّك", need: ["thriller", "mystery", "scifi", "adventure", "crime"],
+  { id: "bored", label: "أشعر بالملل", en: "Feeling bored", want: "وتشعر بالملل وتريد شيئاً يشدّك", wantEn: "want something gripping", need: ["thriller", "mystery", "scifi", "adventure", "crime"],
     weights: { thriller: 2.5, mystery: 2.5, scifi: 2, adventure: 1.5, crime: 1.5, fantasy: 1 }, avoid: [], minus: { romance: -1, documentary: -3 } },
-  { id: "action", label: "أريد أكشن", want: "وتريد أكشن وحماساً", need: ["action"],
+  { id: "action", label: "أريد أكشن", en: "I want action", want: "وتريد أكشن وحماساً", wantEn: "want action and thrills", need: ["action"],
     weights: { action: 3, adventure: 1.5, war: 1, scifi: 1, thriller: 1 }, avoid: [], minus: { documentary: -3 } },
 ];
 // Tonight's pick with no choice (home row): any mood.
 export const ANY_MOOD = { id: "any", label: "أي شيء", want: "", need: [], weights: { drama: 0.5, comedy: 0.5, thriller: 0.5, adventure: 0.5 }, avoid: [], minus: { documentary: -2 } };
 
 export const TIMES = [
-  { id: "1h", min: 60, label: "ساعة", have: "ساعة واحدة" },
-  { id: "2h", min: 120, label: "ساعتان", have: "ساعتين" },
-  { id: "3h", min: 180, label: "3 ساعات", have: "3 ساعات" },
+  { id: "1h", min: 60, label: "ساعة", en: "1 hour", have: "ساعة واحدة" },
+  { id: "2h", min: 120, label: "ساعتان", en: "2 hours", have: "ساعتين" },
+  { id: "3h", min: 180, label: "3 ساعات", en: "3 hours", have: "3 ساعات" },
 ];
 export const COMPANY = [
-  { id: "alone", label: "وحدي", phrase: "وحدك" },
-  { id: "family", label: "مع العائلة", phrase: "مع العائلة" },
-  { id: "friends", label: "مع الأصدقاء", phrase: "مع أصدقائك" },
+  { id: "alone", label: "وحدي", en: "Alone", phrase: "وحدك", phraseEn: "" },
+  { id: "family", label: "مع العائلة", en: "With family", phrase: "مع العائلة", phraseEn: "with your family" },
+  { id: "friends", label: "مع الأصدقاء", en: "With friends", phrase: "مع أصدقائك", phraseEn: "with your friends" },
 ];
 
 // TMDB genre names (Arabic first, English for titles without Arabic) -> keys.
@@ -78,7 +78,7 @@ export const GENRE_WORD = {
 
 // ---- Arabic wording ---------------------------------------------------------
 
-const minutesWord = (m) => (m >= 3 && m <= 10 ? `${m} دقائق` : `${m} دقيقة`);
+const minutesWord = (m) => (m === 1 ? "دقيقة واحدة" : m === 2 ? "دقيقتان" : m >= 3 && m <= 10 ? `${m} دقائق` : `${m} دقيقة`);
 const hoursWord = (h) => (h === 1 ? "ساعة" : h === 2 ? "ساعتان" : h <= 10 ? `${h} ساعات` : `${h} ساعة`);
 // 110 -> "ساعة و50 دقيقة", 120 -> "ساعتان", 45 -> "45 دقيقة"
 export function duration(minutes) {
@@ -90,6 +90,8 @@ export function duration(minutes) {
   return m ? `${hoursWord(h)} و${minutesWord(m)}` : hoursWord(h);
 }
 const episodesWord = (k) => (k === 1 ? "حلقة واحدة" : k === 2 ? "حلقتان" : k <= 10 ? `${k} حلقات` : `${k} حلقة`);
+// Object form ("لمشاهدة حلقتين").
+const episodesObject = (k) => (k === 1 ? "حلقة واحدة" : k === 2 ? "حلقتين" : k <= 10 ? `${k} حلقات` : `${k} حلقة`);
 
 // ---- Choices ------------------------------------------------------------------
 
@@ -106,16 +108,21 @@ export function parseChoice({ mood, time, with: company } = {}) {
 
 // The catalog filter of Nuvio: one option per choice ("أريد أن أضحك · ساعتان · مع العائلة").
 export const SEP = " · ";
-export function choiceLabel(c) {
-  return [c.mood.label, c.time.label, c.company.label].join(SEP);
+export function choiceLabel(c, lang = "ar") {
+  const k = lang === "en" ? "en" : "label";
+  return [c.mood[k], c.time[k], c.company[k]].join(SEP);
 }
-export const TONIGHT_OPTIONS = MOODS.flatMap((mood) => TIMES.flatMap((time) => COMPANY.map((company) => choiceLabel({ mood, time, company }))));
+const allChoices = () => MOODS.flatMap((mood) => TIMES.flatMap((time) => COMPANY.map((company) => ({ mood, time, company }))));
+export const TONIGHT_OPTIONS = allChoices().map((c) => choiceLabel(c));
+// English names of the rows (settings "ln": "en", i18n.js).
+export const TONIGHT_OPTIONS_EN = allChoices().map((c) => choiceLabel(c, "en"));
 export function choiceOfLabel(label) {
   const parts = String(label || "").split(SEP).map((s) => s.trim());
   if (parts.length !== 3) return null;
-  const mood = MOODS.find((m) => m.label === parts[0]);
-  const time = TIMES.find((t) => t.label === parts[1]);
-  const company = COMPANY.find((c) => c.label === parts[2]);
+  const is = (x, p) => x.label === p || x.en === p;
+  const mood = MOODS.find((m) => is(m, parts[0]));
+  const time = TIMES.find((t) => is(t, parts[1]));
+  const company = COMPANY.find((c) => is(c, parts[2]));
   return mood && time && company ? { mood, time, company } : null;
 }
 
@@ -202,12 +209,39 @@ export function reasonOf(it, choice, fit) {
   let what;
   if (it.t === "m") what = `هذا فيلم${g ? ` ${g}` : ""} مدته ${duration(it.r)}`;
   else if (fit.whole) what = `هذا مسلسل قصير${g ? ` ${g}` : ""} تشاهده كاملاً الليلة (${episodesWord(fit.episodes)}، ${duration(fit.total)})`;
-  else what = `هذا مسلسل${g ? ` ${g}` : ""} مدة حلقته ${minutesWord(Math.round(it.r))}، فيكفي وقتك لـ${episodesWord(Math.max(1, fit.episodes))} الليلة`;
+  else what = `هذا مسلسل${g ? ` ${g}` : ""} مدة حلقته ${minutesWord(Math.round(it.r))}، ويكفي وقتك لمشاهدة ${episodesObject(Math.max(1, fit.episodes))} الليلة`;
   const extra = [];
   if (company.id === "family") extra.push(it.a !== null && it.a !== undefined ? `ومناسب للعائلة (${Number(it.a) === 0 ? "لكل الأعمار" : `+${it.a}`})` : "ومناسب للعائلة");
   if (company.id === "friends" && Number(it.v) >= 200000) extra.push("ومن أشهر الأعمال لتشاهدوه معاً");
   const rating = Number(it.i) ? ` تقييمه ${Number(it.i).toFixed(1)} على IMDb.` : "";
   return `${head}، ${what}${extra.length ? `، ${extra.join("، ")}` : ""}.${rating}`;
+}
+
+// English reason of the website (3.30.0): the same facts as reasonOf.
+const GENRE_EN = { comedy: "comedy", animation: "animated", family: "family", romance: "romance", drama: "drama", action: "action", adventure: "adventure", thriller: "thriller", mystery: "mystery", crime: "crime", horror: "horror", scifi: "sci-fi", fantasy: "fantasy", war: "war", history: "history", music: "music", documentary: "documentary" };
+export function durationEn(minutes) {
+  const n = Math.round(Number(minutes) || 0);
+  if (n <= 0) return "";
+  const h = Math.floor(n / 60);
+  const m = n % 60;
+  return [h ? `${h}h` : "", m ? `${m}m` : ""].filter(Boolean).join(" ");
+}
+export function reasonOfEn(it, choice, fit) {
+  const { mood, time, company } = choice;
+  const ranked = Object.entries(mood.weights).filter(([k]) => has(it, k)).sort((a, b) => b[1] - a[1]);
+  const key = ranked[0]?.[0] || it.g.find((k) => GENRE_EN[k]);
+  const g = key ? GENRE_EN[key] : "";
+  const head = `You have ${time.en.toLowerCase()}${mood.wantEn ? ` and ${mood.wantEn}` : ""}${company.phraseEn ? ` ${company.phraseEn}` : ""}`;
+  const eps = (k) => (k === 1 ? "1 episode" : `${k} episodes`);
+  let what;
+  if (it.t === "m") what = `this is a${/^[aeiou]/.test(g) ? "n" : ""} ${g ? `${g} ` : ""}movie that runs ${durationEn(it.r)}`;
+  else if (fit.whole) what = `this is a short ${g ? `${g} ` : ""}series you can finish tonight (${eps(fit.episodes)}, ${durationEn(fit.total)})`;
+  else what = `this is a${/^[aeiou]/.test(g) ? "n" : ""} ${g ? `${g} ` : ""}series with ${Math.round(it.r)}-minute episodes, so you can watch ${eps(Math.max(1, fit.episodes))} tonight`;
+  const extra = [];
+  if (company.id === "family") extra.push(it.a !== null && it.a !== undefined ? `and it is family-friendly (${Number(it.a) === 0 ? "all ages" : `${it.a}+`})` : "and it is family-friendly");
+  if (company.id === "friends" && Number(it.v) >= 200000) extra.push("and it is one of the most popular picks to watch together");
+  const rating = Number(it.i) ? ` Rated ${Number(it.i).toFixed(1)} on IMDb.` : "";
+  return `${head}, so ${what}${extra.length ? `, ${extra.join(", ")}` : ""}.${rating}`;
 }
 
 // ---- Picking ------------------------------------------------------------------
@@ -246,7 +280,7 @@ export function pickTonight(items, choice, { n = 0, now = new Date() } = {}) {
   const key = `${dayKey(now)}|${choice.mood.id}|${choice.time.id}|${choice.company.id}`;
   const step = Number.isInteger(Number(n)) && Number(n) > 0 ? Number(n) : 0;
   const { it, fit } = ranked[(hash(key) + step) % ranked.length];
-  return { item: it, reason: reasonOf(it, choice, fit), choice, options: ranked.length };
+  return { item: it, reason: reasonOf(it, choice, fit), reasonEn: reasonOfEn(it, choice, fit), choice, options: ranked.length };
 }
 
 export async function loadTonight() {
@@ -301,10 +335,14 @@ export function tonightAnswer(items, query, now = new Date()) {
       poster: it.p ? (String(it.p).startsWith("http") ? it.p : `https://image.tmdb.org/t/p/w500${it.p}`) : null,
       runtime: it.r || null, episodes: it.e || null, age: it.a ?? null,
       genres: (it.g || []).map((k) => GENRE_WORD[k]).filter(Boolean),
+      genresEn: (it.g || []).map((k) => GENRE_EN[k]).filter(Boolean).map((g) => g[0].toUpperCase() + g.slice(1)),
       imdb: it.i || null, votes: it.v || null,
       reason: got.reason,
+      reasonEn: got.reasonEn,
       page: `/title.html?type=${type}&id=${id}`,
-      app: `stremio:///detail/${type}/${id}`,
+      // Nuvio deep link (nuvio.tv/docs/deep-links); stremio:// for Stremio.
+      app: `nuvio://detail/${type}/${id}`,
+      stremio: `stremio:///detail/${type}/${id}`,
     },
   };
 }

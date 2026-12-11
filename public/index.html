@@ -1,19 +1,246 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CinemaBox Library</title>
-  <style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.7}code{background:#eee;padding:2px 6px;border-radius:4px;direction:ltr;display:inline-block}</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="CinemaBox Library: مكتبة أفلام ومسلسلات عالمية لتطبيق Nuvio، بالعربية والإنجليزية.">
+<title>CinemaBox Library • مكتبة الأفلام والمسلسلات لتطبيق Nuvio</title>
+<link rel="icon" href="/logo.png">
+<link rel="preconnect" href="https://wsrv.nl">
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/home.css">
 </head>
 <body>
-  <h1>CinemaBox Library</h1>
-  <p>إضافة كتالوج وبيانات (أفلام ومسلسلات) من CinemaBox لتطبيق Nuvio.</p>
-  <p>للتثبيت في Nuvio: الإضافات ← إضافة رابط، ثم ألصق:</p>
-  <p><code id="m">/manifest.json</code></p>
-  <p>مجموعات Nuvio جاهزة (اكتشف، منصات البث، عربي، عالمي، حسب النوع، أنمي وعائلة، مختارات): نزّل <a href="/nuvio-collections.json" download>nuvio-collections.json</a> ثم افتح nuvio.tv ← الحساب ← Collections ← Import.</p>
-  <p><a href="/tonight"><b>ماذا أشاهد الليلة؟</b></a> اختر مزاجك ووقتك ومع من ستشاهد، ونقترح عليك عملاً واحداً مع سبب اختياره.</p>
-  <p><a href="/sync">مزامنة مواسم المسلسلات</a> (افتحها من شبكة عراقية) · <a href="/manifest.json">manifest.json</a> · <a href="/health">health</a></p>
-  <script>document.getElementById('m').textContent = location.origin + '/manifest.json';</script>
+<section class="h-hero" id="hero">
+  <div class="h-slides" id="slides"></div>
+  <div class="wrap h-body">
+    <div class="h-brand"><img src="/logo.png" alt=""><span>CinemaBox Library</span><em data-t="forNuvio"></em></div>
+    <div id="slideInfo" class="h-info">
+      <h1 data-t="heroTitle"></h1>
+      <p class="lead" data-t="heroLead"></p>
+    </div>
+    <div class="cta">
+      <a class="btn primary lg" href="/install" id="heroInstall"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg><span data-t="install"></span></a>
+      <a class="btn lg" id="heroMore" href="/browse"><span data-t="browseAll"></span></a>
+    </div>
+    <div class="h-dots" id="dots"></div>
+  </div>
+</section>
+
+<main>
+  <section class="wrap h-tonight" id="tonight">
+    <div class="tn-card">
+      <div class="tn-text">
+        <span class="kicker" data-t="tonightKicker"></span>
+        <h2 data-t="tonightTitle"></h2>
+        <p data-t="tonightLead"></p>
+        <div class="tn-moods" id="moods"></div>
+      </div>
+      <a class="tn-pick" id="pick" href="/tonight" hidden></a>
+    </div>
+  </section>
+
+  <div id="rows"></div>
+
+  <section class="wrap sec" id="features">
+    <div class="sec-head"><div><h2 data-t="featTitle"></h2><p data-t="featLead"></p></div></div>
+    <div class="features" id="featGrid"></div>
+  </section>
+
+  <section class="wrap sec">
+    <div class="banner" id="installBanner">
+      <span class="kicker" data-t="readyKicker"></span>
+      <h2 data-t="readyTitle"></h2>
+      <p data-t="readyLead"></p>
+      <div class="cta">
+        <button class="btn primary lg" type="button" id="oneTap"><span data-t="oneTap"></span></button>
+        <a class="btn lg" href="/setup" data-t="customize"></a>
+        <a class="btn ghost lg" href="/help" data-t="howTo"></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      forNuvio: "إضافة لتطبيق Nuvio", heroTitle: "كل الأفلام والمسلسلات، بالعربية، في مكان واحد", heroLead: "أكثر من 30 صفاً جاهزاً: الأكثر رواجاً، Netflix، شاهد، الأعلى تقييماً على IMDb، الحلقات الجديدة، وماذا أشاهد الليلة، مع أسماء وقصص بالعربية.",
+      install: "ثبّت في Nuvio", browseAll: "تصفّح المكتبة", details: "التفاصيل", openNuvio: "افتح في Nuvio", seeAll: "عرض الكل",
+      tonightKicker: "جديد", tonightTitle: "ماذا أشاهد الليلة؟", tonightLead: "اختر مزاجك، ونقترح عليك عملاً أجنبياً واحداً يناسب وقتك ومن معك، مع سبب اختياره.", tonightPick: "اقتراح الليلة", tryIt: "جرّبها الآن",
+      moodHappy: "أريد أن أضحك", moodSad: "مزاجي حزين", moodBored: "أشعر بالملل", moodAction: "أريد أكشن",
+      featTitle: "كل ما تحتاجه مكتبة عالمية", featLead: "ميزات تجدها في Netflix وTMDB وTrakt، داخل Nuvio وبالعربية.",
+      readyKicker: "التثبيت بضغطة", readyTitle: "جاهز؟ ثبّت CinemaBox الآن", readyLead: "اضغط الزر من هاتفك أو جهاز التلفاز وسيفتح Nuvio ويضيف المكتبة مباشرة. أو خصّص صفوفك أولاً ثم ثبّت.",
+      oneTap: "ثبّت بضغطة واحدة", customize: "خصّص الصفوف", howTo: "طريقة التثبيت",
+      f1: ["ماذا أشاهد الليلة؟", "اقتراح واحد ذكي حسب مزاجك ووقتك ومن معك، مع سبب واضح."],
+      f2: ["Netflix وشاهد", "صفوف لما يُعرض الآن على Netflix وشاهد وباقي المنصات في الخليج."],
+      f3: ["تقييمات IMDb وTMDB", "تقييم IMDb وعدد المصوّتين، وTMDB وRotten Tomatoes وMetacritic."],
+      f4: ["إعلانات رسمية", "إعلانات YouTube الرسمية للعمل، بالعربية أولاً ثم الإنجليزية."],
+      f5: ["أين تشاهده", "المنصات المتاحة في السعودية والإمارات: اشتراك، مجاني، إيجار أو شراء."],
+      f6: ["الحلقات القادمة", "موعد الحلقة القادمة وصفوف الحلقات الجديدة والقادمة هذا الأسبوع."],
+      f7: ["أعمال مشابهة", "اقتراحات مشابهة لكل فيلم ومسلسل من داخل المكتبة."],
+      f8: ["صفحات الممثلين", "سيرة كل ممثل ومخرج وكل أعماله، وما يتوفر منها في المكتبة."],
+      f9: ["سلاسل الأفلام", "أجزاء السلسلة بالترتيب، وصفوف المجموعات الجاهزة لـ Nuvio."],
+      f10: ["تصنيف عمري", "دليل العمر والتصنيف الخليجي وتحذيرات المحتوى لكل عمل."],
+      f11: ["عربي وإنجليزي", "أسماء الصفوف والقصص بالعربية أو بالإنجليزية حسب اختيارك."],
+      f12: ["تخصيص كامل", "رتّب الصفوف بالسحب، أخفِ ما لا تريده، أضف قوائم TMDB، وثبّت برمز QR."],
+    },
+    en: {
+      forNuvio: "Add-on for Nuvio", heroTitle: "Every movie and series, in one place", heroLead: "30+ ready rows: Trending, Netflix, Shahid, IMDb Top Rated, new episodes and What to Watch Tonight, with Arabic or English names and stories.",
+      install: "Install in Nuvio", browseAll: "Browse the library", details: "Details", openNuvio: "Open in Nuvio", seeAll: "See all",
+      tonightKicker: "New", tonightTitle: "What to Watch Tonight?", tonightLead: "Pick your mood and we suggest one foreign title that fits your time and company, with the reason why.", tonightPick: "Tonight's pick", tryIt: "Try it now",
+      moodHappy: "I want to laugh", moodSad: "Feeling sad", moodBored: "Feeling bored", moodAction: "I want action",
+      featTitle: "Everything a world-class library has", featLead: "Features you know from Netflix, TMDB and Trakt, right inside Nuvio.",
+      readyKicker: "One-tap install", readyTitle: "Ready? Install CinemaBox now", readyLead: "Tap the button on your phone or TV and Nuvio opens and adds the library. Or customize your rows first.",
+      oneTap: "Install in one tap", customize: "Customize rows", howTo: "How to install",
+      f1: ["What to Watch Tonight", "One smart pick for your mood, time and company, with a clear reason."],
+      f2: ["Netflix and Shahid", "Rows of what is on Netflix, Shahid and other services in the Gulf right now."],
+      f3: ["IMDb and TMDB ratings", "IMDb rating and votes, plus TMDB, Rotten Tomatoes and Metacritic."],
+      f4: ["Official trailers", "Official YouTube trailers of every title."],
+      f5: ["Where to watch", "Services in Saudi Arabia and the UAE: subscription, free, rent or buy."],
+      f6: ["Upcoming episodes", "Next episode dates, plus new and upcoming episodes this week."],
+      f7: ["Similar titles", "Similar picks for every movie and series from the library."],
+      f8: ["Actor pages", "Biography and full filmography of every actor and director."],
+      f9: ["Collections", "Franchise parts in order, plus ready Nuvio collections."],
+      f10: ["Age guide", "Age rating, Gulf certification and content notes."],
+      f11: ["Arabic and English", "Row names and stories in Arabic or English, your choice."],
+      f12: ["Fully yours", "Drag to reorder rows, hide any row, add TMDB lists, install by QR code."],
+    },
+  });
+
+  const ICONS = {
+    f1: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
+    f2: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    f3: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    f4: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/>',
+    f5: '<circle cx="12" cy="11" r="3"/><path d="M12 21s-7-6-7-11a7 7 0 1114 0c0 5-7 11-7 11z"/>',
+    f6: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    f7: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    f8: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+    f9: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+    f10: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/>',
+    f11: '<path d="M4 5h8M8 3v2m-2 0c0 4 3 7 6 8M10 5c0 4-3 7-6 8M13 21l4-10 4 10m-6.5-4h5"/>',
+    f12: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  };
+  const FEAT_LINKS = { f1: "/tonight", f2: "/browse?row=on-netflix", f3: "/browse?row=top-imdb-movies", f6: "/browse?row=new-episodes", f8: "/browse?tab=people", f11: "/setup", f12: "/setup" };
+  const ROWS = ["trending", "on-netflix", "on-shahid", "top-imdb-movies", "top-imdb-series", "latest-movies", "latest-series", "new-episodes", "recently-added"];
+  let homerows = [];
+  let slides = [];
+  let current = 0;
+  let timer = null;
+
+  function renderFeatures() {
+    document.getElementById("featGrid").replaceChildren(...Object.keys(ICONS).map((k) => {
+      const [title, text] = t(k);
+      return el(FEAT_LINKS[k] ? "a" : "div", { class: "feature", href: FEAT_LINKS[k] || null },
+        el("div", { class: "ico", html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>` }),
+        el("h3", { text: title }), el("p", { text: text }));
+    }));
+    const moods = [["happy", "moodHappy"], ["sad", "moodSad"], ["bored", "moodBored"], ["action", "moodAction"]];
+    document.getElementById("moods").replaceChildren(...moods.map(([m, k]) => el("a", { class: "chipbtn", href: `/tonight?mood=${m}`, text: t(k) })),
+      el("a", { class: "btn primary sm", href: "/tonight", text: t("tryIt") }));
+  }
+
+  // Hero: the trending titles with a landscape picture, one after another.
+  function showSlide(i) {
+    if (!slides.length) return;
+    current = (i + slides.length) % slides.length;
+    const layers = document.querySelectorAll(".h-slide");
+    layers.forEach((n, j) => n.classList.toggle("on", j === current));
+    const m = slides[current];
+    const type = m.type === "series" ? "series" : "movie";
+    const genres = Array.isArray(m.genres) ? m.genres.slice(0, 3) : [];
+    document.getElementById("slideInfo").replaceChildren(
+      el("div", { class: "h-meta" },
+        el("span", { class: "h-tag", text: t(type) }),
+        m.imdbRating && Number(m.imdbRating) > 0 ? el("span", { class: "h-imdb" }, el("b", { text: "IMDb" }), String(m.imdbRating)) : null,
+        m.releaseInfo ? el("span", { text: String(m.releaseInfo) }) : null,
+        genres.length ? el("span", { text: genres.join(" · ") }) : null),
+      m.logo && !/albox|cinemabox/i.test(m.logo) ? el("img", { class: "h-logo", src: m.logo, alt: m.name || "" }) : el("h1", { dir: "auto", text: m.name || "" }),
+      el("p", { class: "lead", dir: "auto", text: String(m.description || "").slice(0, 240) }));
+    const more = document.getElementById("heroMore");
+    more.href = `/title.html?type=${type}&id=${encodeURIComponent(m.id)}`;
+    more.firstElementChild.removeAttribute("data-t");
+    more.firstElementChild.textContent = t("details");
+    for (const [j, d] of [...document.getElementById("dots").children].entries()) d.setAttribute("aria-current", String(j === current));
+    clearTimeout(timer);
+    timer = setTimeout(() => showSlide(current + 1), 7000);
+  }
+  async function loadHero() {
+    try {
+      const metas = await S.catalog("movie", "cbx-trending");
+      slides = metas.filter((m) => m.background && m.name).slice(0, 7);
+    } catch { slides = []; }
+    if (!slides.length) return;
+    const box = document.getElementById("slides");
+    box.replaceChildren(...slides.map((m, i) => {
+      const n = el("div", { class: "h-slide" });
+      const src = String(m.background);
+      if (i === 0) n.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+      else setTimeout(() => { n.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`; }, 1500 + i * 300);
+      return n;
+    }));
+    document.getElementById("dots").replaceChildren(...slides.map((m, i) => el("button", { type: "button", "aria-label": m.name || String(i + 1), onclick: () => showSlide(i) })));
+    showSlide(0);
+  }
+
+  async function loadPick() {
+    try {
+      const res = await fetch("/api/tonight.json?mood=any&time=2h&with=alone");
+      const body = await res.json();
+      const p = body && body.pick;
+      if (!p) return;
+      const a = document.getElementById("pick");
+      a.href = p.page || "/tonight";
+      a.replaceChildren(
+        el("img", { src: p.poster || "/logo.png", alt: p.name || "" }),
+        el("div", {}, el("span", { class: "kicker", "data-t": "tonightPick", text: t("tonightPick") }), el("b", { dir: "auto", text: p.name || "" }),
+          el("small", { text: [p.year, p.imdb ? `IMDb ${p.imdb}` : null].filter(Boolean).join(" · ") }), el("p", { dir: "auto", text: p.reason || "" })));
+      a.hidden = false;
+    } catch {}
+  }
+
+  function rowSection(row) {
+    const strip = el("div", { class: "strip" }, Array.from({ length: 8 }, () => el("div", { class: "skel" })));
+    const sec = el("section", { class: "wrap sec row-sec", "data-row": row.id },
+      el("div", { class: "sec-head" }, el("h2", { text: S.lang === "en" ? row.nameEn || row.name : row.name }), el("a", { href: `/browse?row=${row.id}`, text: t("seeAll") })),
+      strip);
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      S.catalog(row.type, `cbx-${row.id}`).then((metas) => {
+        if (!metas.length) return sec.remove();
+        strip.replaceChildren(...metas.slice(0, 24).map((m) => S.poster(m)));
+      }).catch(() => sec.remove());
+    }, { rootMargin: "400px" });
+    io.observe(sec);
+    return sec;
+  }
+  function renderRows() {
+    const box = document.getElementById("rows");
+    const byId = new Map(homerows.map((r) => [r.id, r]));
+    const list = ROWS.map((id) => byId.get(id)).filter(Boolean);
+    if (box.children.length) {
+      for (const sec of box.children) {
+        const r = byId.get(sec.dataset.row);
+        if (r) sec.querySelector("h2").textContent = S.lang === "en" ? r.nameEn || r.name : r.name;
+      }
+      return;
+    }
+    box.replaceChildren(...list.map(rowSection));
+  }
+
+  document.getElementById("oneTap").onclick = () => S.install();
+  S.onLang(() => { renderFeatures(); renderRows(); if (slides.length) showSlide(current); });
+  fetch("/_cbx/homerows.json").then((r) => r.json()).then((b) => { homerows = (b && b.rows) || []; renderRows(); }).catch(() => {});
+  loadHero();
+  loadPick();
+})();
+</script>
 </body>
 </html>

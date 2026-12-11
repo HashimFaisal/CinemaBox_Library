@@ -10,9 +10,10 @@ import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
 import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
-import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, ROW_ALL_EN, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
-import { loadTonight, TONIGHT_OPTIONS, tonightAnswer } from "./tonight.js";
+import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer } from "./tonight.js";
+import { catalogNameEn, EN_DESCRIPTION } from "./i18n.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
@@ -47,14 +48,19 @@ const CORS = {
 export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG } = {}) {
   const homeCatalog = ({ def: c, hidden }) => {
     const extra = [];
+    const en = config.lang === "en";
+    const all = en ? ROW_ALL_EN : ROW_ALL;
     // "ماذا أشاهد الليلة؟": the filter is the user's mood, time and company.
-    if (c.kind === "tonight") return { type: c.type, id: c.id, name: c.name, extra: [{ name: "genre", isRequired: Boolean(hidden), options: hidden ? [ROW_ALL, ...TONIGHT_OPTIONS] : TONIGHT_OPTIONS }, { name: "skip", isRequired: false }] };
+    if (c.kind === "tonight") {
+      const options = en ? TONIGHT_OPTIONS_EN : TONIGHT_OPTIONS;
+      return { type: c.type, id: c.id, name: c.name, extra: [{ name: "genre", isRequired: Boolean(hidden), options: hidden ? [all, ...options] : options }, { name: "skip", isRequired: false }] };
+    }
     const genres = config.genreFilter && rowHasGenreFilter(c);
     // A row taken off the home screen stays in Discover: a required filter
     // keeps it off the home screen ("الكل" = the whole row).
-    if (hidden) extra.push({ name: "genre", isRequired: true, options: [ROW_ALL, ...(genres ? rowGenreLabels(c.type) : [])] });
+    if (hidden) extra.push({ name: "genre", isRequired: true, options: [all, ...(genres ? rowGenreLabels(c.type, config.lang) : [])] });
     // Optional genre filter of the row (catalogs.js rowGenreSlice).
-    else if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type) });
+    else if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type, config.lang) });
     if (c.paged) extra.push({ name: "skip", isRequired: false });
     // No search extra: the search screen is one flat list (cbx-search).
     // Row search (catalogs.js sectionSearch) still answers older manifests.
@@ -86,12 +92,15 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     // off every home screen; needs TMDB.
     ...(imdb ? SIMILAR_CATALOGS.map((c) => ({ type: c.type, id: c.id, name: c.name, extra: [{ name: "similar", isRequired: true }], showInHome: false })) : []),
   ];
+  // Row names in English (settings "ln": "en", i18n.js); custom lists keep
+  // the name the user gave them.
+  if (config.lang === "en") for (const c of catalogs) c.name = catalogNameEn(c) || c.name;
 
   const manifest = {
     id: "tv.hashimfaisal.cinemabox.library",
     version: ADDON_VERSION,
     name: "CinemaBox Library",
-    description: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio: واجهة رئيسية منظّمة، تصفّح حسب النوع والمنشأ والسنة والمجموعات، وبحث. الأعمال الموثّقة تُنشر بمعرّفات IMDb/TMDB فتعمل معها إضافات الترجمة والمصادر الأخرى، ويبقى التشغيل المباشر عبر إضافة CinemaBox.",
+    description: config.lang === "en" ? EN_DESCRIPTION : "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio: واجهة رئيسية منظّمة، تصفّح حسب النوع والمنشأ والسنة والمجموعات، وبحث. الأعمال الموثّقة تُنشر بمعرّفات IMDb/TMDB فتعمل معها إضافات الترجمة والمصادر الأخرى، ويبقى التشغيل المباشر عبر إضافة CinemaBox.",
     types: ["movie", "series"],
     idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX],
     resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }],
@@ -821,7 +830,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     // Home rows for the settings page (public/setup.html).
     if (parts.length === 2 && parts[0] === "_cbx" && parts[1] === "homerows.json") {
-      const rows = HOME_CATALOGS.map((c) => ({ id: c.id.replace(/^cbx-/, ""), name: c.name, type: c.type, genreFilter: rowHasGenreFilter(c) }));
+      const rows = HOME_CATALOGS.map((c) => ({ id: c.id.replace(/^cbx-/, ""), name: c.name, nameEn: catalogNameEn(c), type: c.type, kind: c.kind, genreFilter: rowHasGenreFilter(c) }));
       return json({ version: ADDON_VERSION, rows }, 200, CACHE.manifest);
     }
 
@@ -867,6 +876,34 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const person = await resolvePerson({ tmdb: sources.tmdb, store, registry, id });
         if (!person) return json({ error: "not_found" }, 404);
         return json({ person }, 200, 6 * 3600, 3600);
+      }
+      // Actor and director search of the website (public/browse.html):
+      //   /api/people.json?q=name -> { people: [{ id, name, photo, job, known: [title] }] }
+      if (p[1] === "people.json" && p.length === 2) {
+        const q = String(url.searchParams.get("q") || "").trim().slice(0, 80);
+        if (!q) return json({ people: [] }, 200, 600);
+        if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 503);
+        const lang = url.searchParams.get("lang") === "en" ? "en" : "ar";
+        const res = await sources.tmdb.search("person", q, lang);
+        const people = (Array.isArray(res?.results) ? res.results : [])
+          .filter((x) => Number.isInteger(x?.id) && x.name)
+          .sort((a, b) => (b.profile_path ? 1 : 0) - (a.profile_path ? 1 : 0) || (b.popularity || 0) - (a.popularity || 0))
+          .slice(0, 12)
+          .map((x) => ({
+            id: x.id,
+            name: String(x.name),
+            photo: x.profile_path ? `https://image.tmdb.org/t/p/w185${x.profile_path}` : null,
+            job: x.known_for_department || null,
+            known: (Array.isArray(x.known_for) ? x.known_for : []).map((k) => k?.title || k?.name).filter(Boolean).slice(0, 3),
+          }));
+        return json({ people }, 200, 6 * 3600, 3600);
+      }
+      // Linked catalog items carry the IMDb id: /api/title/{type}/tt123.json
+      // answers with the CinemaBox id of the same title ({ redirect: "cbx_N" }).
+      if (p[1] === "title" && p.length === 4 && /^tt\d{5,10}$/.test(stripJson(p[3]))) {
+        const ref = await registry.resolve("imdb", stripJson(p[3]), p[2]).catch(() => null);
+        if (!ref?.cbx) return json({ error: "not_found" }, 404, 600);
+        return json({ redirect: `cbx_${ref.cbx}`, type: ref.type }, 200, 3600, 600);
       }
       if (p[1] === "title" && p.length === 4) {
         const type = p[2];

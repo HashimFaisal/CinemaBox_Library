@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>CinemaBox Library • التثبيت</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <span class="kicker" data-t="kicker"></span>
+    <h1 data-t="title"></h1>
+    <p data-t="lead"></p>
+  </div>
+  <div class="inst">
+    <div>
+      <section class="panel">
+        <div class="phead"><div class="step">1</div><div><h2 data-t="s1"></h2><p data-t="s1p"></p></div></div>
+        <div style="margin-bottom:12px"><span class="cfgtag" id="cfgTag"></span></div>
+        <div class="cta" style="margin-bottom:12px">
+          <button class="btn primary lg" type="button" id="nuvio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg><span data-t="inNuvio"></span></button>
+          <a class="btn lg" id="stremio" data-t="inStremio"></a>
+          <button class="btn ghost lg" type="button" id="copy" data-t="copy"></button>
+        </div>
+        <div class="url" id="url"></div>
+        <p class="b-hint" style="color:var(--muted);font-size:.85rem;margin:10px 0 0" data-t="noApp"></p>
+      </section>
+      <section class="panel">
+        <div class="phead"><div class="step">2</div><div><h2 data-t="s2"></h2><p data-t="s2p"></p></div></div>
+        <div class="plat" id="plats"></div>
+        <ol class="steps" id="steps"></ol>
+      </section>
+      <section class="panel">
+        <div class="phead"><div class="step">3</div><div><h2 data-t="s3"></h2><p data-t="s3p"></p></div></div>
+        <ol class="steps" id="colSteps"></ol>
+        <div class="cta"><a class="btn" href="/nuvio-collections.json" download data-t="colBtn"></a></div>
+      </section>
+    </div>
+    <aside>
+      <section class="panel" style="text-align:center">
+        <h2 style="margin:0 0 4px;font-size:1.1rem" data-t="qrTitle"></h2>
+        <p style="color:var(--muted);font-size:.88rem;margin:0 0 12px" data-t="qrLead"></p>
+        <div class="plat" id="qrModes" style="justify-content:center"></div>
+        <div class="qr" id="qr"></div>
+        <p style="color:var(--muted);font-size:.8rem;margin:0" id="qrNote"></p>
+      </section>
+      <section class="panel">
+        <h2 style="margin:0 0 6px;font-size:1.05rem" data-t="custTitle"></h2>
+        <p style="color:var(--muted);font-size:.9rem;margin:0 0 12px" data-t="custLead"></p>
+        <div class="cta"><a class="btn" href="/setup" id="toSetup" data-t="custBtn"></a><a class="btn ghost" href="/help" data-t="help"></a></div>
+      </section>
+    </aside>
+  </div>
+</main>
+<script src="/qrcode.js"></script>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      kicker: "التثبيت", title: "ثبّت CinemaBox في Nuvio", lead: "ضغطة واحدة من الجهاز الذي عليه Nuvio تكفي: يفتح التطبيق ويضيف المكتبة مباشرة. ومن جهاز آخر امسح رمز QR.",
+      s1: "التثبيت المباشر", s1p: "اضغط الزر من الهاتف أو التلفاز أو الكمبيوتر الذي ثُبّت عليه Nuvio.", inNuvio: "ثبّت في Nuvio", inStremio: "ثبّت في Stremio", copy: "نسخ الرابط",
+      cfgOn: "إعداداتك المخصّصة مضمّنة في الرابط", cfgOff: "الإعدادات الافتراضية (يمكنك تخصيصها)", noApp: "إذا لم يفتح التطبيق، انسخ الرابط وأضفه يدوياً من شاشة الإضافات في Nuvio.",
+      s2: "خطوات حسب جهازك", s2p: "اختر جهازك لتعرف طريقة الإضافة.",
+      phone: "الهاتف", tv: "التلفاز", desktop: "الكمبيوتر", web: "حساب nuvio.tv",
+      st_phone: ["ثبّت Nuvio من nuvio.tv إذا لم يكن مثبتاً.", "اضغط «ثبّت في Nuvio» في هذه الصفحة.", "وافق على إضافة CinemaBox في نافذة التطبيق.", "افتح الرئيسية وستظهر صفوف CinemaBox."],
+      st_tv: ["افتح هذه الصفحة على هاتفك وامسح رمز QR أو انسخ الرابط.", "في Nuvio على التلفاز: الإعدادات ← الإضافات ← إضافة إضافة.", "ألصق رابط الإضافة أو أدخله، ثم أكّد.", "إذا كان حسابك واحداً على الهاتف والتلفاز فستظهر الإضافة تلقائياً بعد المزامنة."],
+      st_desktop: ["افتح Nuvio Desktop.", "اضغط «ثبّت في Nuvio» هنا، أو انسخ الرابط.", "في التطبيق: الإضافات ← إضافة رابط ← ألصق الرابط.", "أعد فتح الرئيسية لتظهر الصفوف."],
+      st_web: ["سجّل الدخول في nuvio.tv.", "افتح الحساب ← Addons ← Add addon.", "ألصق رابط الإضافة واحفظ.", "تُزامَن الإضافة مع كل أجهزتك التي تستخدم الحساب نفسه."],
+      s3: "مجموعات Nuvio الجاهزة (اختياري)", s3p: "صفحات كاملة مرتبة: اكتشف، منصات البث، عربي، عالمي، حسب النوع، أنمي وعائلة.",
+      colSteps: ["نزّل الملف nuvio-collections.json.", "افتح nuvio.tv ← الحساب ← Collections ← Import.", "اختر الملف، وستظهر المجموعات في كل أجهزتك."], colBtn: "تنزيل المجموعات",
+      qrTitle: "امسح بالهاتف", qrLead: "لتثبيت الإضافة على هاتف أو جهاز آخر.", qrPage: "صفحة التثبيت", qrLink: "رابط الإضافة",
+      qrNotePage: "يفتح هذه الصفحة على الهاتف مع إعداداتك، ثم اضغط «ثبّت في Nuvio».", qrNoteLink: "رابط manifest مباشر، للتطبيقات التي تقرأ رابط الإضافة من رمز QR.",
+      custTitle: "خصّص قبل التثبيت", custLead: "رتّب الصفوف بالسحب، أخفِ ما لا تريده، واختر العربية أو الإنجليزية.", custBtn: "افتح الإعدادات", help: "المساعدة",
+    },
+    en: {
+      kicker: "Install", title: "Install CinemaBox in Nuvio", lead: "One tap on the device with Nuvio is enough: the app opens and adds the library. From another device, scan the QR code.",
+      s1: "Direct install", s1p: "Tap the button on the phone, TV or computer where Nuvio is installed.", inNuvio: "Install in Nuvio", inStremio: "Install in Stremio", copy: "Copy link",
+      cfgOn: "Your custom settings are in the link", cfgOff: "Default settings (you can customize them)", noApp: "If the app does not open, copy the link and add it from the Nuvio add-ons screen.",
+      s2: "Steps for your device", s2p: "Choose your device to see how to add it.",
+      phone: "Phone", tv: "TV", desktop: "Desktop", web: "nuvio.tv account",
+      st_phone: ["Install Nuvio from nuvio.tv if needed.", "Tap \"Install in Nuvio\" on this page.", "Confirm adding CinemaBox in the app.", "Open Home and the CinemaBox rows appear."],
+      st_tv: ["Open this page on your phone and scan the QR code or copy the link.", "In Nuvio on the TV: Settings → Add-ons → Add add-on.", "Paste or type the add-on link, then confirm.", "With the same account on phone and TV, the add-on appears after sync."],
+      st_desktop: ["Open Nuvio Desktop.", "Tap \"Install in Nuvio\" here, or copy the link.", "In the app: Add-ons → Add link → paste it.", "Reopen Home to see the rows."],
+      st_web: ["Sign in at nuvio.tv.", "Open Account → Addons → Add addon.", "Paste the add-on link and save.", "The add-on syncs to every device with the same account."],
+      s3: "Ready Nuvio collections (optional)", s3p: "Full organized pages: Discover, Streaming services, Arabic, World, By genre, Anime and family.",
+      colSteps: ["Download nuvio-collections.json.", "Open nuvio.tv → Account → Collections → Import.", "Choose the file; the collections appear on all your devices."], colBtn: "Download collections",
+      qrTitle: "Scan with your phone", qrLead: "To install on a phone or another device.", qrPage: "Install page", qrLink: "Add-on link",
+      qrNotePage: "Opens this page on the phone with your settings, then tap \"Install in Nuvio\".", qrNoteLink: "Direct manifest link, for apps that read an add-on link from a QR code.",
+      custTitle: "Customize first", custLead: "Drag to reorder rows, hide what you do not want, choose Arabic or English.", custBtn: "Open settings", help: "Help",
+    },
+  });
+  const seg = S.config();
+  if (seg) S.saveConfig(seg);
+  let plat = /android tv|aft|smart-tv|smarttv|tizen|webos/i.test(navigator.userAgent) ? "tv" : /android|iphone|ipad/i.test(navigator.userAgent) ? "phone" : "desktop";
+  let qrMode = "page";
+  document.getElementById("nuvio").onclick = () => S.install(seg);
+  document.getElementById("copy").onclick = () => S.copyText(S.manifestUrl(seg));
+  document.getElementById("stremio").href = S.deep("stremio", seg);
+  document.getElementById("url").textContent = S.manifestUrl(seg);
+  if (seg) document.getElementById("toSetup").href = `/setup?c=${seg}`;
+
+  function qr() {
+    const target = qrMode === "page" ? `${S.origin}/install?${new URLSearchParams({ ...(seg ? { c: seg } : {}), lang: S.lang })}` : S.manifestUrl(seg);
+    try {
+      const q = qrcode(0, "M");
+      q.addData(target);
+      q.make();
+      document.getElementById("qr").innerHTML = q.createImgTag(5, 0);
+      const img = document.querySelector("#qr img");
+      if (img) img.alt = t("qrTitle");
+    } catch { document.getElementById("qr").textContent = ""; }
+    document.getElementById("qrNote").textContent = t(qrMode === "page" ? "qrNotePage" : "qrNoteLink");
+  }
+  function render() {
+    const tag = document.getElementById("cfgTag");
+    tag.textContent = t(seg ? "cfgOn" : "cfgOff");
+    tag.classList.toggle("on", Boolean(seg));
+    document.getElementById("plats").replaceChildren(...["phone", "tv", "desktop", "web"].map((p) =>
+      el("button", { class: "chipbtn", type: "button", "aria-pressed": String(plat === p), text: t(p), onclick: () => { plat = p; render(); } })));
+    document.getElementById("steps").replaceChildren(...t(`st_${plat}`).map((s) => el("li", { text: s })));
+    document.getElementById("colSteps").replaceChildren(...t("colSteps").map((s) => el("li", { text: s })));
+    document.getElementById("qrModes").replaceChildren(...[["page", "qrPage"], ["link", "qrLink"]].map(([m, k]) =>
+      el("button", { class: "chipbtn", type: "button", "aria-pressed": String(qrMode === m), text: t(k), onclick: () => { qrMode = m; render(); } })));
+    qr();
+  }
+  S.onLang(render);
+})();
+</script>
+</body>
+</html>

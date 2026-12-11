@@ -2,145 +2,612 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
 <title>CinemaBox Library • الإعدادات</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d10; --panel: #14181d; --card: #1a1f25; --card2: #20262d; --line: #2a3139; --text: #eef0f2; --muted: #98a2ad;
+    --accent: #e50914; --accent2: #ff3d47; --ok: #3ddc84; --warn: #ffb020; --radius: 14px;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #111418; color: #e8eaed; line-height: 1.7; }
-  main { max-width: 680px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 1.35rem; margin: 0 0 4px; }
-  h2 { font-size: 1.05rem; margin: 28px 0 8px; }
-  p.note { color: #aab0b8; margin: 0 0 12px; font-size: .95rem; }
-  .card { background: #1b1f24; border: 1px solid #2d333b; border-radius: 12px; padding: 4px 0; }
-  .row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid #252a31; }
-  .row:first-child { border-top: 0; }
-  .row .name { flex: 1; min-width: 0; }
-  .row .type { color: #8b929b; font-size: .82rem; }
-  .row.off .name { color: #8b929b; }
-  .row button { font: inherit; width: 36px; height: 36px; border-radius: 8px; border: 1px solid #333a43; background: #22272e; color: #e8eaed; cursor: pointer; }
-  .row button:disabled { opacity: .35; cursor: default; }
-  label.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-top: 1px solid #252a31; cursor: pointer; }
-  label.opt:first-child { border-top: 0; }
-  label.opt small { display: block; color: #8b929b; }
-  input[type=checkbox] { width: 20px; height: 20px; margin-top: 4px; accent-color: #e50914; flex: none; }
-  .url { direction: ltr; text-align: left; word-break: break-all; background: #0b0d10; border: 1px solid #2d333b; border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
-  .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-  .actions button, .actions a { font: inherit; flex: 1; min-width: 140px; text-align: center; padding: 12px; border-radius: 10px; border: 0; background: #e50914; color: #fff; font-weight: 700; text-decoration: none; cursor: pointer; }
-  .actions .secondary { background: #2d333b; }
-  #msg { min-height: 1.7em; color: #81c995; margin-top: 8px; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  body.en { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: inherit; }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 18px; }
+
+  /* In-page sections */
+  .subnav { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 18px; }
+  .subnav a { text-decoration: none; color: var(--muted); padding: 6px 13px; border-radius: 999px; font-size: .9rem; border: 1px solid var(--line); background: rgba(26,31,37,.6); }
+  .subnav a.on, .subnav a:hover { color: var(--text); border-color: var(--accent); }
+
+  /* Hero */
+  .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background:
+    radial-gradient(900px 340px at 85% -10%, rgba(229,9,20,.35), transparent 60%),
+    radial-gradient(700px 300px at 5% 0%, rgba(120,60,255,.18), transparent 60%), var(--bg); }
+  .hero .wrap { padding-top: 38px; padding-bottom: 34px; display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; align-items: center; }
+  .hero h1 { font-size: clamp(1.6rem, 3.4vw, 2.4rem); line-height: 1.2; margin: 0 0 10px; }
+  .hero p { color: var(--muted); margin: 0 0 18px; max-width: 560px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: rgba(26,31,37,.75); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; text-align: center; }
+  .stat b { display: block; font-size: 1.6rem; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: .82rem; }
+  .cta { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--card2); border-radius: 12px; padding: 10px 16px; cursor: pointer; text-decoration: none; font-weight: 600; transition: transform .08s, background .15s, border-color .15s; }
+  .btn:hover { border-color: #3a434d; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: linear-gradient(180deg, var(--accent2), var(--accent)); border-color: var(--accent); color: #fff; box-shadow: 0 6px 20px rgba(229,9,20,.28); }
+  .btn.ghost { background: transparent; }
+  .btn.sm { padding: 6px 12px; font-size: .86rem; border-radius: 10px; font-weight: 600; }
+  .btn svg { width: 18px; height: 18px; flex: none; }
+
+  /* Layout */
+  .layout { display: grid; grid-template-columns: 1fr 340px; gap: 22px; padding-top: 26px; padding-bottom: 120px; align-items: start; }
+  .layout > *, .hero .wrap > * { min-width: 0; }
+  body { overflow-x: hidden; }
+  .side { position: sticky; top: 80px; display: grid; gap: 14px; }
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 22px; scroll-margin-top: 80px; }
+  .phead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .step { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(229,9,20,.15); color: var(--accent2); font-weight: 800; }
+  .phead h2 { margin: 0; font-size: 1.15rem; }
+  .phead p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
+
+  /* Toolbar */
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .search { flex: 1 1 200px; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+  .search input { flex: 1; border: 0; background: none; outline: none; padding: 8px 0; min-width: 0; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chipbtn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: .86rem; }
+  .chipbtn:hover { border-color: var(--accent); }
+  .chipbtn[aria-pressed="true"] { background: rgba(229,9,20,.18); border-color: var(--accent); }
+
+  /* Rows */
+  .rows { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+  .rowi { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; transition: background .15s, opacity .15s, border-color .15s; }
+  .rowi.off { opacity: .55; }
+  .rowi.drag { opacity: .4; }
+  .rowi.over { border-color: var(--accent); }
+  .handle { cursor: grab; color: var(--muted); padding: 4px; touch-action: none; user-select: none; }
+  .pos { width: 26px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; font-size: .85rem; }
+  .rname { flex: 1; min-width: 0; }
+  .rname b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+  .tag { font-size: .72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .tag.hot { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .tag.disc { color: var(--warn); border-color: rgba(255,176,32,.4); }
+  .icon { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line); background: var(--card2); cursor: pointer; display: grid; place-items: center; color: var(--text); }
+  .icon:disabled { opacity: .3; cursor: default; }
+  .icon svg { width: 16px; height: 16px; }
+  /* Switch */
+  .sw { position: relative; width: 44px; height: 26px; flex: none; }
+  .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .sw span { position: absolute; inset: 0; background: #39414b; border-radius: 999px; cursor: pointer; transition: background .15s; }
+  .sw span::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .sw input:checked + span { background: var(--accent); }
+  .sw input:checked + span::after { transform: translateX(18px); }
+  html[dir="rtl"] .sw input:checked + span::after { transform: translateX(-18px); }
+  .sw input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
+
+  /* Options */
+  .opt { display: flex; gap: 14px; align-items: flex-start; padding: 14px 4px; border-top: 1px solid var(--line); }
+  .opt:first-child { border-top: 0; padding-top: 4px; }
+  .opt .txt { flex: 1; }
+  .opt .txt b { display: block; }
+  .opt .txt small { color: var(--muted); }
+  .seg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; flex: none; }
+  .seg button { border: 0; background: none; padding: 6px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--card2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+
+  /* Lists */
+  .field { display: flex; gap: 8px; flex-wrap: wrap; }
+  .field input { flex: 1 1 200px; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; outline: none; }
+  .field input:focus { border-color: var(--accent); }
+  .empty { color: var(--muted); text-align: center; padding: 16px; border: 1px dashed var(--line); border-radius: 12px; margin-top: 10px; font-size: .92rem; }
+
+  /* Install card */
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  .card h3 { margin: 0 0 4px; font-size: 1.02rem; }
+  .card p { margin: 0 0 12px; color: var(--muted); font-size: .88rem; }
+  .url { direction: ltr; text-align: left; word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .78rem; color: #cfd6dd; max-height: 92px; overflow: auto; }
+  .stack { display: grid; gap: 8px; }
+  .qr { display: grid; place-items: center; background: #fff; border-radius: 12px; padding: 10px; margin: 4px auto 8px; width: 190px; height: 190px; }
+  .qr img, .qr canvas { width: 170px; height: 170px; image-rendering: pixelated; }
+  .center { text-align: center; }
+  .changed { display: none; align-items: center; gap: 6px; color: var(--warn); font-size: .84rem; margin-bottom: 8px; }
+  .changed.on { display: flex; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+
+  /* Preview */
+  .preview { display: grid; gap: 8px; }
+  .pv-row { display: flex; align-items: center; gap: 8px; font-size: .86rem; }
+  .pv-row i { flex: none; width: 46px; height: 26px; border-radius: 5px; background: linear-gradient(90deg, #2a3139, #20262d); position: relative; overflow: hidden; }
+  .pv-row i::before, .pv-row i::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 9px; border-radius: 2px; background: #3a434d; }
+  .pv-row i::before { inset-inline-start: 5px; } .pv-row i::after { inset-inline-start: 18px; }
+  .pv-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .more { color: var(--muted); font-size: .82rem; }
+
+  /* Steps help */
+  .howto { counter-reset: s; display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .howto li { counter-increment: s; display: flex; gap: 10px; font-size: .88rem; color: var(--muted); }
+  .howto li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--card2); color: var(--text); font-size: .78rem; font-weight: 700; }
+
+  /* Mobile install bar */
+  .bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 30; display: none; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: rgba(11,13,16,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
+  .bar .btn { flex: 1; }
+
+  code { background: var(--card2); border-radius: 5px; padding: 1px 6px; font-size: .85em; }
+
+  @media (max-width: 920px) {
+    .layout { grid-template-columns: 1fr; }
+    .side { position: static; }
+    .hero .wrap { grid-template-columns: 1fr; }
+    .bar { display: flex; }
+    .toast { bottom: 90px; }
+  }
+  @media (max-width: 520px) {
+    .rowi { gap: 7px; padding: 7px 8px; }
+    .pos { display: none; }
+    .icon.top { display: none; }
+    .stat b { font-size: 1.3rem; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>إعدادات CinemaBox Library</h1>
-  <p class="note">رتّب صفوف الواجهة الرئيسية واختر ما يظهر فيها، ثم ثبّت الرابط الناتج في Nuvio. الصف الذي تزيله من الرئيسية يبقى موجوداً في صفحة الاستكشاف. الإعدادات محفوظة داخل الرابط نفسه، بدون حساب.</p>
 
-  <h2>صفوف الواجهة الرئيسية</h2>
-  <div class="card" id="rows"><div class="row">جاري التحميل...</div></div>
-
-  <h2>قوائم مخصصة</h2>
-  <div class="card">
-    <p class="note">أضف أي قائمة عامة من TMDB (مثل <code>https://www.themoviedb.org/list/8704342</code>) لتظهر صفاً في الرئيسية، وتعرض فقط ما هو متوفر في سينما بوكس. حتى 10 قوائم.</p>
-    <div class="row"><input id="listUrl" type="text" dir="ltr" placeholder="رابط القائمة أو رقمها" style="flex:2;min-width:0"><input id="listName" type="text" maxlength="40" placeholder="اسم الصف" style="flex:1;min-width:0"><button id="listAdd">إضافة</button></div>
-    <div id="lists"></div>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <h1 data-t="heroTitle"></h1>
+      <p data-t="heroText"></p>
+      <div class="cta">
+        <a class="btn primary" id="heroInstall" href="#install"></a>
+        <a class="btn" href="#rows" data-t="heroCustomize"></a>
+      </div>
+      <nav class="subnav"><a href="#rows" data-t="secRows"></a><a href="#lists" data-t="secLists"></a><a href="#options" data-t="secOptions"></a><a href="#install" data-t="secInstall"></a></nav>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="stHome">0</b><span data-t="statHome"></span></div>
+      <div class="stat"><b id="stDisc">0</b><span data-t="statDisc"></span></div>
+      <div class="stat"><b id="stLists">0</b><span data-t="statLists"></span></div>
+    </div>
   </div>
+</div>
 
-  <h2>خيارات</h2>
-  <div class="card">
-    <label class="opt"><input type="checkbox" id="genreFilter" checked><span>فلتر النوع داخل الصفوف<small>يتيح اختيار نوع (أكشن، دراما...) داخل صفوف مثل «أحدث الأفلام» و«مسلسلات عربية».</small></span></label>
-  </div>
+<div class="wrap layout">
+  <main>
+    <section class="panel" id="rows">
+      <div class="phead"><div class="step">1</div><div><h2 data-t="rowsTitle"></h2><p data-t="rowsText"></p></div></div>
+      <div class="presets" id="presets"></div>
+      <div class="toolbar">
+        <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off"></label>
+        <button class="btn sm" id="showAll" type="button" data-t="showAll"></button>
+        <button class="btn sm" id="hideAll" type="button" data-t="hideAll"></button>
+      </div>
+      <div class="rows" id="rowList"><div class="empty" data-t="loading"></div></div>
+    </section>
 
-  <h2>رابط التثبيت</h2>
-  <div class="url" id="url"></div>
-  <div class="actions">
-    <button id="copy">نسخ الرابط</button>
-    <button id="reset" class="secondary">الإعدادات الافتراضية</button>
-  </div>
-  <div id="msg"></div>
-  <p class="note">في Nuvio: الإضافات ← إضافة رابط ← ألصق الرابط. إذا كانت المكتبة مثبتة سابقاً، احذف النسخة القديمة بعد تثبيت الجديدة.</p>
-  <p class="note">لترتيب الصفوف في مجموعات: نزّل <a href="/nuvio-collections.json" download>nuvio-collections.json</a> ثم من nuvio.tv: الحساب ← Collections ← Import.</p>
-</main>
+    <section class="panel" id="lists">
+      <div class="phead"><div class="step">2</div><div><h2 data-t="listsTitle"></h2><p data-t="listsText"></p></div></div>
+      <div class="field">
+        <input id="listUrl" type="text" dir="ltr" inputmode="url" autocomplete="off">
+        <input id="listName" type="text" maxlength="40" autocomplete="off">
+        <button class="btn primary" id="listAdd" type="button" data-t="add"></button>
+      </div>
+      <div class="rows" id="listRows" style="margin-top:10px"></div>
+    </section>
+
+    <section class="panel" id="options">
+      <div class="phead"><div class="step">3</div><div><h2 data-t="optTitle"></h2><p data-t="optText"></p></div></div>
+      <div class="opt">
+        <div class="txt"><b data-t="optLang"></b><small data-t="optLangText"></small></div>
+        <div class="seg" id="appLang"><button type="button" data-v="ar">العربية</button><button type="button" data-v="en">English</button></div>
+      </div>
+      <div class="opt">
+        <div class="txt"><b data-t="optGenre"></b><small data-t="optGenreText"></small></div>
+        <label class="sw"><input type="checkbox" id="genreFilter"><span></span></label>
+      </div>
+      <div class="opt">
+        <div class="txt"><b data-t="optSearch"></b><small data-t="optSearchText"></small></div>
+        <label class="sw"><input type="checkbox" id="rowSearch"><span></span></label>
+      </div>
+      <div class="opt">
+        <div class="txt"><b data-t="optImport"></b><small data-t="optImportText"></small></div>
+      </div>
+      <div class="field"><input id="importUrl" type="text" dir="ltr" autocomplete="off"><button class="btn" id="importBtn" type="button" data-t="load"></button></div>
+    </section>
+
+    <section class="panel">
+      <div class="phead"><div class="step">4</div><div><h2 data-t="extraTitle"></h2><p data-t="extraText"></p></div></div>
+      <div class="cta">
+        <a class="btn" href="/tonight" data-t="extraTonight"></a>
+        <a class="btn" href="/nuvio-collections.json" download data-t="extraCollections"></a>
+        <a class="btn" href="/sync" data-t="extraSync"></a>
+        <a class="btn" href="/status" data-t="extraStatus"></a>
+      </div>
+    </section>
+  </main>
+
+  <aside class="side" id="install">
+    <div class="card">
+      <h3 data-t="installTitle"></h3>
+      <p data-t="installText"></p>
+      <div class="changed" id="changed"><span class="dot"></span><span data-t="changed"></span></div>
+      <div class="stack">
+        <a class="btn primary" id="nuvioBtn" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg><span data-t="installNuvio"></span></a>
+        <a class="btn" id="stremioBtn" href="#" data-t="installStremio"></a>
+        <button class="btn" id="copy" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span data-t="copy"></span></button>
+      </div>
+      <p style="margin:12px 0 6px" data-t="manifestUrl"></p>
+      <div class="url" id="url"></div>
+      <a class="btn sm ghost" style="margin-top:10px" id="fullInstall" href="/install" data-t="fullInstall"></a>
+    </div>
+    <div class="card center">
+      <h3 data-t="qrTitle"></h3>
+      <p data-t="qrText"></p>
+      <div class="qr" id="qr"></div>
+    </div>
+    <div class="card">
+      <h3 data-t="previewTitle"></h3>
+      <div class="preview" id="preview"></div>
+    </div>
+    <div class="card">
+      <h3 data-t="howTitle"></h3>
+      <ol class="howto"><li data-t="how1"></li><li data-t="how2"></li><li data-t="how3"></li></ol>
+      <div style="margin-top:12px"><button class="btn sm ghost" id="reset" type="button" data-t="reset"></button></div>
+    </div>
+  </aside>
+</div>
+
+
+<div class="bar"><a class="btn primary" id="barNuvio" href="#" data-t="installNuvio"></a><button class="btn" id="barCopy" type="button" data-t="copy"></button></div>
+
+<script src="/qrcode.js"></script>
+<script src="/site.js"></script>
 <script>
 (() => {
   const ORIGIN = location.origin;
-  const TYPE_AR = { movie: "أفلام", series: "مسلسلات" };
+  const LIST_MAX = 10;
+  const T = {
+    ar: {
+      title: "CinemaBox Library • الإعدادات",
+      secRows: "الصفوف", secLists: "القوائم", secOptions: "الخيارات", secInstall: "التثبيت",
+      heroTitle: "خصّص مكتبتك في Nuvio", heroText: "رتّب صفوف الواجهة الرئيسية، أظهر ما تحب وأخفِ ما لا تريده، أضف قوائمك من TMDB، واختر لغة أسماء الصفوف. ثم ثبّت الإضافة بضغطة واحدة.",
+      heroInstall: "ثبّت في Nuvio", heroCustomize: "ابدأ التخصيص",
+      statHome: "صف في الرئيسية", statDisc: "في الاستكشاف فقط", statLists: "قائمة مخصصة",
+      rowsTitle: "صفوف الواجهة الرئيسية", rowsText: "اسحب الصف لتغيير ترتيبه، أو استخدم الأسهم. الصف الذي تخفيه يبقى متاحاً في الاستكشاف.",
+      search: "ابحث عن صف...", showAll: "إظهار الكل", hideAll: "إخفاء الكل", loading: "جاري التحميل...",
+      presetDefault: "الافتراضي", presetArabic: "العربي أولاً", presetForeign: "الأجنبي أولاً", presetFamily: "العائلة والأطفال", presetMinimal: "رئيسية مختصرة",
+      movie: "أفلام", series: "مسلسلات", mixed: "أفلام ومسلسلات", discoverOnly: "في الاستكشاف فقط", genreTag: "فلتر النوع", newTag: "جديد",
+      up: "أعلى", down: "أسفل", top: "إلى الأعلى", show: "إظهار في الرئيسية", drag: "اسحب لإعادة الترتيب",
+      listsTitle: "قوائم مخصصة من TMDB", listsText: "أضف أي قائمة عامة من TMDB لتظهر صفاً في الرئيسية، ولا يُعرض منها إلا ما هو متوفر في CinemaBox. حتى 10 قوائم.",
+      listUrl: "رابط القائمة أو رقمها، مثل https://www.themoviedb.org/list/8704342", listName: "اسم الصف (اختياري)", add: "إضافة", noLists: "لا توجد قوائم مخصصة بعد.",
+      listOf: (id) => `قائمة TMDB رقم ${id}`, del: "حذف", badList: "رابط القائمة غير صحيح.", dupList: "القائمة مضافة مسبقاً.", maxList: "الحد الأقصى 10 قوائم.", addedList: "تمت إضافة القائمة.", listDefault: (id) => `قائمة ${id}`,
+      optTitle: "خيارات", optText: "إعدادات تطبّق على الإضافة داخل التطبيق.",
+      optLang: "لغة أسماء الصفوف في التطبيق", optLangText: "أسماء الصفوف والاستكشاف في Nuvio بالعربية أو بالإنجليزية.",
+      optGenre: "فلتر النوع داخل الصفوف", optGenreText: "اختيار نوع (أكشن، دراما...) داخل صفوف مثل «أحدث الأفلام».",
+      optSearch: "البحث داخل الصفوف", optSearchText: "يبحث في محتوى الصف نفسه من شاشة البحث في التطبيقات التي تدعمه.",
+      optImport: "تحميل إعدادات سابقة", optImportText: "ألصق رابط الإضافة المثبتة عندك (الذي يحتوي cfg_) لتعديل إعداداتها.",
+      importPh: "https://cinemabox-library.pages.dev/cfg_.../manifest.json", load: "تحميل", imported: "تم تحميل الإعدادات.", badImport: "الرابط لا يحتوي إعدادات صحيحة.",
+      extraTitle: "أدوات أخرى", extraText: "ميزات إضافية في المكتبة.",
+      extraTonight: "ماذا أشاهد الليلة؟", extraCollections: "مجموعات Nuvio (Collections)", extraSync: "مزامنة المواسم", extraStatus: "حالة الخدمة",
+      installTitle: "التثبيت", installText: "زر التثبيت يفتح تطبيق Nuvio ويضيف المكتبة بإعداداتك مباشرة.",
+      changed: "تغيّرت الإعدادات: ثبّت الرابط الجديد", installNuvio: "ثبّت في Nuvio", installStremio: "ثبّت في Stremio", copy: "نسخ الرابط", copied: "تم نسخ الرابط.",
+      manifestUrl: "رابط الإضافة:", qrTitle: "ثبّت من الجوال", qrText: "امسح الرمز بكاميرا الجوال لفتح هذه الإعدادات عليه، ثم اضغط «ثبّت في Nuvio».",
+      previewTitle: "معاينة الرئيسية", more: (n) => `و${n} صفوف أخرى`, nothing: "لا توجد صفوف ظاهرة في الرئيسية.",
+      howTitle: "طريقة التثبيت", how1: "اضغط «ثبّت في Nuvio» فيفتح التطبيق ويطلب إضافة المكتبة.", how2: "إن لم يفتح التطبيق: انسخ الرابط، ثم في Nuvio: الإعدادات ← الإضافات ← إضافة رابط.", how3: "إذا كانت المكتبة مثبتة سابقاً، احذف النسخة القديمة بعد تثبيت الجديدة.",
+      reset: "استعادة الإعدادات الافتراضية", resetDone: "تمت استعادة الإعدادات الافتراضية.", presetDone: (n) => `تم تطبيق «${n}».`, opening: "جاري فتح Nuvio...",
+      footer: "CinemaBox Library لتطبيق Nuvio", failed: "تعذّر تحميل الصفوف. أعد المحاولة.",
+    },
+    en: {
+      title: "CinemaBox Library • Settings",
+      secRows: "Rows", secLists: "Lists", secOptions: "Options", secInstall: "Install",
+      heroTitle: "Make your Nuvio library yours", heroText: "Reorder the home rows, show what you love and hide the rest, add your own TMDB lists, and pick the language of the row names. Then install in one tap.",
+      heroInstall: "Install in Nuvio", heroCustomize: "Start customizing",
+      statHome: "rows on home", statDisc: "in Discover only", statLists: "custom lists",
+      rowsTitle: "Home screen rows", rowsText: "Drag a row to reorder it, or use the arrows. A hidden row stays available in Discover.",
+      search: "Search rows...", showAll: "Show all", hideAll: "Hide all", loading: "Loading...",
+      presetDefault: "Default", presetArabic: "Arabic first", presetForeign: "Foreign first", presetFamily: "Family & kids", presetMinimal: "Minimal home",
+      movie: "Movies", series: "Series", mixed: "Movies & series", discoverOnly: "Discover only", genreTag: "Genre filter", newTag: "New",
+      up: "Up", down: "Down", top: "Move to top", show: "Show on home", drag: "Drag to reorder",
+      listsTitle: "Custom TMDB lists", listsText: "Add any public TMDB list as a home row; only titles available on CinemaBox are shown. Up to 10 lists.",
+      listUrl: "List URL or number, e.g. https://www.themoviedb.org/list/8704342", listName: "Row name (optional)", add: "Add", noLists: "No custom lists yet.",
+      listOf: (id) => `TMDB list #${id}`, del: "Remove", badList: "Invalid list URL.", dupList: "This list is already added.", maxList: "Up to 10 lists.", addedList: "List added.", listDefault: (id) => `List ${id}`,
+      optTitle: "Options", optText: "Settings applied to the addon inside the app.",
+      optLang: "Row names language in the app", optLangText: "Names of the home and Discover rows in Nuvio, in Arabic or English.",
+      optGenre: "Genre filter inside rows", optGenreText: "Pick a genre (Action, Drama...) inside rows like “Latest Movies”.",
+      optSearch: "Search inside rows", optSearchText: "Searches a row's own titles from the search screen, in apps that support it.",
+      optImport: "Load previous settings", optImportText: "Paste the addon URL you installed (the one with cfg_) to edit its settings.",
+      importPh: "https://cinemabox-library.pages.dev/cfg_.../manifest.json", load: "Load", imported: "Settings loaded.", badImport: "This URL has no valid settings.",
+      extraTitle: "More tools", extraText: "Extra features of the library.",
+      extraTonight: "What to Watch Tonight?", extraCollections: "Nuvio Collections", extraSync: "Season sync", extraStatus: "Service status",
+      installTitle: "Install", installText: "The install button opens the Nuvio app and adds the library with your settings.",
+      changed: "Settings changed: install the new link", installNuvio: "Install in Nuvio", installStremio: "Install in Stremio", copy: "Copy link", copied: "Link copied.",
+      manifestUrl: "Addon URL:", qrTitle: "Install on your phone", qrText: "Scan with your phone camera to open these settings there, then tap “Install in Nuvio”.",
+      previewTitle: "Home preview", more: (n) => `and ${n} more rows`, nothing: "No rows are shown on home.",
+      howTitle: "How to install", how1: "Tap “Install in Nuvio”: the app opens and asks to add the library.", how2: "If the app does not open: copy the link, then in Nuvio: Settings → Addons → Add addon.", how3: "If the library was installed before, remove the old copy after installing the new one.",
+      reset: "Restore default settings", resetDone: "Default settings restored.", presetDone: (n) => `“${n}” applied.`, opening: "Opening Nuvio...",
+      footer: "CinemaBox Library for Nuvio", failed: "Could not load the rows. Try again.",
+    },
+  };
+  const ICON = {
+    up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 15 6-6 6 6"/></svg>',
+    down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>',
+    top: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 5h12M7 14l5-5 5 5M12 9v11"/></svg>',
+    del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+    grip: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+  };
+  // Presets: rows listed first, in this order; the rest follow by default order.
+  const PRESETS = [
+    { key: "presetDefault", order: [], hide: [] },
+    { key: "presetArabic", order: ["tonight", "on-shahid", "series-arabic", "ramadan", "movies-arabic", "arabic-comedy", "on-netflix", "trending"], hide: [] },
+    { key: "presetForeign", order: ["tonight", "on-netflix", "movies-foreign", "series-foreign", "top-imdb-movies", "top-imdb-series", "trending", "popular-action"], hide: [] },
+    { key: "presetFamily", order: ["tonight", "cartoon", "movies-animation", "anime", "on-netflix", "on-shahid"], hide: ["popular-horror", "series-horror", "popular-thriller"] },
+    { key: "presetMinimal", keep: ["tonight", "on-netflix", "on-shahid", "trending", "recently-added", "latest-movies", "latest-series", "new-episodes"] },
+  ];
+  const NEW_ROWS = new Set(["tonight"]);
+
+  const params = new URLSearchParams(location.search);
+  const SITE = window.CBXSite;
+  T.ar.fullInstall = "صفحة التثبيت الكاملة (خطوات لكل جهاز)";
+  T.en.fullInstall = "Full install page (steps for every device)";
+  SITE.add(T);
+  let lang = SITE.lang;
   let rows = [];
   let defaults = [];
-  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [] };
-  const LIST_MAX = 10;
+  let initialSeg = null;
+  let filter = "";
+  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [], appLang: "ar" };
+  const $ = (id) => document.getElementById(id);
+  const t = (k, ...a) => { const v = T[lang][k]; return typeof v === "function" ? v(...a) : v ?? k; };
+
   const listId = (v) => {
-    const t = String(v || "").trim();
-    const m = /^(\d{1,10})$/.exec(t) || /themoviedb\.org\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:4\/)?list\/(\d{1,10})/.exec(t);
+    const s = String(v || "").trim();
+    const m = /^(\d{1,10})$/.exec(s) || /themoviedb\.org\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:4\/)?list\/(\d{1,10})/.exec(s);
     return m && Number(m[1]) > 0 ? Number(m[1]) : null;
   };
-
-  const b64url = (text) => {
-    const bytes = new TextEncoder().encode(text);
-    let bin = "";
-    bytes.forEach((b) => (bin += String.fromCharCode(b)));
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  };
-  const unb64url = (s) => {
-    const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
-    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  };
+  const b64url = (text) => { const bytes = new TextEncoder().encode(text); let bin = ""; bytes.forEach((b) => (bin += String.fromCharCode(b))); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unb64url = (s) => { const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); };
 
   function segment() {
     const raw = {};
-    const sameOrder = state.order.every((id, i) => id === defaults[i]);
-    if (!sameOrder) raw.o = state.order;
+    // Shortest order: rows after the last moved one follow the default order on their own.
+    let k = 0;
+    for (; k < state.order.length; k++) {
+      const head = new Set(state.order.slice(0, k));
+      const rest = defaults.filter((id) => !head.has(id));
+      if (rest.every((id, i) => id === state.order[k + i])) break;
+    }
+    if (k) raw.o = state.order.slice(0, k);
     if (state.hidden.size) raw.h = state.order.filter((id) => state.hidden.has(id));
     if (!state.rowSearch) raw.rs = 0;
     if (!state.genreFilter) raw.gf = 0;
     if (state.lists.length) raw.tl = state.lists.map((l) => [l.id, l.name]);
+    if (state.appLang === "en") raw.ln = "en";
     return Object.keys(raw).length ? "cfg_" + b64url(JSON.stringify(raw)) : "";
+  }
+  const manifestUrl = () => { const seg = segment(); return `${ORIGIN}${seg ? "/" + seg : ""}/manifest.json`; };
+  const deep = (scheme) => manifestUrl().replace(/^https?:\/\//, `${scheme}://`);
+  const rowName = (r) => (lang === "en" && r.nameEn ? r.nameEn : r.name);
+  const typeLabel = (r) => (r.kind === "mixed" || r.kind === "tonight" || (r.kind === "provider" && !/^top-/.test(r.id)) ? t("mixed") : t(r.type));
+
+  const toast = (msg) => SITE.toast(msg);
+
+  function applyLang() {
+    document.title = t("title");
+    for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+    $("heroInstall").textContent = t("heroInstall");
+    $("q").placeholder = t("search");
+    $("listUrl").placeholder = t("listUrl");
+    $("listName").placeholder = t("listName");
+    $("importUrl").placeholder = t("importPh");
+    renderPresets();
+    render();
+  }
+
+  function renderPresets() {
+    const box = $("presets");
+    box.replaceChildren(...PRESETS.map((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chipbtn";
+      b.textContent = t(p.key);
+      b.onclick = () => { applyPreset(p); toast(t("presetDone", t(p.key))); };
+      return b;
+    }));
+  }
+  function applyPreset(p) {
+    const known = new Set(defaults);
+    if (p.keep) {
+      state.order = [...p.keep.filter((id) => known.has(id)), ...defaults.filter((id) => !p.keep.includes(id))];
+      state.hidden = new Set(defaults.filter((id) => !p.keep.includes(id)));
+    } else {
+      state.order = [...new Set([...p.order.filter((id) => known.has(id)), ...defaults])];
+      state.hidden = new Set(p.hide.filter((id) => known.has(id)));
+    }
+    render();
+  }
+
+  const move = (from, to) => {
+    if (to < 0 || to >= state.order.length || from === to) return;
+    const [id] = state.order.splice(from, 1);
+    state.order.splice(to, 0, id);
+    render();
+  };
+
+  function iconBtn(name, title, disabled, onclick, cls = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `icon ${cls}`.trim();
+    b.innerHTML = ICON[name];
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.disabled = disabled;
+    b.onclick = onclick;
+    return b;
+  }
+
+  let dragFrom = null;
+  function renderRows() {
+    const box = $("rowList");
+    if (!rows.length) return;
+    const q = filter.trim().toLowerCase();
+    const items = [];
+    state.order.forEach((id, i) => {
+      const r = rows.find((x) => x.id === id);
+      if (!r) return;
+      if (q && !(`${r.name} ${r.nameEn || ""} ${r.id}`.toLowerCase().includes(q))) return;
+      const off = state.hidden.has(id);
+      const el = document.createElement("div");
+      el.className = "rowi" + (off ? " off" : "");
+      el.dataset.index = String(i);
+      const handle = document.createElement("span");
+      handle.className = "handle";
+      handle.innerHTML = ICON.grip;
+      handle.title = t("drag");
+      if (!q) {
+        el.draggable = true;
+        el.addEventListener("dragstart", (e) => { dragFrom = i; el.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", id); } catch {} });
+        el.addEventListener("dragend", () => { dragFrom = null; el.classList.remove("drag"); });
+        el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("over"); });
+        el.addEventListener("dragleave", () => el.classList.remove("over"));
+        el.addEventListener("drop", (e) => { e.preventDefault(); el.classList.remove("over"); if (dragFrom !== null) move(dragFrom, i); });
+        // Touch: drag the handle up or down.
+        handle.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse") return;
+          e.preventDefault();
+          handle.setPointerCapture(e.pointerId);
+          el.classList.add("drag");
+          const startY = e.clientY;
+          const h = el.getBoundingClientRect().height + 6;
+          const up = (ev) => {
+            handle.releasePointerCapture(e.pointerId);
+            handle.removeEventListener("pointerup", up);
+            handle.removeEventListener("pointercancel", up);
+            el.classList.remove("drag");
+            const steps = Math.round((ev.clientY - startY) / h);
+            if (steps) move(i, Math.max(0, Math.min(state.order.length - 1, i + steps)));
+          };
+          handle.addEventListener("pointerup", up);
+          handle.addEventListener("pointercancel", up);
+        });
+      }
+      const pos = document.createElement("span");
+      pos.className = "pos";
+      pos.textContent = String(i + 1);
+      const sw = document.createElement("label");
+      sw.className = "sw";
+      sw.title = t("show");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = !off;
+      check.setAttribute("aria-label", `${t("show")}: ${rowName(r)}`);
+      check.onchange = () => { check.checked ? state.hidden.delete(id) : state.hidden.add(id); render(); };
+      sw.append(check, document.createElement("span"));
+      const name = document.createElement("div");
+      name.className = "rname";
+      const b = document.createElement("b");
+      b.textContent = rowName(r);
+      b.dir = "auto";
+      const tags = document.createElement("div");
+      tags.className = "tags";
+      const tag = (text, cls = "") => { const s = document.createElement("span"); s.className = `tag ${cls}`.trim(); s.textContent = text; tags.append(s); };
+      if (NEW_ROWS.has(id)) tag(t("newTag"), "hot");
+      tag(typeLabel(r));
+      if (r.genreFilter && state.genreFilter) tag(t("genreTag"));
+      if (off) tag(t("discoverOnly"), "disc");
+      name.append(b, tags);
+      el.append(handle, pos, sw, name,
+        iconBtn("top", t("top"), i === 0, () => move(i, 0), "top"),
+        iconBtn("up", t("up"), i === 0, () => move(i, i - 1)),
+        iconBtn("down", t("down"), i === state.order.length - 1, () => move(i, i + 1)));
+      items.push(el);
+    });
+    box.replaceChildren(...items);
+  }
+
+  function renderLists() {
+    const box = $("listRows");
+    if (!state.lists.length) {
+      const e = document.createElement("div");
+      e.className = "empty";
+      e.textContent = t("noLists");
+      box.replaceChildren(e);
+      return;
+    }
+    box.replaceChildren(...state.lists.map((l, i) => {
+      const el = document.createElement("div");
+      el.className = "rowi";
+      const name = document.createElement("div");
+      name.className = "rname";
+      const b = document.createElement("b");
+      b.textContent = l.name;
+      b.dir = "auto";
+      const tags = document.createElement("div");
+      tags.className = "tags";
+      const s = document.createElement("span");
+      s.className = "tag";
+      s.textContent = t("listOf", l.id);
+      tags.append(s);
+      name.append(b, tags);
+      el.append(name,
+        iconBtn("up", t("up"), i === 0, () => { [state.lists[i - 1], state.lists[i]] = [state.lists[i], state.lists[i - 1]]; render(); }),
+        iconBtn("down", t("down"), i === state.lists.length - 1, () => { [state.lists[i + 1], state.lists[i]] = [state.lists[i], state.lists[i + 1]]; render(); }),
+        iconBtn("del", t("del"), false, () => { state.lists.splice(i, 1); render(); }));
+      return el;
+    }));
+  }
+
+  function renderPreview() {
+    const shown = [...state.order.filter((id) => !state.hidden.has(id)).map((id) => rows.find((r) => r.id === id)).filter(Boolean).map(rowName),
+      ...state.lists.map((l) => l.name)];
+    const box = $("preview");
+    if (!shown.length) { box.textContent = t("nothing"); return; }
+    const max = 7;
+    const els = shown.slice(0, max).map((n) => { const d = document.createElement("div"); d.className = "pv-row"; const i = document.createElement("i"); const s = document.createElement("span"); s.textContent = n; s.dir = "auto"; d.append(i, s); return d; });
+    if (shown.length > max) { const m = document.createElement("div"); m.className = "more"; m.textContent = t("more", shown.length - max); els.push(m); }
+    box.replaceChildren(...els);
+  }
+
+  let qrFor = null;
+  function renderQr() {
+    const target = `${ORIGIN}/setup?${new URLSearchParams({ ...(segment() ? { c: segment() } : {}), lang }).toString()}`;
+    if (target === qrFor || typeof qrcode !== "function") return;
+    qrFor = target;
+    try {
+      const qr = qrcode(0, "M");
+      qr.addData(target);
+      qr.make();
+      $("qr").innerHTML = qr.createImgTag(4, 0);
+      const img = $("qr").querySelector("img");
+      if (img) img.alt = t("qrTitle");
+    } catch { $("qr").textContent = ""; }
   }
 
   function render() {
-    const box = document.getElementById("rows");
-    box.innerHTML = "";
-    state.order.forEach((id, i) => {
-      const r = rows.find((x) => x.id === id);
-      const el = document.createElement("div");
-      el.className = "row" + (state.hidden.has(id) ? " off" : "");
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = !state.hidden.has(id);
-      check.title = "إظهار في الرئيسية";
-      check.onchange = () => { check.checked ? state.hidden.delete(id) : state.hidden.add(id); render(); };
-      const name = document.createElement("div");
-      name.className = "name";
-      name.innerHTML = `<div></div><div class="type"></div>`;
-      name.firstChild.textContent = r.name;
-      name.lastChild.textContent = TYPE_AR[r.type] + (state.hidden.has(id) ? " • في الاستكشاف فقط" : "");
-      const up = document.createElement("button");
-      up.textContent = "▲"; up.title = "أعلى"; up.disabled = i === 0;
-      up.onclick = () => { [state.order[i - 1], state.order[i]] = [state.order[i], state.order[i - 1]]; render(); };
-      const down = document.createElement("button");
-      down.textContent = "▼"; down.title = "أسفل"; down.disabled = i === state.order.length - 1;
-      down.onclick = () => { [state.order[i + 1], state.order[i]] = [state.order[i], state.order[i + 1]]; render(); };
-      el.append(check, name, up, down);
-      box.append(el);
-    });
-    const lists = document.getElementById("lists");
-    lists.innerHTML = "";
-    state.lists.forEach((l, i) => {
-      const el = document.createElement("div");
-      el.className = "row";
-      const name = document.createElement("div");
-      name.className = "name";
-      name.innerHTML = `<div></div><div class="type"></div>`;
-      name.firstChild.textContent = l.name;
-      name.lastChild.textContent = `قائمة TMDB رقم ${l.id}`;
-      const del = document.createElement("button");
-      del.textContent = "حذف";
-      del.onclick = () => { state.lists.splice(i, 1); render(); };
-      el.append(name, del);
-      lists.append(el);
-    });
-    const seg = segment();
-    document.getElementById("url").textContent = `${ORIGIN}${seg ? "/" + seg : ""}/manifest.json`;
+    if (defaults.length) { SITE.saveConfig(segment()); $("fullInstall").href = segment() ? `/install?c=${segment()}` : "/install"; }
+    renderRows();
+    renderLists();
+    renderPreview();
+    const url = manifestUrl();
+    $("url").textContent = url;
+    for (const a of [$("nuvioBtn"), $("barNuvio")]) a.href = deep("nuvio");
+    $("stremioBtn").href = deep("stremio");
+    $("heroInstall").href = "#install";
+    const home = state.order.filter((id) => !state.hidden.has(id)).length + state.lists.length;
+    $("stHome").textContent = String(home);
+    $("stDisc").textContent = String(state.hidden.size);
+    $("stLists").textContent = String(state.lists.length);
+    $("genreFilter").checked = state.genreFilter;
+    $("rowSearch").checked = state.rowSearch;
+    for (const b of $("appLang").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.appLang));
+    $("changed").classList.toggle("on", initialSeg !== null && segment() !== initialSeg);
+    renderQr();
   }
 
   function load(c) {
@@ -149,57 +616,90 @@
     state.rowSearch = true;
     state.genreFilter = true;
     state.lists = [];
-    if (!c) return;
+    state.appLang = "ar";
+    if (!c) return true;
     try {
-      const raw = JSON.parse(unb64url(c.replace(/^cfg_/, "")));
+      const raw = JSON.parse(unb64url(String(c).replace(/^cfg_/, "")));
       const known = new Set(defaults);
       const order = (raw.o || []).filter((id) => known.has(id));
       state.order = [...new Set([...order, ...defaults])];
       state.hidden = new Set((raw.h || []).filter((id) => known.has(id)));
       state.rowSearch = raw.rs !== 0;
       state.genreFilter = raw.gf !== 0;
+      state.appLang = raw.ln === "en" ? "en" : "ar";
       const seen = new Set();
       state.lists = (Array.isArray(raw.tl) ? raw.tl : []).map((e) => ({ id: listId(Array.isArray(e) ? e[0] : ""), name: String((Array.isArray(e) && e[1]) || "").slice(0, 40) }))
-        .filter((l) => l.id && !seen.has(l.id) && seen.add(l.id)).map((l) => ({ id: l.id, name: l.name || `قائمة ${l.id}` })).slice(0, LIST_MAX);
-    } catch {}
+        .filter((l) => l.id && !seen.has(l.id) && seen.add(l.id)).map((l) => ({ id: l.id, name: l.name || t("listDefault", l.id) })).slice(0, LIST_MAX);
+      return true;
+    } catch { return false; }
   }
 
+  async function copy() {
+    const text = manifestUrl();
+    try { await navigator.clipboard.writeText(text); } catch {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    toast(t("copied"));
+  }
+  function install(e) {
+    e.preventDefault();
+    toast(t("opening"));
+    location.href = deep("nuvio");
+  }
 
-  document.getElementById("listAdd").onclick = () => {
-    const msg = document.getElementById("msg");
-    const id = listId(document.getElementById("listUrl").value);
-    if (!id) { msg.textContent = "رابط القائمة غير صحيح."; return; }
-    if (state.lists.some((l) => l.id === id)) { msg.textContent = "القائمة مضافة مسبقاً."; return; }
-    if (state.lists.length >= LIST_MAX) { msg.textContent = "الحد الأقصى 10 قوائم."; return; }
-    const name = document.getElementById("listName").value.replace(/\s+/g, " ").trim().slice(0, 40) || `قائمة ${id}`;
+  // Events
+  SITE.onLang((l) => { lang = l; qrFor = null; applyLang(); });
+  for (const b of $("appLang").querySelectorAll("button")) b.onclick = () => { state.appLang = b.dataset.v; render(); };
+  $("q").oninput = (e) => { filter = e.target.value; renderRows(); };
+  $("showAll").onclick = () => { state.hidden.clear(); render(); };
+  $("hideAll").onclick = () => { state.hidden = new Set(state.order); render(); };
+  $("genreFilter").onchange = (e) => { state.genreFilter = e.target.checked; render(); };
+  $("rowSearch").onchange = (e) => { state.rowSearch = e.target.checked; render(); };
+  $("copy").onclick = copy;
+  $("barCopy").onclick = copy;
+  $("nuvioBtn").onclick = install;
+  $("barNuvio").onclick = install;
+  $("reset").onclick = () => { load(null); render(); toast(t("resetDone")); };
+  $("listAdd").onclick = () => {
+    const id = listId($("listUrl").value);
+    if (!id) return toast(t("badList"));
+    if (state.lists.some((l) => l.id === id)) return toast(t("dupList"));
+    if (state.lists.length >= LIST_MAX) return toast(t("maxList"));
+    const name = $("listName").value.replace(/\s+/g, " ").trim().slice(0, 40) || t("listDefault", id);
     state.lists.push({ id, name });
-    document.getElementById("listUrl").value = "";
-    document.getElementById("listName").value = "";
-    msg.textContent = "تمت إضافة القائمة. انسخ الرابط الجديد وثبّته.";
+    $("listUrl").value = "";
+    $("listName").value = "";
+    toast(t("addedList"));
     render();
   };
-  document.getElementById("genreFilter").onchange = (e) => { state.genreFilter = e.target.checked; render(); };
-  document.getElementById("reset").onclick = () => { load(null); syncChecks(); render(); };
-  document.getElementById("copy").onclick = async () => {
-    const text = document.getElementById("url").textContent;
-    try { await navigator.clipboard.writeText(text); } catch {
-      const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove();
-    }
-    document.getElementById("msg").textContent = "تم نسخ الرابط.";
+  $("importBtn").onclick = () => {
+    const m = /(cfg_[A-Za-z0-9_-]+)/.exec($("importUrl").value);
+    if (!m || !load(m[1])) { load(initialSeg || null); render(); return toast(t("badImport")); }
+    $("importUrl").value = "";
+    render();
+    toast(t("imported"));
   };
-  function syncChecks() {
-
-    document.getElementById("genreFilter").checked = state.genreFilter;
+  // Active section in the top bar.
+  const links = [...document.querySelectorAll(".subnav a")];
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      for (const en of entries) if (en.isIntersecting) for (const a of links) a.classList.toggle("on", a.getAttribute("href") === `#${en.target.id}`);
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    for (const id of ["rows", "lists", "options", "install"]) io.observe($(id));
   }
 
   fetch(`${ORIGIN}/_cbx/homerows.json`).then((r) => r.json()).then((body) => {
-    rows = body.rows;
+    rows = body.rows || [];
     defaults = rows.map((r) => r.id);
-    load(new URLSearchParams(location.search).get("c"));
-    syncChecks();
+    const c = params.get("c") || SITE.config() || null;
+    load(c);
+    initialSeg = c ? segment() : "";
     render();
   }).catch(() => {
-    document.getElementById("rows").innerHTML = '<div class="row">تعذّر تحميل الصفوف. أعد المحاولة.</div>';
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = t("failed");
+    $("rowList").replaceChildren(e);
   });
 })();
 </script>
