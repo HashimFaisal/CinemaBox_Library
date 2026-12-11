@@ -39,6 +39,13 @@
   <h2>صفوف الواجهة الرئيسية</h2>
   <div class="card" id="rows"><div class="row">جاري التحميل...</div></div>
 
+  <h2>قوائم مخصصة</h2>
+  <div class="card">
+    <p class="note">أضف أي قائمة عامة من TMDB (مثل <code>https://www.themoviedb.org/list/8704342</code>) لتظهر صفاً في الرئيسية، وتعرض فقط ما هو متوفر في سينما بوكس. حتى 10 قوائم.</p>
+    <div class="row"><input id="listUrl" type="text" dir="ltr" placeholder="رابط القائمة أو رقمها" style="flex:2;min-width:0"><input id="listName" type="text" maxlength="40" placeholder="اسم الصف" style="flex:1;min-width:0"><button id="listAdd">إضافة</button></div>
+    <div id="lists"></div>
+  </div>
+
   <h2>خيارات</h2>
   <div class="card">
     <label class="opt"><input type="checkbox" id="genreFilter" checked><span>فلتر النوع داخل الصفوف<small>يتيح اختيار نوع (أكشن، دراما...) داخل صفوف مثل «أحدث الأفلام» و«مسلسلات عربية».</small></span></label>
@@ -60,7 +67,13 @@
   const TYPE_AR = { movie: "أفلام", series: "مسلسلات" };
   let rows = [];
   let defaults = [];
-  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true };
+  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [] };
+  const LIST_MAX = 10;
+  const listId = (v) => {
+    const t = String(v || "").trim();
+    const m = /^(\d{1,10})$/.exec(t) || /themoviedb\.org\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:4\/)?list\/(\d{1,10})/.exec(t);
+    return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+  };
 
   const b64url = (text) => {
     const bytes = new TextEncoder().encode(text);
@@ -80,6 +93,7 @@
     if (state.hidden.size) raw.h = state.order.filter((id) => state.hidden.has(id));
     if (!state.rowSearch) raw.rs = 0;
     if (!state.genreFilter) raw.gf = 0;
+    if (state.lists.length) raw.tl = state.lists.map((l) => [l.id, l.name]);
     return Object.keys(raw).length ? "cfg_" + b64url(JSON.stringify(raw)) : "";
   }
 
@@ -109,6 +123,22 @@
       el.append(check, name, up, down);
       box.append(el);
     });
+    const lists = document.getElementById("lists");
+    lists.innerHTML = "";
+    state.lists.forEach((l, i) => {
+      const el = document.createElement("div");
+      el.className = "row";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.innerHTML = `<div></div><div class="type"></div>`;
+      name.firstChild.textContent = l.name;
+      name.lastChild.textContent = `قائمة TMDB رقم ${l.id}`;
+      const del = document.createElement("button");
+      del.textContent = "حذف";
+      del.onclick = () => { state.lists.splice(i, 1); render(); };
+      el.append(name, del);
+      lists.append(el);
+    });
     const seg = segment();
     document.getElementById("url").textContent = `${ORIGIN}${seg ? "/" + seg : ""}/manifest.json`;
   }
@@ -118,6 +148,7 @@
     state.hidden = new Set();
     state.rowSearch = true;
     state.genreFilter = true;
+    state.lists = [];
     if (!c) return;
     try {
       const raw = JSON.parse(unb64url(c.replace(/^cfg_/, "")));
@@ -127,10 +158,26 @@
       state.hidden = new Set((raw.h || []).filter((id) => known.has(id)));
       state.rowSearch = raw.rs !== 0;
       state.genreFilter = raw.gf !== 0;
+      const seen = new Set();
+      state.lists = (Array.isArray(raw.tl) ? raw.tl : []).map((e) => ({ id: listId(Array.isArray(e) ? e[0] : ""), name: String((Array.isArray(e) && e[1]) || "").slice(0, 40) }))
+        .filter((l) => l.id && !seen.has(l.id) && seen.add(l.id)).map((l) => ({ id: l.id, name: l.name || `قائمة ${l.id}` })).slice(0, LIST_MAX);
     } catch {}
   }
 
 
+  document.getElementById("listAdd").onclick = () => {
+    const msg = document.getElementById("msg");
+    const id = listId(document.getElementById("listUrl").value);
+    if (!id) { msg.textContent = "رابط القائمة غير صحيح."; return; }
+    if (state.lists.some((l) => l.id === id)) { msg.textContent = "القائمة مضافة مسبقاً."; return; }
+    if (state.lists.length >= LIST_MAX) { msg.textContent = "الحد الأقصى 10 قوائم."; return; }
+    const name = document.getElementById("listName").value.replace(/\s+/g, " ").trim().slice(0, 40) || `قائمة ${id}`;
+    state.lists.push({ id, name });
+    document.getElementById("listUrl").value = "";
+    document.getElementById("listName").value = "";
+    msg.textContent = "تمت إضافة القائمة. انسخ الرابط الجديد وثبّته.";
+    render();
+  };
   document.getElementById("genreFilter").onchange = (e) => { state.genreFilter = e.target.checked; render(); };
   document.getElementById("reset").onclick = () => { load(null); syncChecks(); render(); };
   document.getElementById("copy").onclick = async () => {

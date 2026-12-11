@@ -32,6 +32,7 @@ import { smartSearchPage } from "./smartsearch.js";
 import { seriesSpan } from "./searchdata.js";
 import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
+import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { providerSlice } from "./providers.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
@@ -48,7 +49,9 @@ export function findCatalog(type, id) {
     if (def && def.type === type) return { kind, def };
   }
   const similar = similarByKey.get(`${type}:${id}`);
-  return similar ? { kind: "similar", def: similar } : null;
+  if (similar) return { kind: "similar", def: similar };
+  const listId = type === "movie" ? parseListCatalogId(id) : null;
+  return listId ? { kind: "tmdblist", def: { id, type, listId } } : null;
 }
 
 export function parseSkip(value) {
@@ -621,6 +624,10 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   if (kind === "similar") {
     const got = await similarItems({ registry, tmdb, type, similar: extra.similar });
     result = got.raw;
+    if (!got.complete) result.provisional = true;
+  } else if (kind === "tmdblist") {
+    const got = await listItems({ registry, tmdb, listId: def.listId });
+    result = got.raw.slice(skip, skip + PAGE_SIZE);
     if (!got.complete) result.provisional = true;
   } else if (rowSearch) {
     const got = await sectionSearch(client, store, def, extra.search, skip, ctx);

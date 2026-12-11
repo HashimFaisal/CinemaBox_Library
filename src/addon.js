@@ -3,6 +3,7 @@
 import { useAssets } from "./searchdata.js";
 import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
+import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
 import { useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
@@ -55,6 +56,8 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
   };
   const catalogs = [
     ...configuredRows(config).map(homeCatalog),
+    // Custom TMDB lists (tmdblists.js), only with TMDB enabled.
+    ...(imdb ? (config.lists || []).map((l) => ({ type: "movie", id: listCatalogId(l.id), name: l.name, extra: [{ name: "skip", isRequired: false }] })) : []),
     ...DISCOVER_CATALOGS.map((c) => ({
       type: c.type,
       id: c.id,
@@ -854,8 +857,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
-        if (result.kind === "similar") {
-          const age = result.complete ? CACHE.similar : CACHE.catalogPartial;
+        if (result.kind === "similar" || result.kind === "tmdblist") {
+          const age = result.complete ? (result.kind === "similar" ? CACHE.similar : CACHE.tmdbList) : CACHE.catalogPartial;
           const response = json({ metas: result.metas }, 200, age);
           response.headers.set("X-CBX-Refresh-TTL", String(age));
           return response;
