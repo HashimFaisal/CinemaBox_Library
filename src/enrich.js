@@ -24,6 +24,7 @@ import { omdbFacts, parseOmdbDate, parseRating } from "./omdb.js";
 import { linkOf } from "./registry.js";
 import { tmdbImage } from "./tmdb.js";
 import { tmdbCertification, tmdbKeywords } from "./highlights.js";
+import { localRelease, officialPages, watchProviders } from "./watch.js";
 
 // 3: OMDb as a source of its own (titles TMDB does not have), logos, episode
 // overviews / stills, Rotten Tomatoes / Metacritic, age rating.
@@ -258,6 +259,10 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     ...certificationOf(d, kind, o),
     // TMDB keywords (3.23.0): themes and content warnings of the page.
     keywords: d ? tmdbKeywords(d) : [],
+    // Where to watch in the Gulf, Gulf cinema release, official pages (3.27.0, watch.js).
+    watch: d ? watchProviders(d) : null,
+    localRelease: d && kind === "movie" ? localRelease(d) : null,
+    pages: d ? officialPages(d) : null,
     money: {
       budget,
       revenue,

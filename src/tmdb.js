@@ -116,9 +116,9 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
     search: (kind, query, language) => get(`search/${kind}`, { query, language, include_adult: "false", page: 1 }),
     // images: logos and backdrops (Arabic, English, textless) in the same request.
     movie: (id, language = "ar") =>
-      get(`movie/${id}`, { language, append_to_response: "credits,external_ids,translations,images,videos,keywords,release_dates", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),
+      get(`movie/${id}`, { language, append_to_response: "credits,external_ids,translations,images,videos,keywords,release_dates,watch/providers", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),
     tv: (id, language = "ar") =>
-      get(`tv/${id}`, { language, append_to_response: "aggregate_credits,external_ids,translations,images,videos,keywords,content_ratings", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),
+      get(`tv/${id}`, { language, append_to_response: "aggregate_credits,external_ids,translations,images,videos,keywords,content_ratings,watch/providers", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),
     tvSeason: (id, season, language = "ar") => get(`tv/${id}/season/${season}`, { language }),
     person: (id, language = "ar") => get(`person/${id}`, { language, append_to_response: "combined_credits,external_ids,translations" }),
     findImdb: (imdbId, language = "ar") => get(`find/${imdbId}`, { external_source: "imdb_id", language }),
