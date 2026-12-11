@@ -3,6 +3,7 @@
 // A client is created per incoming request and counts its upstream requests so a
 // single invocation never exceeds the Cloudflare subrequest limit.
 
+import * as sharedBreaker from "./breaker.js";
 import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES, SUBREQUEST_BUDGET } from "./config.js";
 
 export class UpstreamError extends Error {
@@ -33,11 +34,14 @@ export function createClient({
   timeoutMs = UPSTREAM_TIMEOUT_MS,
   budget = SUBREQUEST_BUDGET,
   state = { preferred: 0 },
+  breaker = sharedBreaker,
 } = {}) {
   let used = 0;
 
   async function requestOnce(base, path, extraHeaders = null) {
     if (used >= budget) throw new BudgetError();
+    const circuit = `cbx:${base}`;
+    if (!breaker.allow(circuit)) throw new UpstreamError("upstream_circuit_open");
     used++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -45,8 +49,15 @@ export function createClient({
       const headers = extraHeaders ? { ...UPSTREAM_HEADERS, ...extraHeaders } : UPSTREAM_HEADERS;
       const res = await fetchImpl(`${base}/${path}`, { headers, signal: controller.signal });
       // CinemaBox answers 400 {"message":"error"} for unknown show ids.
-      if (res.status === 404 || res.status === 400) return { notFound: true };
-      if (!res.ok) throw new UpstreamError(`upstream_http_${res.status}`);
+      if (res.status === 404 || res.status === 400) {
+        breaker.success(circuit);
+        return { notFound: true };
+      }
+      if (!res.ok) {
+        if (res.status === 429 || res.status >= 500) breaker.failure(circuit);
+        throw new UpstreamError(`upstream_http_${res.status}`);
+      }
+      breaker.success(circuit);
       const text = await res.text();
       try {
         return { data: JSON.parse(text) };
@@ -55,6 +66,7 @@ export function createClient({
       }
     } catch (err) {
       if (err instanceof UpstreamError) throw err;
+      breaker.failure(circuit);
       throw new UpstreamError(err?.name === "AbortError" ? "upstream_timeout" : "upstream_unreachable");
     } finally {
       clearTimeout(timer);
