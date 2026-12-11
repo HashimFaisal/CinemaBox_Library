@@ -33,6 +33,7 @@ import { seriesSpan } from "./searchdata.js";
 import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
+import { parseMyCatalogId } from "./mylist.js";
 import { providerSlice } from "./providers.js";
 import { tonightSlice } from "./tonight.js";
 
@@ -52,7 +53,9 @@ export function findCatalog(type, id) {
   const similar = similarByKey.get(`${type}:${id}`);
   if (similar) return { kind: "similar", def: similar };
   const listId = type === "movie" ? parseListCatalogId(id) : null;
-  return listId ? { kind: "tmdblist", def: { id, type, listId } } : null;
+  if (listId) return { kind: "tmdblist", def: { id, type, listId } };
+  const my = type === "movie" ? parseMyCatalogId(id) : null;
+  return my ? { kind: "mylist", def: { id, type, items: my } } : null;
 }
 
 export function parseSkip(value) {
@@ -627,6 +630,8 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const got = await similarItems({ registry, tmdb, type, similar: extra.similar });
     result = got.raw;
     if (!got.complete) result.provisional = true;
+  } else if (kind === "mylist") {
+    result = def.items.slice(skip, skip + PAGE_SIZE).map((x) => ({ id: x.id, type: upstreamType(x.type) }));
   } else if (kind === "tmdblist") {
     const got = await listItems({ registry, tmdb, listId: def.listId });
     result = got.raw.slice(skip, skip + PAGE_SIZE);

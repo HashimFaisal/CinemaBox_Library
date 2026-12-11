@@ -229,10 +229,19 @@
       for (const sec of box.children) {
         const r = byId.get(sec.dataset.row);
         if (r) sec.querySelector("h2").textContent = S.lang === "en" ? r.nameEn || r.name : r.name;
+        else if (sec.dataset.row === "my") sec.querySelector("h2").textContent = S.lang === "en" ? "My List" : "قائمتي";
       }
       return;
     }
-    box.replaceChildren(...list.map(rowSection));
+    box.replaceChildren(...[myRow(), ...list.map(rowSection)].filter(Boolean));
+  }
+  // "قائمتي" from this browser (3.31.0), first when not empty.
+  function myRow() {
+    const items = S.my.list("watch").slice(0, 24);
+    if (!items.length) return null;
+    return el("section", { class: "wrap sec row-sec", "data-row": "my" },
+      el("div", { class: "sec-head" }, el("h2", { text: S.lang === "en" ? "My List" : "قائمتي" }), el("a", { href: "/mylist", text: t("seeAll") })),
+      el("div", { class: "strip" }, items.map((x) => S.poster({ id: x.id, type: x.type, name: x.name, poster: x.poster, releaseInfo: x.year, imdbRating: x.rating, genres: x.genres }))));
   }
 
   document.getElementById("oneTap").onclick = () => S.install();

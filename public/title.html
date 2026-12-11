@@ -21,7 +21,7 @@
     ar: {
       loading: "جاري التحميل...", badId: "معرّف العمل غير صحيح.", offline: "تعذر الاتصال بالمكتبة.", notFound: "العمل غير موجود في المكتبة.", failed: "تعذر تحميل البيانات، حاول لاحقاً.",
       movie: "فيلم", series: "مسلسل", min: (n) => `${n} دقيقة`, perEp: " للحلقة",
-      trailer: "شاهد الإعلان", openNuvio: "افتح في Nuvio", install: "ثبّت CinemaBox", story: "القصة", watch: "أين تشاهده", stream: "اشتراك", free: "مجاناً", rent: "إيجار", buy: "شراء",
+      trailer: "شاهد الإعلان", seen: "شاهدته", seenOn: "شوهد ✓", seenAdded: "سُجّل في \"شاهدته\".", share: "مشاركة", openNuvio: "افتح في Nuvio", install: "ثبّت CinemaBox", story: "القصة", watch: "أين تشاهده", stream: "اشتراك", free: "مجاناً", rent: "إيجار", buy: "شراء",
       watchIn: (r) => `في ${r === "AE" ? "الإمارات" : "السعودية"} (بيانات JustWatch)`, trailers: "الإعلانات", cast: "طاقم التمثيل", as: (c) => `بدور ${c}`, crew: "صنّاع العمل",
       directors: "الإخراج", writers: "الكتابة", producers: "الإنتاج", seasons: "المواسم والحلقات", eps: (n) => `${n} حلقة`, season: (n) => `الموسم ${n}`, episode: (n) => `الحلقة ${n}`,
       next: "الحلقة القادمة", nextLine: (e) => `الموسم ${e.season} الحلقة ${e.episode}${e.name ? ` — ${e.name}` : ""}`, collection: "سلسلة الأفلام", collectionOf: (n) => `هذا الفيلم جزء من ${n}`,
@@ -34,7 +34,7 @@
     en: {
       loading: "Loading...", badId: "Invalid title id.", offline: "Could not reach the library.", notFound: "This title is not in the library.", failed: "Could not load the data, try again later.",
       movie: "Movie", series: "Series", min: (n) => `${n} min`, perEp: " per episode",
-      trailer: "Watch trailer", openNuvio: "Open in Nuvio", install: "Install CinemaBox", story: "Story", watch: "Where to watch", stream: "Stream", free: "Free", rent: "Rent", buy: "Buy",
+      trailer: "Watch trailer", seen: "Mark watched", seenOn: "Watched ✓", seenAdded: "Logged as watched.", share: "Share", openNuvio: "Open in Nuvio", install: "Install CinemaBox", story: "Story", watch: "Where to watch", stream: "Stream", free: "Free", rent: "Rent", buy: "Buy",
       watchIn: (r) => `In ${r === "AE" ? "the UAE" : "Saudi Arabia"} (JustWatch data)`, trailers: "Trailers", cast: "Cast", as: (c) => `as ${c}`, crew: "Crew",
       directors: "Directed by", writers: "Written by", producers: "Produced by", seasons: "Seasons and episodes", eps: (n) => `${n} episodes`, season: (n) => `Season ${n}`, episode: (n) => `Episode ${n}`,
       next: "Next episode", nextLine: (e) => `Season ${e.season} Episode ${e.episode}${e.name ? ` — ${e.name}` : ""}`, collection: "Collection", collectionOf: (n) => `Part of ${n}`,
@@ -94,10 +94,13 @@
     if (r && r.ratings.metacritic) rate.push(el("span", { class: "rt" }, el("b", { text: "MC" }), String(r.ratings.metacritic)));
     if (r && r.certification) rate.push(el("span", { class: "rt age", text: r.certification }));
 
+    const myItem = { type, id: tt.id, cbx: tt.id, name: (r && (r.titles.ar || r.titles.en)) || tt.name || "", poster: (r && r.poster) || tt.poster || null, year: year || null, rating: imdbR ? String(imdbR.value) : null, genres: ((r && r.genres.length ? r.genres : tt.genres) || []).slice(0, 3) };
     const logo = r && r.logo && !en ? el("img", { class: "d-logo", src: r.logo, alt: name }) : null;
     if (logo) logo.onerror = () => logo.replaceWith(el("h1", { text: name, dir: "auto" }));
-    head.replaceChildren(
-      img((r && r.poster) || tt.poster, name, "d-poster"),
+    // Backdrop present: the hero is the backdrop only (no poster stamped on it).
+    head.classList.toggle("no-poster", Boolean(bg));
+    head.replaceChildren(...[
+      bg ? null : img((r && r.poster) || tt.poster, name, "d-poster"),
       el("div", { class: "d-info" },
         el("div", { class: "kicker", text: t(type) }),
         logo || el("h1", { text: name, dir: "auto" }),
@@ -106,11 +109,14 @@
         el("div", { class: "d-line", text: [year, runtime, r && r.originalLanguage].filter(Boolean).join("  ·  ") }),
         rate.length ? el("div", { class: "d-rates" }, rate) : null,
         el("div", { class: "d-genres" }, ((r && r.genres.length ? r.genres : tt.genres) || []).slice(0, 5).map((g) => el("span", { text: g }))),
-        r && r.tagline ? el("p", { class: "d-tag", text: r.tagline, dir: "auto" }) : null,
+        r && r.tagline ? el("p", { class: "d-tag" }, el("bdi", { text: r.tagline })) : null,
         el("div", { class: "cta" },
           trailers.length ? el("button", { class: "btn primary lg", type: "button", onclick: () => trailerModal(trailers[0].key), html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' }, t("trailer")) : null,
           el("a", { class: trailers.length ? "btn lg" : "btn primary lg", href: `nuvio://detail/${type}/${encodeURIComponent(imdbId || tt.id)}`, text: t("openNuvio") }),
-          el("a", { class: "btn ghost lg", href: "/install", text: t("install") }))));
+          S.myButton(myItem, { big: true }),
+          seenBtn(myItem),
+          el("button", { class: "btn ghost lg", type: "button", onclick: () => share(name), text: t("share") }),
+          el("a", { class: "btn ghost lg", href: "/install", text: t("install") })))].filter(Boolean));
 
     const parts = [];
     if (r && r.nextEpisode) {
@@ -203,6 +209,21 @@
     const show = (metas) => { if (!metas.length) return; box.replaceChildren(...metas.map((m) => S.poster(m))); sec.hidden = false; };
     if (similar) return show(similar);
     S.catalog(type, "cbx-similar", `similar=${id}`).then((metas) => { similar = metas.slice(0, 20); show(similar); }).catch(() => {});
+  }
+
+  // "شاهدته" (Watched log) and sharing (3.31.0).
+  function seenBtn(item) {
+    const b = el("button", { class: "btn ghost lg", type: "button" });
+    const paint = () => { const on = S.my.has("seen", item.type, item.id); b.textContent = t(on ? "seenOn" : "seen"); b.classList.toggle("my-big", true); b.classList.toggle("on", on); };
+    b.onclick = () => { if (S.my.has("seen", item.type, item.id)) S.my.remove("seen", item.type, item.id); else { S.my.add("seen", item); S.toast(t("seenAdded")); } paint(); };
+    S.my.onChange(paint);
+    paint();
+    return b;
+  }
+  async function share(name) {
+    const url = `${location.origin}/title?type=${type}&id=${id}`;
+    if (navigator.share) { try { await navigator.share({ title: name, text: `${name} • CinemaBox`, url }); return; } catch { return; } }
+    S.copyText(url);
   }
 
   async function start() {

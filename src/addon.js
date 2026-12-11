@@ -7,11 +7,13 @@ import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
 import { applyFranchise, FRANCHISE, franchiseOf, presentMeta } from "./extras.js";
 import { addUpcomingEpisodes, applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
+import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
 import { useProviderAssets } from "./providers.js";
 import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, ROW_ALL_EN, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
+import { CALENDAR_ROWS, calendarDays, calendarEntry } from "./calendar.js";
 import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer } from "./tonight.js";
 import { catalogNameEn, EN_DESCRIPTION } from "./i18n.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
@@ -66,8 +68,14 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     // Row search (catalogs.js sectionSearch) still answers older manifests.
     return { type: c.type, id: c.id, name: c.name, extra };
   };
+  const rows = configuredRows(config).map(homeCatalog);
+  // "قائمتي" (mylist.js): right after "ماذا أشاهد الليلة؟" when it leads.
+  if (config.myList?.length) {
+    const my = { type: "movie", id: myCatalogId(config.myList), name: config.lang === "en" ? MY_NAME_EN : MY_NAME, extra: [{ name: "skip", isRequired: false }] };
+    rows.splice(rows[0]?.id === "cbx-tonight" ? 1 : 0, 0, my);
+  }
   const catalogs = [
-    ...configuredRows(config).map(homeCatalog),
+    ...rows,
     // Custom TMDB lists (tmdblists.js), only with TMDB enabled.
     ...(imdb ? (config.lists || []).map((l) => ({ type: "movie", id: listCatalogId(l.id), name: l.name, extra: [{ name: "skip", isRequired: false }] })) : []),
     ...DISCOVER_CATALOGS.map((c) => ({
@@ -869,6 +877,20 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const q = Object.fromEntries(url.searchParams);
         return json(tonightAnswer(items, q), 200, 600, 300);
       }
+      // Release calendar (public/calendar.html, calendar.js).
+      if (p[1] === "calendar.json" && p.length === 2) {
+        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb }).catch(() => null)));
+        const metas = [];
+        const seen = new Set();
+        for (const r of rows) for (const m of r?.metas || []) if (m?.type === "series" && !seen.has(m.id)) { seen.add(m.id); metas.push(m); }
+        const records = await Promise.all(metas.map((m) => {
+          const cbx = parseContentId(String(m.id));
+          return cbx ? store.get(enrichKey("series", cbx)).catch(() => null) : null;
+        }));
+        const now = Date.now();
+        const out = calendarDays(metas.map((m, i) => calendarEntry(m, records[i], now)), now);
+        return json(out, 200, 3600, 600);
+      }
       if (p[1] === "person" && p.length === 3) {
         const id = Number(stripJson(p[2]));
         if (!Number.isInteger(id) || id <= 0) return json({ error: "not_found" }, 404);
@@ -942,7 +964,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
         if (!result) return json({ error: "catalog_not_found" }, 404);
-        if (result.kind === "similar" || result.kind === "tmdblist") {
+        if (result.kind === "similar" || result.kind === "tmdblist" || result.kind === "mylist") {
           const age = result.complete ? (result.kind === "similar" ? CACHE.similar : CACHE.tmdbList) : CACHE.catalogPartial;
           const response = json({ metas: result.metas }, 200, age);
           response.headers.set("X-CBX-Refresh-TTL", String(age));

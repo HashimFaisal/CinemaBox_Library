@@ -13,14 +13,16 @@
 //   gf  0 = no genre filter inside the home rows
 //   tl  custom TMDB lists as home rows: [[listId, name], ...] (tmdblists.js)
 //   ln  "en" = row names in English in the app (i18n.js); default Arabic
+//   my  "قائمتي": the website watchlist as a home row, "m123-s456" (mylist.js)
 
 import { HOME_CATALOGS } from "./config.js";
 import { normalizeLists } from "./tmdblists.js";
+import { myListToken, normalizeMyList } from "./mylist.js";
 
 const SHORT = (id) => String(id).replace(/^cbx-/, "");
 const known = new Set(HOME_CATALOGS.map((c) => SHORT(c.id)));
 export const CONFIG_PREFIX = "cfg_";
-export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [], lang: "ar" });
+export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] });
 
 function b64urlDecode(s) {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
@@ -46,6 +48,7 @@ export function normalizeConfig(raw = {}) {
     genreFilter: raw.gf !== 0,
     lists: normalizeLists(raw.tl),
     lang: raw.ln === "en" ? "en" : "ar",
+    myList: normalizeMyList(raw.my),
   };
 }
 
@@ -72,6 +75,8 @@ export function configSegment(config) {
   const lists = normalizeLists((c.lists || []).map((l) => [l.id, l.name]));
   if (lists.length) raw.tl = lists.map((l) => [l.id, l.name]);
   if (c.lang === "en") raw.ln = "en";
+  const my = myListToken(normalizeMyList((c.myList || []).map((x) => (typeof x === "string" ? x : `${x?.type === "movie" ? "m" : "s"}${x?.id}`))));
+  if (my) raw.my = my;
   return `${CONFIG_PREFIX}${b64urlEncode(JSON.stringify(raw))}`;
 }
 

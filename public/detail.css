@@ -4,6 +4,8 @@
 .d-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--bg) 0%, rgba(11,13,16,.82) 32%, rgba(11,13,16,.35) 70%, rgba(11,13,16,.55) 100%); }
 .d-head { position: relative; z-index: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 30px; align-items: end; padding-top: 120px; padding-bottom: 30px; width: 100%; }
 .d-poster { width: 230px; aspect-ratio: 2/3; object-fit: cover; border-radius: 14px; border: 1px solid rgba(255,255,255,.1); box-shadow: 0 24px 60px rgba(0,0,0,.6); background: var(--card); }
+.d-head.no-poster { grid-template-columns: minmax(0, 1fr); padding-top: 220px; min-height: 62vh; align-content: end; }
+.d-head.no-poster .d-info { max-width: 760px; }
 .d-poster.round { border-radius: 50%; aspect-ratio: 1; }
 .noimg { object-fit: contain !important; padding: 30%; }
 .d-info h1 { margin: 0 0 6px; font-size: clamp(1.8rem, 4.2vw, 3rem); line-height: 1.15; }
@@ -86,3 +88,5 @@
 }
 .d-bg.blur { filter: blur(40px) brightness(.55) saturate(1.2); transform: scale(1.25); }
 .d-hero:has(.d-bg.blur) { min-height: 440px; }
+
+@media (max-width: 920px) { .d-head.no-poster { padding-top: 200px; min-height: 0; } }

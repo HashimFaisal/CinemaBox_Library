@@ -11,6 +11,13 @@ enableBreakers();
 // for addon endpoints such as /manifest.json. Static site files are delegated
 // to the Pages ASSETS binding; all addon/API paths go to the addon worker.
 const STATIC_PATHS = new Set([
+  "/calendar",
+  "/calendar.html",
+  "/mylist",
+  "/mylist.html",
+  "/sw.js",
+  "/app.webmanifest",
+  "/icon-192.png",
   "/browse",
   "/browse.html",
   "/install",
