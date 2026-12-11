@@ -668,6 +668,48 @@
             "catalogId": "cbx-col-top250"
           }
         ]
+      },
+      {
+        "id": "folder-cbx-top-imdb-movies",
+        "title": "أفلام الأعلى تقييماً على IMDb",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-top-imdb-movies"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-top-imdb-movies"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-top-imdb-series",
+        "title": "مسلسلات الأعلى تقييماً على IMDb",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-top-imdb-series"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-top-imdb-series"
+          }
+        ]
       }
     ]
   }

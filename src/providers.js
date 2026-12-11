@@ -94,5 +94,9 @@ function load(key) {
 export async function providerSlice(def, skip = 0) {
   const data = await load(def.key);
   const items = Array.isArray(data?.items) ? data.items : [];
-  return items.slice(skip, skip + PAGE_SIZE).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
+  const raw = items.slice(skip, skip + PAGE_SIZE).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
+  // No file yet (first deploy of a row, or a failed daily build): a short
+  // cache, so the row fills as soon as the next deploy brings the file.
+  if (!Array.isArray(data?.items)) raw.provisional = true;
+  return raw;
 }

@@ -13,7 +13,7 @@ const GROUPS = [
   ["cbx-col-world", "عالمي", ["cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian"]],
   ["cbx-col-genres", "حسب النوع", ["cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror", "cbx-series-horror", "cbx-documentaries", "cbx-tv-shows"]],
   ["cbx-col-family", "أنمي وعائلة", ["cbx-anime", "cbx-movies-animation", "cbx-cartoon"]],
-  ["cbx-col-picks", "مختارات", ["cbx-col-marvel", "cbx-col-top250"]],
+  ["cbx-col-picks", "مختارات", ["cbx-col-marvel", "cbx-col-top250", "cbx-top-imdb-movies", "cbx-top-imdb-series"]],
 ];
 const MORE = ["cbx-col-more", "المزيد"];
 
