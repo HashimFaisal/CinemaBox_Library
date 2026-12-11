@@ -129,3 +129,45 @@ test("best episodes: not enough ratings, or all equal, says nothing", () => {
   assert.equal(out.description, "قصة");
   assert.equal(out.app_extras, undefined);
 });
+
+test("awards in Arabic: Oscars, Emmys, totals; the quick line names the award", async () => {
+  const { awardsArabic } = await import("../src/highlights.js");
+  assert.deepEqual(awardsArabic("Won 2 Oscars. 164 wins & 165 nominations total"), { text: "فاز بجائزتي أوسكار. 164 جائزة و165 ترشيحاً في المجموع", badge: "فاز بجائزتي أوسكار" });
+  assert.equal(awardsArabic("Nominated for 1 Oscar. 10 wins & 20 nominations total").badge, "رُشّح لجائزة أوسكار واحدة");
+  assert.equal(awardsArabic("Won 16 Primetime Emmys. 152 wins & 263 nominations total").badge, "فاز بـ 16 جائزة إيمي");
+  assert.equal(awardsArabic("Won 7 Oscars").text, "فاز بـ 7 جوائز أوسكار");
+  assert.deepEqual(awardsArabic("3 wins & 2 nominations"), { text: "3 جوائز وترشيحان في المجموع", badge: null });
+  assert.equal(awardsArabic("N/A"), null);
+  const stored = {
+    type: "movie",
+    awards: "Won 2 Oscars. 164 wins & 165 nominations total",
+    description: "قصة\n\n— معلومات إضافية —\nتقييم Rotten Tomatoes: 94%\nتقييم Metacritic: 85/100\nالجوائز والترشيحات: Won 2 Oscars. 164 wins & 165 nominations total",
+    app_extras: { certification: "PG-13" },
+  };
+  const out = presentMeta(stored);
+  assert.match(out.description, /^\u2060فاز بجائزتي أوسكار · Rotten Tomatoes 94% · Metacritic 85\n\nقصة/);
+  assert.match(out.description, /الجوائز والترشيحات: فاز بجائزتي أوسكار\. 164 جائزة و165 ترشيحاً في المجموع$/);
+  assert.equal(out.awards, "فاز بجائزتي أوسكار. 164 جائزة و165 ترشيحاً في المجموع");
+  assert.equal(presentMeta(out).description, out.description, "applied once");
+});
+
+test("finales: last episode of a counted season, last episode of an ended series", async () => {
+  const { applyFinales, SEASON_FINALE, SERIES_FINALE } = await import("../src/highlights.js");
+  const v = (s, e) => ({ id: `t:${s}:${e}`, title: `E${e}`, season: s, episode: e });
+  const meta = {
+    type: "series",
+    status: "منتهي",
+    videos: [v(1, 1), v(1, 2), v(1, 3), v(2, 1), v(2, 2), v(3, 1), v(3, 2), v(3, 3)],
+    app_extras: { seasonsInfo: [{ season: 1, episodes: 3, available: 3 }, { season: 2, episodes: 3, available: 2 }, { season: 3, episodes: 2, available: 3 }] },
+  };
+  const out = applyFinales({ ...meta });
+  const t = Object.fromEntries(out.videos.map((x) => [`${x.season}:${x.episode}`, x.title]));
+  assert.equal(t["1:3"], `E3 ${SEASON_FINALE}`);
+  assert.equal(t["2:2"], "E2", "season 2 finale not on CinemaBox yet");
+  assert.equal(t["3:2"], "E2", "CinemaBox numbers season 3 past TMDB's count: no mark");
+  const ended = applyFinales({ type: "series", status: "منتهي", videos: [v(1, 1), v(1, 2), v(2, 1), v(2, 2)], app_extras: { seasonsInfo: [{ season: 1, episodes: 2 }, { season: 2, episodes: 2 }] } });
+  assert.deepEqual(ended.videos.map((x) => x.title), ["E1", `E2 ${SEASON_FINALE}`, "E1", `E2 ${SERIES_FINALE}`]);
+  const running = applyFinales({ type: "series", status: "مستمر", videos: [v(1, 1), v(1, 2)], app_extras: { seasonsInfo: [{ season: 1, episodes: 2 }], nextSeason: { season: 2 } } });
+  assert.equal(running.videos[1].title, `E2 ${SEASON_FINALE}`);
+  assert.equal(applyFinales(ended).videos.filter((x) => x.title.includes("[")).length, 2, "marked once");
+});
