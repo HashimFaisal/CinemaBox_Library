@@ -1,0 +1,52 @@
+name: Daily request quota
+
+# Reads the day's Worker requests from Cloudflare (scripts/quota.mjs) and
+# stores them in the addon, which switches to saver mode from 80% of the
+# 100,000/day Free quota (src/quota.js). Opens an issue at 70% and 90%, once a
+# day each. The API token needs "Account Analytics: Read".
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: quota
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  quota:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Read and store
+        id: read
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
+          CBX_BASE: https://cinemabox-library.pages.dev
+        run: node scripts/quota.mjs
+      - name: Warn at 70% / 90%
+        if: steps.read.outputs.share != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARE: ${{ steps.read.outputs.share }}
+          PCT: ${{ steps.read.outputs.pct }}
+          USED: ${{ steps.read.outputs.used }}
+        run: |
+          LEVEL=$(node -e 'const s=Number(process.env.SHARE);process.stdout.write(s>=0.9?"90":s>=0.7?"70":"")')
+          [ -z "$LEVEL" ] && exit 0
+          DAY=$(date -u +%Y-%m-%d)
+          TITLE="Cloudflare quota ${LEVEL}% reached on ${DAY}"
+          if gh issue list --state all --search "\"$TITLE\" in:title" --json number -q '.[0].number' | grep -q .; then
+            echo "already reported: $TITLE"; exit 0
+          fi
+          gh issue create --title "$TITLE" --body "$(printf 'Requests today: %s (%s%% of 100,000).\n\nFrom 80%% the addon is in saver mode: no early catalog rebuilds and no background refresh of complete title pages until midnight UTC.\n\nSee the run: %s/%s/actions/runs/%s' "$USED" "$PCT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"

@@ -207,7 +207,7 @@ test("every home row answers a search (only its own type, cached like a search)"
     assert.ok(metas.length >= 1, `${def.id}: no result`);
     const types = def.kind === "mixed" ? def.sources.map((s) => s.type) : [def.type];
     assert.ok(metas.every((m) => types.includes(m.type)), def.id);
-    assert.match(res.headers.get("cache-control"), /s-maxage=(600|120|15)/, def.id);
+    assert.match(res.headers.get("cache-control"), /s-maxage=(1800|120|15)/, def.id);
   }
 });
 

@@ -1,7 +1,8 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
 import { useAssets } from "./searchdata.js";
-import { ADDON_VERSION, CACHE, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
+import { ADDON_VERSION, CACHE, DATA_VERSION, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
@@ -99,6 +100,10 @@ function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   headers["Cache-Control"] = maxAge > 0 ? `public, max-age=${Math.min(maxAge, clientMaxAge)}, s-maxage=${maxAge}` : "no-store";
   return new Response(JSON.stringify(body), { status, headers });
 }
+
+// How long the app may keep a complete title page. Series stay short so the
+// seasons reported by the plugin show up soon; movies have none.
+export const metaClientTtl = (type) => (type === "movie" ? CACHE.metaClientMovie : CACHE.metaClient);
 
 function safeDecode(segment) {
   try {
@@ -215,6 +220,22 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const what = stripJson(parts[2] || "");
     if (what === "status" && parts.length === 3) return json(await registry.status(), 200, 0);
     if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store.indexDb)?.status() ?? null }, 200, 0);
+    if (what === "quota" && parts.length === 3) {
+      // Day's Worker requests (quota.js). Read by anyone; ?used=N&limit=L
+      // writes the reading of quota.yml (admin only).
+      const used = searchParams.get("used");
+      if (used !== null) {
+        if (!admin?.token || admin.given !== admin.token) return null;
+        if (registry.kind !== "d1" || !registry.setState) return json({ error: "registry_not_d1" }, 409);
+        const record = quotaRecord({ used, limit: searchParams.get("limit") || undefined });
+        if (!record) return json({ error: "bad_used" }, 400);
+        await registry.setState(QUOTA_KEY, record);
+        admin.quotaSet?.(record);
+        return json(quotaSummary(record), 200, 0);
+      }
+      const raw = registry.getState ? await registry.getState(QUOTA_KEY).catch(() => null) : null;
+      return json(quotaSummary(raw), 200, 0);
+    }
     if (what === "title" && parts.length === 5 && registry.row) {
       const type = parts[3];
       const id = Number(stripJson(parts[4]));
@@ -265,7 +286,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
         type,
         mode,
         prefix: "metasync",
-        select: (t, ids) => metaStore.needs(t, ids, Date.now(), ADDON_VERSION),
+        select: (t, ids) => metaStore.needs(t, ids, Date.now(), DATA_VERSION),
         scan: Number(searchParams.get("scan")) || undefined,
         max: Number(searchParams.get("max")) || undefined,
         readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
@@ -572,6 +593,16 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
   let memory = null;
+  // Saver mode (quota.js): one D1 read per isolate every few minutes.
+  let quotaDb = null;
+  const quotaGate = createQuotaGate(() =>
+    quotaDb ? quotaDb.prepare("SELECT v FROM registry_state WHERE k = ?1").bind(QUOTA_KEY).first("v") : null,
+  );
+  const saverNow = async (d1) => {
+    if (!d1) return false;
+    quotaDb = d1;
+    return quotaGate.saver().catch(() => false);
+  };
 
   async function handle(request, env = {}, ctx = null) {
     const client = createClient({ ...(fetchImpl ? { fetchImpl } : {}), state: clientState });
@@ -694,20 +725,22 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           // expose the verified CinemaBox id to the CinemaBox scraper so it can
           // skip a separate xref round trip when Nuvio passes meta to providers.
           meta.cinemaboxId = `${ID_PREFIX}${showId}`;
-          const record = metaRecord({ type, meta, publicId: id, version: ADDON_VERSION, sources: metaSources, complete, hints });
+          const record = metaRecord({ type, meta, publicId: id, version: DATA_VERSION, sources: metaSources, complete, hints });
           await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
           return record;
         },
         answer(type, id, parsed, record, cbx) {
           const meta = retarget(record.meta, record.publicId || id, id);
-          const fresh = record.v === ADDON_VERSION && record.complete && Date.now() < freshUntil(record);
-          if (!fresh) {
+          const fresh = record.v === DATA_VERSION && record.complete && Date.now() < freshUntil(record);
+          // Saver mode: a complete page is answered as it is, without the
+          // background rebuild (the next open after the quota reset rebuilds it).
+          if (!fresh && !(flow.saver && record.complete)) {
             background((async () => {
               const showId = cbx || (await flow.showOf(type, parsed)).id;
               if (showId) await flow.build(type, id, showId);
             })().catch(() => {}));
           }
-          return json({ meta }, 200, fresh ? CACHE.meta : CACHE.metaPartial, fresh ? CACHE.metaClient : CACHE.metaPartial);
+          return json({ meta }, 200, fresh ? CACHE.meta : CACHE.metaPartial, fresh ? metaClientTtl(type) : CACHE.metaPartial);
         },
         metaStore,
       };
@@ -740,7 +773,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     if (parts[0] === "_cbx") {
       try {
-        const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null };
+        const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null, quotaSet: (v) => quotaGate.set(v) };
         const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background);
         if (res) return res;
       } catch (err) {
@@ -832,6 +865,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const parsed = parseAnyId(id);
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
         const flow = metaFlow();
+        flow.saver = await saverNow(d1);
         // 1. This data center's copy (no lookup at all).
         const kept = await flow.edgeGet(type, id);
         if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
@@ -846,7 +880,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         }
         // 4. Built now (first open of the title anywhere).
         const record = await flow.build(type, id, show.id);
-        return json({ meta: record.meta }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, CACHE.metaClient);
+        return json({ meta: record.meta }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, record.complete ? metaClientTtl(type) : CACHE.metaPartial);
       }
     } catch (err) {
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
@@ -857,5 +891,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     return json({ error: "not_found" }, 404);
   }
 
-  return { handle };
+  // worker.js: refresh-ahead is skipped in saver mode.
+  return { handle, saver: (env = {}) => saverNow(fixedD1 || env?.CBX_IDS || null) };
 }

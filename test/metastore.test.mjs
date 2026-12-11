@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createAddon } from "../src/addon.js";
-import { ADDON_VERSION } from "../src/config.js";
+import { DATA_VERSION } from "../src/config.js";
 import { backfillStep } from "../src/backfill.js";
 import { d1Registry } from "../src/registry.js";
 import { createMetaStore, freshFor, joinMeta, keepFor, META_STORE, metaRecord, retarget, splitMeta, tierOf } from "../src/metastore.js";
@@ -169,7 +169,7 @@ d1test("a page built in one data center opens in another without CinemaBox", asy
   assert.equal(a.res.status, 200);
   const row = d1.rows("SELECT public_id, v, complete FROM meta_store WHERE type = 'movie' AND cbx = 43365")[0];
   assert.equal(row.public_id, "cbx_43365");
-  assert.equal(row.v, ADDON_VERSION);
+  assert.equal(row.v, DATA_VERSION);
 
   const before = up.calls.length;
   const frankfurt = dataCenter(up, d1);
@@ -191,7 +191,7 @@ d1test("a page of an older version is answered at once and refreshed after the a
   assert.match(res.headers.get("cache-control"), /max-age=120\b/);
   assert.ok(up.calls.length > before, "built again after the answer");
   const now = await ms.get("movie", 700);
-  assert.equal(now.v, ADDON_VERSION);
+  assert.equal(now.v, DATA_VERSION);
   assert.equal(now.meta.name, "Title 700");
 });
 

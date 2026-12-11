@@ -2,6 +2,7 @@ import { createAddon } from "./addon.js";
 import { edgeCacheKey } from "./config.js";
 
 const addon = createAddon();
+const saverMode = (env) => (addon.saver ? addon.saver(env).catch(() => false) : false);
 
 // Catalog refresh-ahead (3.8.1), as AIOMetadata (CATALOG_REFRESH_AHEAD_*,
 // defaults): a catalog answered from the edge cache in the last tenth of its
@@ -99,7 +100,9 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
       const hit = await cache.match(key);
       if (hit) {
         const id = key.url;
-        if (isCatalog(request.url) && dueForRefresh(hit)) {
+        // Saver mode (quota.js): no early rebuild, the copy is rebuilt when it
+        // expires. Checked only for a due catalog (memoized per isolate).
+        if (isCatalog(request.url) && dueForRefresh(hit) && !(await saverMode(env))) {
           scheduleRefresh(id, () => build(request.clone(), env, ctx, cache, key), ctx);
         }
         return hit;

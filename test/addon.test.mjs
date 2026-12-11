@@ -719,9 +719,9 @@ test("a reported season list (from Iraq) is verified, kept long and stops probin
 });
 
 test("responses are edge-cached under a versioned key", async () => {
-  const { edgeCacheKey, ADDON_VERSION } = await import("../src/config.js");
+  const { edgeCacheKey, DATA_VERSION } = await import("../src/config.js");
   const key = edgeCacheKey("https://x.dev/manifest.json?a=1");
-  assert.equal(new URL(key.url).searchParams.get("__cbx_v"), ADDON_VERSION);
+  assert.equal(new URL(key.url).searchParams.get("__cbx_v"), DATA_VERSION);
   assert.equal(new URL(key.url).searchParams.get("a"), "1");
 });
 
@@ -847,13 +847,13 @@ test("search answers without waiting for slow details: title, poster and year fr
 
 test("a title opened before opens at once from its kept meta; an old one is rebuilt after the answer", async () => {
   const { metaKeepKey } = await import("../src/addon.js");
-  const { ADDON_VERSION } = await import("../src/config.js");
+  const { DATA_VERSION } = await import("../src/config.js");
   const up = fakeUpstream();
   const { addon, store } = makeAddon(up);
   const first = await get(addon, "/meta/movie/cbx_43365.json");
   assert.equal(first.res.status, 200);
   const kept = await store.get(metaKeepKey("movie", "cbx_43365"));
-  assert.equal(kept.v, ADDON_VERSION);
+  assert.equal(kept.v, DATA_VERSION);
   assert.equal(kept.meta.id, "cbx_43365");
 
   // Opened again: no CinemaBox request.
@@ -871,7 +871,7 @@ test("a title opened before opens at once from its kept meta; an old one is rebu
   assert.match(res.headers.get("cache-control"), new RegExp(`max-age=${CACHE.metaPartial}\\b`));
   await Promise.all(waits);
   const rebuilt = await store.get(metaKeepKey("movie", "cbx_43365"));
-  assert.equal(rebuilt.v, ADDON_VERSION);
+  assert.equal(rebuilt.v, DATA_VERSION);
   assert.equal(rebuilt.meta.name, first.body.meta.name);
 });
 
