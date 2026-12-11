@@ -35,9 +35,88 @@ function dateAr(iso) {
 
 const hasTmdb = (record) => Boolean(record?.ids?.tmdb) || (record?.sources?.primary !== "omdb" && Boolean(record?.sources?.tmdb));
 
+// Seasons of a series (3.21.0): episodes TMDB lists per season, how many of
+// them CinemaBox has, the next episode and the season still to come.
+//   seasons: [{ season, episodes, available, airDate }]  (specials left out)
+//   nextEpisode: { season, episode, airDate } | null     (inside a running season)
+//   nextSeason: { season, airDate, episodes } | null     (airDate null: not announced)
+export function seasonsInfo(record, videos = [], now = Date.now()) {
+  if (!record || record.none || record.type !== "series") return null;
+  const today = new Date(now).toISOString().slice(0, 10);
+  const have = new Map();
+  for (const v of Array.isArray(videos) ? videos : []) {
+    const n = Number(v?.season);
+    if (Number.isInteger(n) && n >= 1) have.set(n, (have.get(n) || 0) + 1);
+  }
+  const listed = (Array.isArray(record.seasons) ? record.seasons : []).filter((s) => Number.isInteger(s?.number) && s.number >= 1);
+  const future = (day) => Boolean(day) && day > today;
+  const next = record.nextEpisode && future(record.nextEpisode.airDate || "9999") ? record.nextEpisode : null;
+  // A season that has not started: its first episode is the next one, its
+  // date is still ahead, or the series is running and TMDB lists it without
+  // a date or episodes yet.
+  const ongoing = ONGOING_STATUS.has(record.status);
+  const upcoming = (s) =>
+    (next && next.episode === 1 && next.season === s.number) ||
+    future(s.airDate) ||
+    (ongoing && !s.airDate && !have.get(s.number));
+  const seasons = [];
+  let nextSeason = null;
+  for (const s of listed.sort((a, b) => a.number - b.number)) {
+    if (!nextSeason && upcoming(s)) {
+      const airDate = next && next.episode === 1 && next.season === s.number ? next.airDate || s.airDate : s.airDate;
+      nextSeason = { season: s.number, airDate: future(airDate) ? airDate : null, episodes: s.episodeCount || null };
+      continue;
+    }
+    if (upcoming(s)) continue; // later seasons announced too: only the next one is named
+    seasons.push({ season: s.number, episodes: Number.isInteger(s.episodeCount) ? s.episodeCount : null, available: have.get(s.number) || 0, airDate: s.airDate || null });
+  }
+  // A season with no episodes listed and none on CinemaBox says nothing.
+  for (let i = seasons.length - 1; i >= 0; i--) if (!seasons[i].episodes && !seasons[i].available) seasons.splice(i, 1);
+  // Seasons CinemaBox has that TMDB does not list (other numbering).
+  for (const [n, count] of [...have].sort((a, b) => a[0] - b[0])) {
+    if (!listed.some((s) => s.number === n)) seasons.push({ season: n, episodes: null, available: count, airDate: null });
+  }
+  seasons.sort((a, b) => a.season - b.season);
+  const nextEpisode = next && !(nextSeason && next.season === nextSeason.season && next.episode === 1)
+    ? { season: next.season, episode: next.episode, airDate: next.airDate || null }
+    : !next && future(record.nextAirDate) && !nextSeason ? { season: null, episode: null, airDate: record.nextAirDate } : null;
+  return { seasons, nextEpisode, nextSeason };
+}
+
+const episodesAr = (n) => (n === 1 ? "حلقة واحدة" : n === 2 ? "حلقتان" : n >= 3 && n <= 10 ? `${n} حلقات` : `${n} حلقة`);
+
+// The lines of the seasons part of the block (and the line put above the story).
+export function seasonLines(info) {
+  if (!info) return { headline: "", lines: [] };
+  const lines = [];
+  let headline = "";
+  const ns = info.nextSeason;
+  if (ns) {
+    const count = ns.episodes ? ` (${episodesAr(ns.episodes)})` : "";
+    const when = ns.airDate ? `يبدأ عرضه ${ns.airDate}` : "موعده لم يُعلن بعد";
+    headline = `الموسم ${ns.season} قادم: ${when}${count}`;
+    lines.push(`الموسم القادم: الموسم ${ns.season} — ${ns.airDate || "الموعد غير معلن"}${count}`);
+  }
+  const ne = info.nextEpisode;
+  if (ne) {
+    const which = ne.season ? `الموسم ${ne.season} الحلقة ${ne.episode}` : "";
+    lines.push(`الحلقة القادمة: ${[which, ne.airDate].filter(Boolean).join(" — ")}`);
+    if (!headline && ne.airDate) headline = `الحلقة القادمة${which ? ` (${which})` : ""}: ${ne.airDate}`;
+  }
+  if (info.seasons.length) {
+    lines.push("الحلقات في كل موسم:");
+    for (const s of info.seasons) {
+      const total = s.episodes ? episodesAr(s.episodes) : "";
+      const avail = s.episodes && s.available >= s.episodes ? "متوفرة كلها" : `المتوفر ${s.available}`;
+      lines.push(`• الموسم ${s.season}: ${[total, avail].filter(Boolean).join(" — ")}`);
+    }
+  }
+  return { headline, lines };
+}
+
 // "— معلومات إضافية —" block appended to the overview: the facts Nuvio has
 // no field for (budget, revenue, profit, companies, every rating...).
-export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) {
+export function enrichmentBlock(record, { titleUrl = "", cbxRating = "", seasons = null } = {}) {
   if (!record || record.none) return "";
   const m = record.money || {};
   const tmdb = hasTmdb(record);
@@ -51,6 +130,7 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "" } = {}) 
   if (record.type === "series") {
     lines.push(`آخر عرض: ${record.lastAirDate || UNAVAILABLE}`);
     lines.push(`عدد المواسم: ${record.numberOfSeasons ?? UNAVAILABLE} — عدد الحلقات: ${record.numberOfEpisodes ?? UNAVAILABLE}`);
+    lines.push(...seasonLines(seasons).lines);
   }
   lines.push(`بلد الإنتاج: ${list(record.countries)}`);
   lines.push(`اللغة الأصلية: ${record.originalLanguage || UNAVAILABLE}`);
@@ -188,7 +268,7 @@ export function cbxImdbRating(value, record) {
   return String(value);
 }
 
-export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
+export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() } = {}) {
   // Not found on either enrichment source: the CinemaBox meta, unchanged.
   if (!meta || !record || record.none) return meta;
 
@@ -203,9 +283,12 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
   if (record.logo) meta.logo = record.logo;
   if (!meta.trailers?.length && record.trailers?.length) meta.trailers = trailersOf(record.trailers);
 
-  const block = enrichmentBlock(record, { titleUrl, cbxRating });
+  const seasons = meta.type === "series" ? seasonsInfo(record, meta.videos, now) : null;
+  const block = enrichmentBlock(record, { titleUrl, cbxRating, seasons });
   const story = ltr(record.overview || meta.description || "");
-  meta.description = [story, block].filter(Boolean).join("\n\n");
+  // The coming season / episode first, where it is seen without scrolling.
+  const { headline } = seasonLines(seasons);
+  meta.description = [headline, story, block].filter(Boolean).join("\n\n");
 
   if (record.ids?.imdb) meta.imdb_id = record.ids.imdb;
   if (record.countries?.length) meta.country = record.countries.join("، ");
@@ -256,6 +339,11 @@ export function applyEnrichment(meta, record, { titleUrl = "" } = {}) {
     const posters = { ...(extras.seasonPosters || {}) };
     for (const s of record.seasons) if (Number.isInteger(s.number) && s.number >= 0 && s.poster) posters[String(s.number)] = s.poster;
     if (Object.keys(posters).length) extras.seasonPosters = posters;
+  }
+  if (seasons) {
+    extras.seasonsInfo = seasons.seasons;
+    if (seasons.nextSeason) extras.nextSeason = seasons.nextSeason;
+    if (seasons.nextEpisode) extras.nextEpisode = seasons.nextEpisode;
   }
   meta.app_extras = extras;
 

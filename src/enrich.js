@@ -236,6 +236,8 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     // Next episode on TMDB: the stored page of the series is refreshed once it
     // has aired (metastore.js, as AIOMetadata's air window).
     nextAirDate: kind === "tv" && d ? str(d.next_episode_to_air?.air_date) : null,
+    // The episode itself (3.21.0): "الحلقة القادمة" / "الموسم القادم" lines.
+    nextEpisode: kind === "tv" && d?.next_episode_to_air ? nextEpisodeOf(d.next_episode_to_air) : null,
     year: null,
     yearEnd: kind === "tv" ? (o?.yearEnd ?? null) : null,
     runtime: tmdbRuntime || o?.runtime || null,
@@ -308,6 +310,13 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     if (seasonEpisodes) record.episodes = seasonEpisodes;
   }
   return record;
+}
+
+function nextEpisodeOf(e) {
+  const season = Number(e?.season_number);
+  const episode = Number(e?.episode_number);
+  if (!Number.isInteger(season) || !Number.isInteger(episode) || season < 0 || episode < 1) return null;
+  return { season, episode, airDate: str(e.air_date), name: str(e.name) };
 }
 
 // Episode length of a series. TMDB has mostly stopped filling
