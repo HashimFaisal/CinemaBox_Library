@@ -62,7 +62,29 @@ async function fetchRow(type, id, tries = 4) {
     // A partial build finishes in the background; ask again shortly.
     await new Promise((r) => setTimeout(r, 8000 * (i + 1)));
   }
+  // 3.21.3: CinemaBox slow at deploy time. Keep the row static with its
+  // current static copy (complete when written) instead of a 13 s live row.
+  const previous = await previousRow(type, id);
+  if (previous) return { metas: previous, kept: true };
   return { error: last };
+}
+
+const validMetas = (metas) => Array.isArray(metas) && metas.length >= MIN_METAS
+  && metas.every((m) => m && typeof m.id === "string" && (m.type === "movie" || m.type === "series") && typeof m.name === "string");
+
+async function previousRow(type, id) {
+  try {
+    const res = await fetch(`${BASE}/catalog/${type}/${encodeURIComponent(id)}.json`, {
+      headers: { Accept: "application/json", "User-Agent": "cinemabox-library-static-build" },
+      signal: AbortSignal.timeout(20000),
+    });
+    // Only a static file (no Worker headers): never a partial Worker page.
+    if (!res.ok || res.headers.get("x-cbx-refresh-ttl") || res.headers.get("x-cbx-built")) return null;
+    const body = await res.json();
+    return validMetas(body?.metas) ? body.metas : null;
+  } catch {
+    return null;
+  }
 }
 
 function writeFile(rel, body) {
@@ -87,7 +109,7 @@ async function main() {
   const rows = HOME_CATALOGS.filter((c) => manifest.catalogs.some((m) => m.type === c.type && m.id === c.id));
   const results = await Promise.all(rows.map(async (c) => ({ c, ...(await fetchRow(c.type, c.id)) })));
   let ok = 0;
-  for (const { c, metas, error } of results) {
+  for (const { c, metas, error, kept } of results) {
     const rel = `catalog/${c.type}/${c.id}.json`;
     if (!metas) {
       console.log(`SKIP ${rel}: ${error} (stays dynamic)`);
@@ -100,7 +122,7 @@ async function main() {
     if (!DRY) writeFile(rel, JSON.stringify({ metas }));
     exclude.push(`/${rel}`);
     ok++;
-    console.log(`OK   ${rel}: ${metas.length} metas`);
+    console.log(`${kept ? "KEPT" : "OK  "} ${rel}: ${metas.length} metas${kept ? " (previous static copy, CinemaBox slow)" : ""}`);
   }
 
   routes.exclude = exclude;
