@@ -56,7 +56,7 @@ test("rows: pages read from the static data, each item with its own type", async
 });
 
 test("catalogs: Netflix and Shahid on home, every service in Discover", () => {
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["week", "soon", "netflix", "shahid", "top-movies", "top-series"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["netflix", "shahid", "week", "soon", "top-movies", "top-series"]);
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");

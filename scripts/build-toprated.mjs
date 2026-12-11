@@ -49,7 +49,7 @@ export function topItems(claims, ratingFor, max = TOP_MAX) {
   return out;
 }
 
-function ratingsReader(dir = IMR) {
+export function ratingsReader(dir = IMR) {
   const shards = new Map();
   return (tt) => {
     const num = ttNumber(tt);

@@ -34,6 +34,7 @@ import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { providerSlice } from "./providers.js";
+import { tonightSlice } from "./tonight.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -368,6 +369,7 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
   if (def.kind === "provider") return providerSlice(def, skip);
+  if (def.kind === "tonight") return tonightSlice(genreLabel, skip);
   return [];
 }
 
@@ -674,6 +676,14 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   // the row itself).
   if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
   const metas = toCatalogItems(raw, cards);
+  // "ماذا أشاهد الليلة؟": every card says why it was chosen (tonight.js).
+  if (def.kind === "tonight") {
+    const reasons = new Map(raw.filter((r) => r.reason).map((r) => [Number(r.id), r.reason]));
+    for (const m of metas) {
+      const reason = reasons.get(Number(/(\d+)$/.exec(String(m.id || ""))?.[1]));
+      if (reason) m.description = reason;
+    }
+  }
   // Similar titles: the CinemaBox id stays readable after linking (title.html).
   if (kind === "similar") for (const m of metas) if (parseContentId(m.id)) m.cinemaboxId = m.id;
   await applySeriesYears(metas);

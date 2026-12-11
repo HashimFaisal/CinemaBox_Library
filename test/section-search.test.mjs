@@ -80,7 +80,9 @@ test("manifest: the search screen is one flat list (no search extra on home rows
     assert.ok(c, def.id);
     assert.equal(c.extra.some((e) => e.name === "search"), false, def.id);
     const tail = [{ name: "skip", isRequired: false }];
-    if (rowHasGenreFilter(def)) {
+    if (def.kind === "tonight") {
+      assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["genre", false], ["skip", false]], def.id);
+    } else if (rowHasGenreFilter(def)) {
       assert.equal(c.extra.length, 2, def.id);
       assert.equal(c.extra[0].name, "genre");
       assert.equal(c.extra[0].isRequired, false);

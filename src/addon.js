@@ -12,6 +12,7 @@ import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
+import { loadTonight, TONIGHT_OPTIONS, tonightAnswer } from "./tonight.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
@@ -46,6 +47,8 @@ const CORS = {
 export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG } = {}) {
   const homeCatalog = ({ def: c, hidden }) => {
     const extra = [];
+    // "ماذا أشاهد الليلة؟": the filter is the user's mood, time and company.
+    if (c.kind === "tonight") return { type: c.type, id: c.id, name: c.name, extra: [{ name: "genre", isRequired: Boolean(hidden), options: hidden ? [ROW_ALL, ...TONIGHT_OPTIONS] : TONIGHT_OPTIONS }, { name: "skip", isRequired: false }] };
     const genres = config.genreFilter && rowHasGenreFilter(c);
     // A row taken off the home screen stays in Discover: a required filter
     // keeps it off the home screen ("الكل" = the whole row).
@@ -849,6 +852,14 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     //   /api/title/{movie|series}/cbx_N.json  CinemaBox basics + enrichment record
     //   /api/person/{tmdbPersonId}.json      person record + filmography
     async function handleApi(p) {
+      // "ماذا أشاهد الليلة؟" (public/tonight.html, tonight.js):
+      //   /api/tonight.json?mood=happy|sad|bored|action&time=1h|2h|3h&with=alone|family|friends&n=0
+      if (p[1] === "tonight.json" && p.length === 2) {
+        const items = await loadTonight();
+        if (!items) return json({ error: "not_ready" }, 503, 30);
+        const q = Object.fromEntries(url.searchParams);
+        return json(tonightAnswer(items, q), 200, 600, 300);
+      }
       if (p[1] === "person" && p.length === 3) {
         const id = Number(stripJson(p[2]));
         if (!Number.isInteger(id) || id <= 0) return json({ error: "not_found" }, 404);
