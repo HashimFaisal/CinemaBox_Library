@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.31.0";
+export const ADDON_VERSION = "3.32.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -23,10 +23,15 @@ export const ID_PREFIX = "cbx_";
 // never serves responses cached by the previous one (manifest, catalogs, metas).
 export function edgeCacheKey(url) {
   const key = new URL(url);
-  // Catalog and meta answers do not depend on the user's settings (only the
-  // manifest does, userconfig.js): one cached copy for every setting.
+  // Catalog and meta answers depend on the user's settings only through the
+  // hidden sections (below); the rest only changes the manifest (userconfig.js).
   const cfg = /^\/cfg_[A-Za-z0-9_-]+(\/.*)$/.exec(key.pathname);
-  if (cfg && !/\/manifest\.json$/.test(cfg[1])) key.pathname = cfg[1];
+  // Hidden sections (3.32.0) change the answers: one copy per set of them.
+  if (cfg && !/\/manifest\.json$/.test(cfg[1])) {
+    const marker = hiddenMarker(key.pathname.split("/")[1]);
+    key.pathname = cfg[1];
+    if (marker) key.searchParams.set("__cbx_x", marker);
+  }
   // Card batches hold CinemaBox details only (mappers.js cardFromDetails), not
   // anything of the addon's own: they survive a new version, so a deploy does
   // not read the details of every title again (index builds by release date
@@ -534,6 +539,69 @@ export function discoverOptions(id, now = new Date()) {
 
 // Snapshot for tests / tooling: catalog id -> options.
 export const DISCOVER_OPTIONS = Object.fromEntries(BROWSE.map((c) => [c.id, c.options()]));
+
+// Hidden sections (3.32.0): a row turned off in the settings is gone from the
+// whole library, not only from the home screen. Rows that define a kind of
+// content (an origin, a genre, a streaming service, a collection) also take
+// their titles out of every other row, Discover, search and tonight's pick;
+// listing rows (latest, trending, top rated, episodes of the week) only
+// disappear themselves (hiding "latest movies" must not hide every movie).
+//   -> [{ type, params } | { provider } | { type, collection }]
+const SERVICE_KEYS = new Set(STREAMING.map(([, k]) => k));
+// The same content under another CinemaBox category (movies of the series row).
+const HIDE_ALSO = {
+  "cbx-anime": [{ type: "movie", params: { categoryId: 31 } }],
+  "cbx-movies-animation": [{ type: "movie", params: { categoryId: 47 } }],
+};
+export function hiddenSources(def) {
+  if (!def) return [];
+  const out = [];
+  if (def.kind === "list") {
+    const p = def.params || {};
+    if (p.categoryId) out.push({ type: def.type, params: p.genre ? { categoryId: p.categoryId, genre: p.genre } : { categoryId: p.categoryId } });
+    else if (p.genre) out.push({ type: def.type, params: { genre: p.genre } });
+  } else if (def.kind === "mixed") {
+    for (const s of def.sources || []) if (s.params?.categoryId) out.push({ type: s.type, params: { categoryId: s.params.categoryId } });
+  } else if (def.kind === "provider" && SERVICE_KEYS.has(def.key)) out.push({ provider: def.key });
+  else if (def.kind === "collection") out.push({ type: def.type, collection: def.value });
+  return [...out, ...(HIDE_ALSO[def.id] || [])];
+}
+
+const SHORT_ID = (id) => String(id).replace(/^cbx-/, "");
+// Hidden rows (short ids) -> the home rows whose titles are hidden everywhere.
+export function hidingRows(hidden = []) {
+  const set = new Set((hidden || []).map(SHORT_ID));
+  return HOME_CATALOGS.filter((c) => set.has(SHORT_ID(c.id)) && hiddenSources(c).length);
+}
+
+// A Discover option showing the same content as a hidden row (Arabic movies
+// in "movies by origin", Shahid in "streaming services") is left out too.
+export function optionHidden(option, type, sources) {
+  for (const s of sources) {
+    if (s.provider) { if (option.kind === "provider" && option.key === s.provider) return true; continue; }
+    if (s.collection !== undefined) { if (option.kind === "collection" && option.value === s.collection) return true; continue; }
+    if (option.kind !== "list" || s.type !== type) continue;
+    const a = option.params || {};
+    const b = s.params || {};
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    if (keys.size && [...keys].every((k) => a[k] === b[k])) return true;
+  }
+  return false;
+}
+
+// Cache marker of the hidden content of a "cfg_..." segment (edgeCacheKey):
+// sorted short ids of the rows that hide titles, "" when none.
+export function hiddenMarker(segment) {
+  const body = String(segment || "").replace(/^cfg_/, "");
+  try {
+    const b64 = body.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((body.length + 3) % 4);
+    const bin = atob(b64);
+    const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    return hidingRows(Array.isArray(raw?.h) ? raw.h : []).map((c) => SHORT_ID(c.id)).sort().join(",");
+  } catch {
+    return "";
+  }
+}
 
 export const SEARCH_CATALOGS = [
   // The search screen shows one flat list (smartsearch.js unifiedSearch):

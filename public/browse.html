@@ -88,7 +88,8 @@
   const results = document.getElementById("results");
   const more = document.getElementById("more");
 
-  const prefix = () => (S.lang === "en" ? `/${EN_SEG}` : "");
+  // Saved settings: hidden sections are gone here too (3.32.0).
+  const prefix = () => S.prefix(S.lang) || (S.lang === "en" ? `/${EN_SEG}` : "");
   async function manifest() {
     const k = S.lang;
     if (!manifests[k]) manifests[k] = fetch(`${prefix()}/manifest.json`).then((r) => r.json()).catch(() => ({ catalogs: [] }));

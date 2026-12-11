@@ -283,6 +283,13 @@ export function pickTonight(items, choice, { n = 0, now = new Date() } = {}) {
   return { item: it, reason: reasonOf(it, choice, fit), reasonEn: reasonOfEn(it, choice, fit), choice, options: ranked.length };
 }
 
+// Hidden sections (3.32.0): titles of a row the user turned off ("m123" /
+// "s456" keys, catalogs.js hiddenTitles) are never picked.
+export function withoutHidden(items, exclude) {
+  if (!items || !exclude || !exclude.size) return items;
+  return items.filter((it) => !exclude.has(`${it.t === "s" ? "s" : "m"}${Number(it.c)}`));
+}
+
 export async function loadTonight() {
   const data = await loadAsset(TONIGHT_KEY);
   return Array.isArray(data?.items) ? data.items : null;
@@ -291,9 +298,9 @@ export async function loadTonight() {
 // Home row: tonight's pick (no choice) and one for every mood, each with its
 // reason. With a choice (the row's filter): ONE title.
 // -> raw CinemaBox items [{ id, type, reason }]
-export async function tonightSlice(label, skip = 0, now = new Date()) {
+export async function tonightSlice(label, skip = 0, now = new Date(), exclude = null) {
   if (skip > 0) return [];
-  const items = await loadTonight();
+  const items = withoutHidden(await loadTonight(), exclude);
   if (!items) {
     const raw = [];
     raw.provisional = true;
