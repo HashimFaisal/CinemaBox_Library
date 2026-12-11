@@ -10,6 +10,7 @@
 // The last two are applied when the page is answered (no rebuild, no request).
 
 import { ID_PREFIX } from "./config.js";
+import { applyAiring, applyBingePlan, applyCountdown, applyRuntime } from "./planner.js";
 import { applyAgeAndThemes, applyBoxOffice, applyScores, applySeasonTrend, applyEpisodeHighlights, applyExternalLinks, applyFinales, applyLongEpisodes } from "./highlights.js";
 
 export const NEW_EPISODE_DAYS = 7;
@@ -172,9 +173,14 @@ export function presentMeta(meta, now = Date.now()) {
   applyAgeAndThemes(out);
   // Pages of the title on IMDb, Letterboxd and Trakt (3.25.0).
   applyExternalLinks(out);
-  if (out.type === "movie") return cleanFranchise(applyBoxOffice(out));
+  // Countdown to the next episode / season / release (3.26.0, planner.js).
+  applyCountdown(out, now);
+  if (out.type === "movie") return cleanFranchise(applyBoxOffice(applyRuntime(out)));
   if (out.type !== "series") return out;
   applyWatchTime(out);
+  // Binge plan, last aired episode and current season (3.26.0).
+  applyBingePlan(out);
+  applyAiring(out, now);
   // Best episodes and season ratings (3.23.0), before the other marks.
   applyEpisodeHighlights(out);
   // Season trend (3.25.0), from the season averages.
