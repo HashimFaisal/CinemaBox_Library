@@ -3,12 +3,14 @@
 // The settings page (public/setup.html) builds that URL. Without settings the
 // addon is exactly the default one. Only the manifest depends on them
 // (which rows show on the home screen, their order, row search, the genre
-// filter of the rows); every catalog, meta and id stays the same, and no row
-// is ever removed: a row taken off the home screen is still in Discover.
+// filter of the rows); ids stay the same. A hidden row (3.32.0) is gone from
+// the whole library: home, Discover and search, and a content row (origin,
+// genre, service, collection) takes its titles out of every other row too
+// (config.js hiddenSources, catalogs.js hiddenTitles).
 //
 //   o   order of the home rows (row ids without "cbx-"); rows not listed
 //       follow in their default order (new rows appear on their own)
-//   h   home rows shown in Discover only (not on the home screen)
+//   h   rows turned off: hidden everywhere (see above)
 //   rs  0 = search screen uses the search catalogs only (no row search)
 //   gf  0 = no genre filter inside the home rows
 //   tl  custom TMDB lists as home rows: [[listId, name], ...] (tmdblists.js)

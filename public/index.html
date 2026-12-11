@@ -191,7 +191,7 @@
 
   async function loadPick() {
     try {
-      const res = await fetch("/api/tonight.json?mood=any&time=2h&with=alone");
+      const res = await fetch(`${S.prefix("ar")}/api/tonight.json?mood=any&time=2h&with=alone`);
       const body = await res.json();
       const p = body && body.pick;
       if (!p) return;
@@ -224,7 +224,8 @@
   function renderRows() {
     const box = document.getElementById("rows");
     const byId = new Map(homerows.map((r) => [r.id, r]));
-    const list = ROWS.map((id) => byId.get(id)).filter(Boolean);
+    const off = new Set(S.hidden());
+    const list = ROWS.filter((id) => !off.has(id)).map((id) => byId.get(id)).filter(Boolean);
     if (box.children.length) {
       for (const sec of box.children) {
         const r = byId.get(sec.dataset.row);

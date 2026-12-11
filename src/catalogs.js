@@ -11,6 +11,7 @@ import {
   DISCOVER_CATALOGS,
   discoverOptions,
   HOME_CATALOGS,
+  hiddenSources,
   LINK_BATCH,
   LINK_ENRICH_PER_PAGE,
   PAGE_SIZE,
@@ -34,7 +35,7 @@ import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { parseMyCatalogId } from "./mylist.js";
-import { providerSlice } from "./providers.js";
+import { loadAsset, providerSlice } from "./providers.js";
 import { tonightSlice } from "./tonight.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
@@ -372,7 +373,7 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
   if (def.kind === "provider") return providerSlice(def, skip);
-  if (def.kind === "tonight") return tonightSlice(genreLabel, skip);
+  if (def.kind === "tonight") return tonightSlice(genreLabel, skip, new Date(), ctx.exclude || null);
   return [];
 }
 
@@ -532,6 +533,103 @@ async function sectionSearch(client, store, def, query, skip, ctx) {
   return { raw: dedupe(merged).slice(skip, skip + PAGE_SIZE), complete: lists.every((l) => l.complete) };
 }
 
+// Hidden sections (3.32.0, config.js hiddenSources): the titles of the rows
+// the user turned off, as "m123" / "s456" keys. Every list is read from its
+// index (CinemaBox's own list, a bounded number of pages, without one) and
+// kept a few minutes in memory and at the edge.
+export const titleKey = (type, id) => `${/series/i.test(String(type)) ? "s" : "m"}${Number(id)}`;
+const HIDE_TTL_S = 600;
+const HIDE_LIVE_PAGES = 10;
+// Pages read to fill one page of a row once hidden titles are taken out.
+export const HIDE_FILL_PAGES = 12;
+const hideMemo = new Map();
+
+async function hiddenSourceKeys(client, store, src, ctx) {
+  if (src.provider) {
+    const data = await loadAsset(src.provider);
+    return (Array.isArray(data?.items) ? data.items : []).map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id));
+  }
+  if (src.collection !== undefined) {
+    return (await collectionMembers(client, store, src.collection)).map((r) => titleKey(r.type, r.id));
+  }
+  const got = ctx.fanout
+    ? await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: src.type, params: src.params }).catch(() => null)
+    : null;
+  if (got) return [...got.ids].map((id) => titleKey(src.type, id));
+  const out = [];
+  for (let s = 0, n = 0; n < HIDE_LIVE_PAGES; s += PAGE_SIZE, n++) {
+    const page = await liveSlice(client, src.type, src.params, s).catch(() => []);
+    for (const r of page) out.push(titleKey(src.type, r.id));
+    if (page.length < PAGE_SIZE) break;
+  }
+  return out;
+}
+
+export async function hiddenTitles(client, store, defs, ctx = {}) {
+  const sources = defs.flatMap((d) => hiddenSources(d));
+  if (!sources.length) return null;
+  const { edge } = storeParts(store);
+  const lists = await Promise.all(sources.map(async (src) => {
+    const key = `hide-ids:v1:${JSON.stringify(src)}`;
+    const hit = hideMemo.get(key);
+    if (hit && Date.now() - hit.at < HIDE_TTL_S * 1000) return hit.keys;
+    const kept = await edge?.get(key).catch(() => null);
+    if (Array.isArray(kept)) { hideMemo.set(key, { at: Date.now(), keys: kept }); return kept; }
+    const keys = await hiddenSourceKeys(client, store, src, ctx).catch(() => []);
+    hideMemo.set(key, { at: Date.now(), keys });
+    if (edge && keys.length) await edge.put(key, keys, HIDE_TTL_S).catch(() => {});
+    return keys;
+  }));
+  return new Set(lists.flat());
+}
+export function clearHiddenCache() {
+  hideMemo.clear();
+}
+
+// One page of a row without the hidden titles: the row is read from its start
+// until the page is full, so pages stay full and do not repeat (very deep
+// pages: the row's own page, filtered).
+async function fillPage(fetchAt, skip, keep, client, ctx) {
+  const start = skip >= HIDE_FILL_PAGES * PAGE_SIZE ? skip : 0;
+  const kept = [];
+  const cards = new Map();
+  let objectForm = false;
+  let complete = true;
+  let provisional = false;
+  let searchComplete = true;
+  for (let s = start, n = 0; n < HIDE_FILL_PAGES; s += PAGE_SIZE, n++) {
+    const got = await fetchAt(s);
+    if (got.searchComplete === false) searchComplete = false;
+    const r = got.result;
+    let items = [];
+    if (Array.isArray(r)) {
+      items = r;
+      if (r.provisional) provisional = true;
+    } else if (r) {
+      objectForm = true;
+      items = r.raw || [];
+      for (const [k, v] of r.cards || []) cards.set(k, v);
+      if (r.complete === false) complete = false;
+    }
+    if (!items.length) break;
+    for (const it of items) if (keep(it)) kept.push(it);
+    if (start !== 0 || dedupe(kept).length >= skip + PAGE_SIZE) break;
+  }
+  const all = dedupe(kept);
+  const raw = start === 0 ? all.slice(skip, skip + PAGE_SIZE) : all.slice(0, PAGE_SIZE);
+  if (!objectForm) {
+    if (provisional) raw.provisional = true;
+    return { result: raw, searchComplete };
+  }
+  const missing = raw.filter((r) => !cards.has(Number(r.id)));
+  if (missing.length) {
+    const more = await loadCards(client, missing, ctx).catch(() => null);
+    for (const [k, v] of more?.cards || []) cards.set(k, v);
+    if (!more || more.complete === false) complete = false;
+  }
+  return { result: { raw, cards, complete: complete && !provisional }, searchComplete };
+}
+
 // Returns { kind, metas, complete } or null for an unknown catalog.
 // complete = false when some cards could not be completed (short cache).
 // ---- universal ids -----------------------------------------------------------
@@ -614,38 +712,53 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
-  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null };
+  const hide = exclude && exclude.size ? exclude : null;
+  const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
+  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && String(extra.search || "").trim() !== "";
   const kind = rowSearch ? "search" : found.kind;
   let result;
   let searchComplete = true;
+  // Whole lists (similar, my list, TMDB lists): hidden titles out, then the page.
+  const onlyShown = (list) => {
+    if (!hide) return list;
+    const out = list.filter(keep);
+    if (list.provisional) out.provisional = true;
+    return out;
+  };
+  // One page of a paged catalog at a skip.
+  const fetchAt = async (at) => {
+    if (rowSearch) {
+      const got = await sectionSearch(client, store, def, extra.search, at, ctx);
+      return { result: got.raw, searchComplete: got.complete };
+    }
+    if (kind === "home") return { result: await homeCatalog(client, store, def, at, ctx, extra.genre) };
+    if (kind === "discover") return { result: await discoverCatalog(client, store, def, extra.genre, at, ctx) };
+    const got = await searchCatalog(client, store, def, extra.search, at, ctx);
+    // Partial or empty search (a source failed): cached seconds, not minutes.
+    return { result: got, searchComplete: !got?.provisional };
+  };
   if (kind === "similar") {
     const got = await similarItems({ registry, tmdb, type, similar: extra.similar });
-    result = got.raw;
+    result = onlyShown(got.raw);
     if (!got.complete) result.provisional = true;
   } else if (kind === "mylist") {
-    result = def.items.slice(skip, skip + PAGE_SIZE).map((x) => ({ id: x.id, type: upstreamType(x.type) }));
+    result = onlyShown(def.items.map((x) => ({ id: x.id, type: upstreamType(x.type) }))).slice(skip, skip + PAGE_SIZE);
   } else if (kind === "tmdblist") {
     const got = await listItems({ registry, tmdb, listId: def.listId });
-    result = got.raw.slice(skip, skip + PAGE_SIZE);
+    result = onlyShown(got.raw).slice(skip, skip + PAGE_SIZE);
     if (!got.complete) result.provisional = true;
-  } else if (rowSearch) {
-    const got = await sectionSearch(client, store, def, extra.search, skip, ctx);
-    result = got.raw;
-    searchComplete = got.complete;
-  } else if (kind === "home") result = await homeCatalog(client, store, def, skip, ctx, extra.genre);
-  else if (kind === "discover") result = await discoverCatalog(client, store, def, extra.genre, skip, ctx);
-  else {
-    result = await searchCatalog(client, store, def, extra.search, skip, ctx);
-    // Partial or empty search (a source failed): cached seconds, not minutes.
-    if (result?.provisional) searchComplete = false;
+  } else if (hide && def.kind !== "tonight") {
+    ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
+  } else {
+    ({ result, searchComplete = true } = await fetchAt(skip));
   }
 
   let raw;

@@ -118,7 +118,7 @@
     const q = new URLSearchParams({ ...choice, n: String(n) });
     history.replaceState(null, "", `?${q}`);
     try {
-      const res = await fetch(`/api/tonight.json?${q}`);
+      const res = await fetch(`${S.prefix("ar")}/api/tonight.json?${q}`);
       if (res.status === 503) return msg("notReady");
       const body = await res.json().catch(() => null);
       if (!res.ok || !body || !body.pick) return msg("none");

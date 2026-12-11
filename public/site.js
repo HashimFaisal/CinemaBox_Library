@@ -3,6 +3,8 @@
 //   CBXSite.t(key, ...args)    text in the current language (page texts: CBXSite.add)
 //   CBXSite.onLang(fn)         called now and on every language change
 //   CBXSite.config()           saved settings segment ("cfg_..." or "")
+//   CBXSite.hidden()           rows turned off in the settings (short ids)
+//   CBXSite.prefix(lang)       "/cfg_..." of the site's own calls (hidden sections)
 //   CBXSite.manifestUrl(seg)   https://.../cfg_.../manifest.json
 //   CBXSite.deep(scheme, seg)  nuvio:// or stremio:// install link
 window.CBXSite = (() => {
@@ -121,6 +123,24 @@ window.CBXSite = (() => {
   const config = () => validSeg(params.get("c")) || validSeg(store.get("cbx.cfg"));
   const saveConfig = (seg) => store.set("cbx.cfg", validSeg(seg) || null);
   const manifestUrl = (seg = config()) => `${ORIGIN}${seg ? `/${seg}` : ""}/manifest.json`;
+  // Saved settings read back ({ h: hidden rows, ... }), {} without any.
+  const b64d = (b) => { const bin = atob(b.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b.length + 3) % 4)); return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); };
+  const b64e = (text) => { let bin = ""; for (const x of new TextEncoder().encode(text)) bin += String.fromCharCode(x); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  function settings() {
+    const seg = config();
+    if (!seg) return {};
+    try { const raw = JSON.parse(b64d(seg.slice(4))); return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}; } catch { return {}; }
+  }
+  // Rows turned off in the settings (3.32.0): hidden on every page of the site too.
+  const hidden = () => (Array.isArray(settings().h) ? settings().h.map((id) => String(id).replace(/^cbx-/, "")) : []);
+  // Path prefix of the site's own calls: the saved settings (hidden sections)
+  // in the page's language. "" = the plain library.
+  function prefix(forLang = lang) {
+    const raw = { ...settings() };
+    delete raw.my;
+    if (forLang === "en") raw.ln = "en"; else delete raw.ln;
+    return Object.keys(raw).length ? `/cfg_${b64e(JSON.stringify(raw))}` : "";
+  }
   const deep = (scheme, seg = config()) => manifestUrl(seg).replace(/^https?:\/\//, `${scheme}://`);
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); } catch {
@@ -185,7 +205,7 @@ window.CBXSite = (() => {
   }
   const extra_why = (m) => (m.reason ? el("div", { class: "why", dir: "auto", text: m.reason }) : null);
   async function catalog(type, id, extra = "") {
-    const res = await fetch(`${ORIGIN}/catalog/${type}/${id}${extra ? `/${extra}` : ""}.json`);
+    const res = await fetch(`${ORIGIN}${prefix("ar")}/catalog/${type}/${id}${extra ? `/${extra}` : ""}.json`);
     if (!res.ok) throw new Error(String(res.status));
     const body = await res.json();
     return Array.isArray(body?.metas) ? body.metas : [];
@@ -311,5 +331,5 @@ window.CBXSite = (() => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply, { once: true });
   else setTimeout(apply, 0);
 
-  return { t, add, el, onLang, get lang() { return lang; }, setLang, toast, config, saveConfig, manifestUrl, deep, copyText, install, poster, details, catalog, origin: ORIGIN, params, my, myButton, surprise, store };
+  return { t, add, el, onLang, get lang() { return lang; }, setLang, toast, config, saveConfig, settings, hidden, prefix, manifestUrl, deep, copyText, install, poster, details, catalog, origin: ORIGIN, params, my, myButton, surprise, store };
 })();

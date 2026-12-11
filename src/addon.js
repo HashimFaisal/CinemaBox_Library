@@ -11,15 +11,15 @@ import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
 import { useProviderAssets } from "./providers.js";
 import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
-import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, ROW_ALL_EN, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { CALENDAR_ROWS, calendarDays, calendarEntry } from "./calendar.js";
-import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer } from "./tonight.js";
+import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer, withoutHidden } from "./tonight.js";
 import { catalogNameEn, EN_DESCRIPTION } from "./i18n.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
-import { resolveCatalog } from "./catalogs.js";
+import { hiddenTitles, resolveCatalog } from "./catalogs.js";
 import { allLists, epochLeft, indexKey, indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
@@ -48,27 +48,27 @@ const CORS = {
 // answered (enabled only with a TMDB key; ids.js).
 // config: user settings (userconfig.js); the default addon without them.
 export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONFIG } = {}) {
-  const homeCatalog = ({ def: c, hidden }) => {
+  const homeCatalog = ({ def: c }) => {
     const extra = [];
     const en = config.lang === "en";
-    const all = en ? ROW_ALL_EN : ROW_ALL;
     // "ماذا أشاهد الليلة؟": the filter is the user's mood, time and company.
     if (c.kind === "tonight") {
       const options = en ? TONIGHT_OPTIONS_EN : TONIGHT_OPTIONS;
-      return { type: c.type, id: c.id, name: c.name, extra: [{ name: "genre", isRequired: Boolean(hidden), options: hidden ? [all, ...options] : options }, { name: "skip", isRequired: false }] };
+      return { type: c.type, id: c.id, name: c.name, extra: [{ name: "genre", isRequired: false, options }, { name: "skip", isRequired: false }] };
     }
     const genres = config.genreFilter && rowHasGenreFilter(c);
-    // A row taken off the home screen stays in Discover: a required filter
-    // keeps it off the home screen ("الكل" = the whole row).
-    if (hidden) extra.push({ name: "genre", isRequired: true, options: [all, ...(genres ? rowGenreLabels(c.type, config.lang) : [])] });
     // Optional genre filter of the row (catalogs.js rowGenreSlice).
-    else if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type, config.lang) });
+    if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type, config.lang) });
     if (c.paged) extra.push({ name: "skip", isRequired: false });
     // No search extra: the search screen is one flat list (cbx-search).
     // Row search (catalogs.js sectionSearch) still answers older manifests.
     return { type: c.type, id: c.id, name: c.name, extra };
   };
-  const rows = configuredRows(config).map(homeCatalog);
+  // Hidden sections (3.32.0) are gone from the whole library: not on the home
+  // screen, not in Discover (their options there too), and their titles are
+  // left out of every other row (catalogs.js hiddenTitles).
+  const rows = configuredRows(config).filter((r) => !r.hidden).map(homeCatalog);
+  const hiding = hidingRows(config.hidden).flatMap((c) => hiddenSources(c));
   // "قائمتي" (mylist.js): right after "ماذا أشاهد الليلة؟" when it leads.
   if (config.myList?.length) {
     const my = { type: "movie", id: myCatalogId(config.myList), name: config.lang === "en" ? MY_NAME_EN : MY_NAME, extra: [{ name: "skip", isRequired: false }] };
@@ -83,10 +83,10 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
       id: c.id,
       name: c.name,
       extra: [
-        { name: "genre", isRequired: true, options: discoverOptions(c.id).map((o) => o.label) },
+        { name: "genre", isRequired: true, options: discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label) },
         { name: "skip", isRequired: false },
       ],
-    })),
+    })).filter((c) => c.extra[0].options.length),
     ...SEARCH_CATALOGS.filter((c) => !c.legacy).map((c) => ({
       type: c.type,
       id: c.id,
@@ -670,10 +670,13 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // Optional user settings: /cfg_.../manifest.json (userconfig.js).
     let config = DEFAULT_CONFIG;
     let configured = false;
+    // Hidden sections whose titles are hidden everywhere (3.32.0).
+    let hidingDefs = [];
     if (parts[0]?.startsWith("cfg_")) {
       const parsed = parseConfigSegment(parts[0]);
       if (!parsed) return json({ error: "invalid_config" }, 400);
       config = parsed;
+      if (config.hidden.length) hidingDefs = hidingRows(config.hidden);
       configured = true;
       parts = parts.slice(1);
     }
@@ -698,6 +701,13 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       return doSelfFetch
         ? (path, headers = {}) => doSelfFetch(new Request(`${url.origin}${path}`, { headers: { Accept: "application/json", ...headers } }), env)
         : null;
+    };
+    // Titles of the hidden sections ("m123" / "s456"), null without any.
+    let excluded = null;
+    const excludeNow = () => {
+      if (!hidingDefs.length) return Promise.resolve(null);
+      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background }).catch(() => null);
+      return excluded;
     };
 
     // Enrichment for meta responses: stored record, or the internal invocation
@@ -872,14 +882,15 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       // "ماذا أشاهد الليلة؟" (public/tonight.html, tonight.js):
       //   /api/tonight.json?mood=happy|sad|bored|action&time=1h|2h|3h&with=alone|family|friends&n=0
       if (p[1] === "tonight.json" && p.length === 2) {
-        const items = await loadTonight();
+        const items = withoutHidden(await loadTonight(), await excludeNow());
         if (!items) return json({ error: "not_ready" }, 503, 30);
         const q = Object.fromEntries(url.searchParams);
         return json(tonightAnswer(items, q), 200, 600, 300);
       }
       // Release calendar (public/calendar.html, calendar.js).
       if (p[1] === "calendar.json" && p.length === 2) {
-        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb }).catch(() => null)));
+        const exclude = await excludeNow();
+        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
         const metas = [];
         const seen = new Set();
         for (const r of rows) for (const m of r?.metas || []) if (m?.type === "series" && !seen.has(m.id)) { seen.add(m.id); metas.push(m); }
@@ -962,7 +973,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb });
+        const exclude = await excludeNow();
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         if (result.kind === "similar" || result.kind === "tmdblist" || result.kind === "mylist") {
           const age = result.complete ? (result.kind === "similar" ? CACHE.similar : CACHE.tmdbList) : CACHE.catalogPartial;

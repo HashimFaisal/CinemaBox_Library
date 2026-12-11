@@ -138,7 +138,7 @@
     out.replaceChildren(...(parts.length ? parts : [el("div", { class: "empty", style: "margin-top:16px", text: t("none") })]));
   }
 
-  fetch("/api/calendar.json").then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((b) => {
+  fetch(`${S.prefix("ar")}/api/calendar.json`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((b) => {
     data = b;
     render();
   }).catch(() => { document.getElementById("out").replaceChildren(el("div", { class: "empty", text: t("failed") })); });

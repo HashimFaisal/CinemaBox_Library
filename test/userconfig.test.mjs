@@ -103,31 +103,78 @@ test("config: default manifest is unchanged, configurable, setup redirect", asyn
   assert.equal(bad.status, 400);
 });
 
-test("config: order, hidden rows (still in Discover) and no row search", async () => {
+test("config: order, hidden rows (gone from the manifest) and no row search", async () => {
   const addon = addonFor(upstream({}, {}));
   const seg = configSegment({ order: ["anime", "movies-arabic"], hidden: ["tv-shows"], rowSearch: false, genreFilter: false });
   const m = await manifestOf(addon, seg);
   const ids = m.catalogs.map((c) => c.id);
   assert.deepEqual(ids.slice(0, 2), ["cbx-anime", "cbx-movies-arabic"]);
-  for (const def of HOME_CATALOGS) assert.ok(ids.includes(def.id), `${def.id} kept`);
-  const tv = m.catalogs.find((c) => c.id === "cbx-tv-shows");
-  assert.equal(tv.extra[0].name, "genre");
-  assert.equal(tv.extra[0].isRequired, true);
-  assert.equal(tv.extra[0].options[0], ROW_ALL);
+  for (const def of HOME_CATALOGS) if (def.id !== "cbx-tv-shows") assert.ok(ids.includes(def.id), `${def.id} kept`);
+  assert.ok(!ids.includes("cbx-tv-shows"), "hidden row gone");
   const anime = m.catalogs.find((c) => c.id === "cbx-anime");
   assert.deepEqual(anime.extra, [{ name: "skip", isRequired: false }]);
-  assert.equal(m.catalogs.length, buildManifest().catalogs.length);
+  assert.equal(m.catalogs.length, buildManifest().catalogs.length - 1);
+  // Its Discover option is gone too.
+  const tv = m.catalogs.find((c) => c.id === "cbx-browse-tv");
+  assert.ok(!tv.extra[0].options.includes("كل البرامج"));
 });
 
-test("config: catalogs under a cfg prefix answer like the plain ones and share the cache", async () => {
+test("config: catalogs under a cfg prefix answer like the plain ones; hiding a listing row shares the cache", async () => {
   const list = [item(1, "SERIES", "A", 2024), item(2, "SERIES", "B", 2023)];
   const addon = addonFor(upstream({ "SERIES|c8": list, "SERIES|all": list }, { 1: { type: "SERIES", year: 2024 }, 2: { type: "SERIES", year: 2023 } }));
-  const seg = configSegment({ hidden: ["anime"] });
+  const seg = configSegment({ hidden: ["trending"] });
   const a = await page(addon, "series", "cbx-anime");
   const res = await addon.handle(new Request(`https://x.dev/${seg}/catalog/series/cbx-anime.json`));
   assert.deepEqual((await res.json()).metas.map((m) => m.id), a.map((m) => m.id));
   assert.equal(edgeCacheKey(new URL(`https://x.dev/${seg}/catalog/series/cbx-anime.json`)).url, edgeCacheKey(new URL("https://x.dev/catalog/series/cbx-anime.json")).url);
   assert.notEqual(edgeCacheKey(new URL(`https://x.dev/${seg}/manifest.json`)).url, edgeCacheKey(new URL("https://x.dev/manifest.json")).url);
+  // A content row (anime) changes the answers: its own cached copy.
+  const hide = configSegment({ hidden: ["anime"] });
+  assert.notEqual(edgeCacheKey(new URL(`https://x.dev/${hide}/catalog/series/cbx-latest-series.json`)).url, edgeCacheKey(new URL("https://x.dev/catalog/series/cbx-latest-series.json")).url);
+});
+
+test("hidden section is hidden everywhere: home, Discover, other rows, search", async () => {
+  const arabic = [item(1, "SERIES", "Bab Alhara", 2025), item(2, "SERIES", "Bait", 2024)];
+  const anime = [item(5, "SERIES", "Bleach", 2022)];
+  const all = [...arabic, item(3, "SERIES", "Breaking Bad", 2023), ...anime, item(4, "SERIES", "Dark", 2020)];
+  const horror = [item(2, "SERIES", "Bait", 2024), item(4, "SERIES", "Dark", 2020), item(5, "SERIES", "Bleach", 2022)];
+  const details = {
+    1: { type: "SERIES", year: 2025 }, 2: { type: "SERIES", year: 2024, genres: ["Horror"] }, 3: { type: "SERIES", year: 2023 },
+    4: { type: "SERIES", year: 2020, genres: ["Horror"] }, 5: { type: "SERIES", year: 2022, genres: ["Horror"] },
+  };
+  const lists = { "SERIES|c34": arabic, "SERIES|c8": anime, "SERIES|all": all, "SERIES|gHorror": horror, "SERIES|views": all };
+  const addon = addonFor(upstream(lists, details));
+  const seg = configSegment({ hidden: ["series-arabic", "anime", "on-shahid"] });
+  const at = async (id, extra = "", type = "series") => {
+    const res = await addon.handle(new Request(`https://x.dev/${seg}/catalog/${type}/${id}${extra ? `/${extra}` : ""}.json`));
+    assert.equal(res.status, 200);
+    return (await res.json()).metas.map((m) => m.id);
+  };
+  const hiddenIds = ["cbx_1", "cbx_2", "cbx_5"];
+  const none = (ids, where) => { for (const h of hiddenIds) assert.ok(!ids.includes(h), `${h} hidden in ${where}`); };
+  // Home screen and Discover: the rows and their options are gone.
+  const m = await manifestOf(addon, seg);
+  const ids = m.catalogs.map((c) => c.id);
+  for (const id of ["cbx-series-arabic", "cbx-anime", "cbx-on-shahid"]) assert.ok(!ids.includes(id), `${id} not in the manifest`);
+  const origin = m.catalogs.find((c) => c.id === "cbx-browse-series-origin").extra[0].options;
+  assert.ok(!origin.includes("عربية") && !origin.includes("أنمي"));
+  assert.ok(!m.catalogs.find((c) => c.id === "cbx-browse-movies-origin").extra[0].options.includes("أنمي"));
+  assert.ok(!m.catalogs.find((c) => c.id === "cbx-browse-providers").extra[0].options.includes("شاهد"));
+  // Other rows: no Arabic or anime title inside them (Horror included).
+  const latest = await at("cbx-latest-series");
+  none(latest, "latest series");
+  assert.ok(latest.includes("cbx_3") && latest.includes("cbx_4"));
+  const horrorRow = await at("cbx-series-horror");
+  none(horrorRow, "horror");
+  assert.ok(horrorRow.includes("cbx_4"));
+  // Discover.
+  none(await at("cbx-browse-series", `genre=${encodeURIComponent("الأحدث إصداراً")}`), "discover");
+  // Search.
+  const found = await at("cbx-search", "search=b", "movie");
+  assert.ok(found.includes("cbx_3"), "other titles still found");
+  none(found, "search");
+  // Without the settings everything is still there.
+  assert.ok((await page(addon, "series", "cbx-latest-series")).map((x) => x.id).includes("cbx_1"));
 });
 
 test("row genre filter: only the row's titles of that genre; الكل = whole row", async () => {
@@ -147,4 +194,24 @@ test("card batches keep their edge cache across versions (CinemaBox details only
   assert.equal(cards.searchParams.get("__cbx_v"), `card${CARD_FORMAT}`);
   const page = new URL(edgeCacheKey(new URL("https://x.dev/catalog/movie/cbx-trending.json")).url);
   assert.equal(page.searchParams.get("__cbx_v"), DATA_VERSION);
+});
+
+test("hidden section: pages of other rows stay full, in order, without repeats", async () => {
+  const all = [];
+  const details = {};
+  for (let i = 1; i <= 130; i++) { all.push(item(i, "MOVIE", `T${i}`, 2025 - Math.floor(i / 10))); details[i] = { type: "MOVIE", year: 2025 - Math.floor(i / 10) }; }
+  const arabic = all.filter((it) => it.id % 3 === 0);
+  const addon = addonFor(upstream({ "MOVIE|all": all, "MOVIE|c24": arabic }, details));
+  const seg = configSegment({ hidden: ["movies-arabic"] });
+  const out = [];
+  for (let skip = 0; skip < 1000; ) {
+    const res = await addon.handle(new Request(`https://x.dev/${seg}/catalog/movie/cbx-latest-movies/skip=${skip}.json`));
+    const metas = (await res.json()).metas;
+    if (!metas.length) break;
+    out.push(...metas.map((m) => m.id));
+    skip += metas.length;
+  }
+  const plain = (await allPages(addon, "movie", "cbx-latest-movies")).map((m) => m.id);
+  assert.deepEqual(out, plain.filter((id) => Number(id.slice(4)) % 3 !== 0));
+  assert.equal(new Set(out).size, out.length);
 });
