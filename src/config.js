@@ -2,14 +2,14 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.11.0";
+export const ADDON_VERSION = "3.12.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
 // status page keeps every cached page, so a deploy no longer rebuilds the
 // whole library (each rebuild costs Worker requests from the daily quota).
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
-export const DATA_VERSION = "3.10.17";
+export const DATA_VERSION = "3.12.0";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release

@@ -156,6 +156,21 @@ jobs:
           CBX_BASE: https://cinemabox-library.pages.dev
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: node scripts/build-search-data.mjs
+      # Official IMDb ratings (scripts/build-ratings.mjs, src/imdbdata.js):
+      # IMDb's daily dataset as static shards, once a day. Without it title
+      # pages use OMDb / Cinemeta as before.
+      - name: Restore IMDb ratings
+        id: imrcache
+        uses: actions/cache@v4
+        with:
+          path: public/imr
+          key: imdb-ratings-v1-${{ steps.day.outputs.day }}
+          restore-keys: imdb-ratings-v1-
+      - name: IMDb ratings (once a day)
+        if: steps.imrcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node scripts/build-ratings.mjs
       - name: Static home rows (free, unlimited)
         env:
           CBX_BASE: https://cinemabox-library.pages.dev
