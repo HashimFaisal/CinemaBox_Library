@@ -146,6 +146,17 @@ export function applyWatchTime(meta) {
   return meta;
 }
 
+// Pages stored before 3.22.4 carry the raw TMDB name ("مجموعة : جون ويك").
+function cleanFranchise(meta) {
+  const text = String(meta.description || "");
+  if (text.includes("ضمن سلسلة: ")) {
+    meta.description = text.replace(/ضمن سلسلة: ([^\n—]+?)(\s*—|\s*\(|\s*$)/mu, (_, n, end) => `ضمن سلسلة: ${franchiseName(n)}${end}`);
+  }
+  const col = meta.app_extras?.collection;
+  if (col?.name) meta.app_extras = { ...meta.app_extras, collection: { ...col, name: franchiseName(col.name) } };
+  return meta;
+}
+
 // Everything applied when a page is answered.
 // Nuvio fields (nuvio.tv/docs/addon-protocol): landscapePoster (wide
 // artwork) and videos[].available: false for an episode not out yet.
@@ -153,6 +164,7 @@ export function presentMeta(meta, now = Date.now()) {
   if (!meta) return meta;
   const out = { ...meta };
   if (!out.landscapePoster && out.background) out.landscapePoster = out.background;
+  if (out.type === "movie") return cleanFranchise(out);
   if (out.type !== "series") return out;
   applyWatchTime(out);
   markNewEpisodes(out, now);
