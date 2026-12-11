@@ -3,6 +3,7 @@
 import { useAssets } from "./searchdata.js";
 import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
+import { fallbackMeta } from "./fallback.js";
 import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
 import { useAnimeAssets } from "./anime.js";
@@ -718,7 +719,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
           background(lookup);
           const showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
-          if (!showId) return { response: json({ error: "not_found" }, 404, showId === undefined ? 0 : 600) };
+          if (!showId) return { response: json({ error: "not_found" }, 404, showId === undefined ? 0 : 600), pending: showId === undefined };
           return { id: showId };
         },
         // The meta keeps the requested id (Nuvio matches meta.id with it) and
@@ -891,7 +892,18 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
         // 2. The CinemaBox title of the id.
         const show = await flow.showOf(type, parsed);
-        if (show.response) return show.response;
+        if (show.response) {
+          // Not on CinemaBox, or still being looked up: a TMDB-only page
+          // instead of an error (fallback.js), so the app opens it.
+          const fallback = sources.tmdb
+            ? await fallbackMeta(sources.tmdb, type, id, parsed, { pending: show.pending }).catch(() => null)
+            : null;
+          if (fallback) {
+            const age = show.pending ? CACHE.fallbackPending : CACHE.fallback;
+            return json({ meta: fallback }, 200, age, age);
+          }
+          return show.response;
+        }
         // 3. The global store (D1): built once, answered by every data center.
         const stored = await flow.storeGet(type, show.id);
         if (flow.usable(stored)) {
