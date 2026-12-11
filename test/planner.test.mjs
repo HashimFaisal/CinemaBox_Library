@@ -71,3 +71,38 @@ test("presentMeta applies the planner once", () => {
   assert.equal(out.description.split("مدة الفيلم:").length, 2);
   assert.equal(meta.description.includes("مدة الفيلم"), false);
 });
+
+import { reminder, applyReminder, applySeasonTimes, REMINDER_CATEGORY } from "../src/planner.js";
+import { themeTags } from "../src/highlights.js";
+
+test("calendar reminder for the next episode, season or film", () => {
+  const series = { type: "series", name: "آل سيمبسون", app_extras: { nextEpisode: { season: 38, episode: 11, airDate: "2026-12-13" }, nextSeason: { season: 39, airDate: "2027-09-27" } } };
+  const r = reminder(series, now);
+  assert.equal(r.date, "2026-12-13");
+  assert.equal(r.text, "آل سيمبسون — الموسم 38 الحلقة 11");
+  const u = new URL(r.url);
+  assert.equal(u.host, "calendar.google.com");
+  assert.equal(u.searchParams.get("dates"), "20261213/20261214");
+  const page = applyReminder({ ...series, links: [] }, now);
+  assert.equal(page.links[0].category, REMINDER_CATEGORY);
+  assert.equal(applyReminder(page, now).links.length, 1);
+  assert.equal(reminder({ type: "movie", name: "x", released: "2008-07-16" }, now), null);
+  assert.equal(reminder({ type: "movie", name: "x", released: "2026-12-31T00:00:00.000Z" }, now).text, "x — موعد العرض");
+  assert.equal(reminder({ type: "series", name: "x", app_extras: { nextEpisode: { season: 1, episode: 2, airDate: "2026-12-01" } } }, now), null);
+});
+
+test("watch time of every season", () => {
+  const videos = [
+    ...[1, 2, 3].map((e) => ({ season: 1, episode: e, runtime: 60 })),
+    ...[1, 2].map((e) => ({ season: 2, episode: e })),
+    { season: 2, episode: 3, upcoming: true },
+    { season: 0, episode: 1, runtime: 90 },
+  ];
+  const meta = applySeasonTimes({ type: "series", runtime: "45 min", videos, description: "الحلقات في كل موسم:\n• الموسم 1: 3 حلقات — متوفرة كلها\n• الموسم 2: 3 حلقات — المتوفر 2", app_extras: {} });
+  assert.deepEqual(meta.description.split("\n").slice(1), ["• الموسم 1: 3 حلقات — متوفرة كلها — نحو 3 ساعات", "• الموسم 2: 3 حلقات — المتوفر 2 — نحو 90 دقيقة"]);
+  assert.deepEqual(meta.app_extras.seasonMinutes, { 1: 180, 2: 90 });
+});
+
+test("new themes: adaptations, remakes, sequels", () => {
+  assert.deepEqual(themeTags([9717, 9663, 9714, 33465]), ["مقتبس من قصص مصورة", "إعادة إنتاج", "جزء ثانٍ", "عوالم موازية"]);
+});
