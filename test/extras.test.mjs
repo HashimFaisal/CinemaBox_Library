@@ -16,6 +16,9 @@ const body = {
 test("franchise: parts in release order, availability, links to the parts CinemaBox has", async () => {
   assert.deepEqual(collectionParts(body).parts.map((p) => p.tmdb), [671, 672, 674]);
   assert.equal(collectionParts(body).name, "هاري بوتر");
+  const { franchiseName } = await import("../src/extras.js");
+  assert.equal(franchiseName("مجموعة : جون ويك"), "جون ويك");
+  assert.equal(franchiseName("John Wick Collection"), "John Wick");
   assert.equal(collectionParts({ id: 1, parts: [{ id: 2, title: "x" }] }), null, "one part is no franchise");
   const calls = [];
   const tmdb = { get: async (path) => (calls.push(path), path === "movie/672" ? { belongs_to_collection: { id: 1241 } } : path === "collection/1241" ? body : null) };
