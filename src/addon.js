@@ -1,6 +1,7 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
 import { useAssets } from "./searchdata.js";
+import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
@@ -626,6 +627,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     // Static library data (sound-alike search, filled years): searchdata.js.
     useAssets(env?.ASSETS);
+    useRatingAssets(env?.ASSETS);
     const url = new URL(request.url);
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
     let parts = url.pathname.split("/").filter(Boolean);
@@ -720,6 +722,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
               ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
               : null,
             ratingCheck: sources.posterFetch ? (t, tt) => cinemetaRating(sources.posterFetch, store, t, tt) : null,
+            imdbRatings: (tt) => imdbDatasetRating(tt),
           });
           // Keep the public universal id for subtitles and other addons, but
           // expose the verified CinemaBox id to the CinemaBox scraper so it can

@@ -4,6 +4,7 @@ import { applyImdbPoster, buildVideos, extractCast, parseContentId, toMeta } fro
 import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
 import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
+import { withDatasetRating } from "./imdbdata.js";
 
 // CinemaBox includes the cast section only in uncached responses. Cast seen once is
 // remembered per show; when it is missing one uncached request is made. Shows
@@ -96,7 +97,20 @@ async function imdbRatingFallback(meta, record, type, imdbId, ratingCheck) {
   if (r) meta.imdbRating = r;
 }
 
-export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null, ratingCheck = null } = {}) {
+// options.imdbRatings: async (tt) -> { value, votes } | null, the official
+// IMDb dataset (imdbdata.js). It wins over a stored OMDb value and, when
+// present, Cinemeta is not asked at all.
+async function datasetRating(record, publicId, imdbRatings) {
+  if (!imdbRatings) return null;
+  const tt = record?.ids?.imdb || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
+  return tt ? imdbRatings(tt).catch(() => null) : null;
+}
+
+function applyDatasetRating(meta, rating) {
+  if (rating) meta.imdbRating = String(rating.value);
+}
+
+export async function resolveMeta(client, store, type, id, { metaId = null, fanout = null, enrichment = null, titleUrl = "", posterCheck = null, ratingCheck = null, imdbRatings = null } = {}) {
   const showId = parseContentId(id);
   if (!showId) throw new NotFoundError("invalid_id");
   const publicId = metaId || id;
@@ -112,8 +126,11 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     const meta = toMeta(details, "movie", null, [], cast);
     meta.id = publicId;
     meta.behaviorHints = { ...(meta.behaviorHints || {}), defaultVideoId: publicId };
-    const { record, pending } = extra ? await extra : { record: null, pending: false };
+    const { record: stored, pending } = extra ? await extra : { record: null, pending: false };
+    const official = await datasetRating(stored, publicId, imdbRatings);
+    const record = withDatasetRating(stored, official);
     applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
+    applyDatasetRating(meta, official);
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
     const [posterKnown] = await Promise.all([imdbPoster(meta, imdbId, posterCheck), imdbRatingFallback(meta, record, "movie", imdbId, ratingCheck)]);
     return { meta, complete: !pending && posterKnown, hints: storeHints(record) };
@@ -138,8 +155,11 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   const loadedSeasons = seasonEpisodes.map((s) => s.season);
   const meta = toMeta(details, "series", videos, loadedSeasons, cast);
   meta.id = publicId;
-  const { record, pending } = extra ? await extra : { record: null, pending: false };
+  const { record: stored, pending } = extra ? await extra : { record: null, pending: false };
+  const official = await datasetRating(stored, publicId, imdbRatings);
+  const record = withDatasetRating(stored, official);
   applyEnrichment(meta, record, { titleUrl: titleUrl && record && !record.none ? titleUrl : "" });
+  applyDatasetRating(meta, official);
   // Episodes without a picture show the series background (or the season
   // poster) instead of an empty frame.
   for (const v of meta.videos || []) if (!v.thumbnail && (meta.background || v.seasonPoster)) v.thumbnail = meta.background || v.seasonPoster;
