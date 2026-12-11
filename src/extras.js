@@ -139,10 +139,17 @@ export function applyWatchTime(meta) {
 }
 
 // Everything applied when a page is answered.
+// Nuvio fields (nuvio.tv/docs/addon-protocol): landscapePoster (wide
+// artwork) and videos[].available: false for an episode not out yet.
 export function presentMeta(meta, now = Date.now()) {
-  if (!meta || meta.type !== "series") return meta;
+  if (!meta) return meta;
   const out = { ...meta };
+  if (!out.landscapePoster && out.background) out.landscapePoster = out.background;
+  if (out.type !== "series") return out;
   applyWatchTime(out);
   markNewEpisodes(out, now);
+  if (Array.isArray(out.videos) && out.videos.some((v) => v?.upcoming && v.available !== false)) {
+    out.videos = out.videos.map((v) => (v?.upcoming && v.available !== false ? { ...v, available: false } : v));
+  }
   return out;
 }

@@ -80,6 +80,8 @@ test("coming episodes: the rest of a running season and the next season in the e
   assert.equal(meta.videos[4].released, undefined);
   assert.match(meta.videos[4].overview, /لم يُعلن/);
   assert.equal(meta.behaviorHints.hasScheduledVideos, true);
+  assert.equal(meta.videos[2].available, false, "Nuvio: not out yet");
+  assert.equal(presentMeta({ type: "movie", background: "b" }).landscapePoster, "b");
   assert.equal(seasonsInfo(record, meta.videos, now).seasons[0].available, 2, "coming episodes are not counted as available");
   assert.equal(addUpcomingEpisodes(meta, record, now), 0, "added once");
   // A season announced without a date or episodes: one coming episode.
