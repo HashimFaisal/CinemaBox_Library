@@ -68,3 +68,77 @@ export function applyAnimeIds(meta, ids) {
   meta.links = links;
   return meta;
 }
+
+// Filler episodes (3.20.0): which episodes of an anime are filler, mixed
+// canon/filler or a recap, from the weekly animefillerlist.com dataset keyed by
+// MyAnimeList id (the same source AIOMetadata reads). scripts/build-anime.mjs
+// writes /an/fillers.json { "<mal>": { n: episodes, f: [...], m: [...], r: [...] } }
+// with episode numbers counted from the first episode of the whole show.
+export const FILLER_MARKS = { f: "فلر", m: "مختلط", r: "ملخص" };
+
+// One dataset show -> compact entry | null (nothing to mark).
+export function fillerEntry(show) {
+  const nums = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+  const out = { n: Number(show?.episodes) || 0 };
+  const f = nums(show?.filler);
+  const m = nums(show?.mixed);
+  const r = nums(show?.recap);
+  if (f.length) out.f = f;
+  if (m.length) out.m = m;
+  if (r.length) out.r = r;
+  return f.length || m.length || r.length ? out : null;
+}
+
+let fillerHit = null;
+export function clearFillerCache() {
+  fillerHit = null;
+}
+
+export async function animeFillers(mal, { now = Date.now() } = {}) {
+  if (!assets || !(Number(mal) > 0)) return null;
+  if (!fillerHit || now - fillerHit.at >= TTL_MS) {
+    fillerHit = { at: now, data: assets.fetch(new Request("https://assets.local/an/fillers.json")).then((r) => (r.ok ? r.json() : null)).catch(() => null) };
+  }
+  const table = await fillerHit.data;
+  return table?.[String(Number(mal))] || null;
+}
+
+// The count only lines up when nothing is missing: seasons 1, 2, 3... and in
+// each season episodes 1, 2, 3... (or numbering that goes on from the season
+// before, as some shows are filed).
+export function countable(regular) {
+  if (!regular.length || Number(regular[0].season) !== 1 || Number(regular[0].episode) !== 1) return false;
+  for (let i = 1; i < regular.length; i++) {
+    const a = regular[i - 1];
+    const b = regular[i];
+    if (b.season === a.season) {
+      if (b.episode !== a.episode + 1) return false;
+    } else if (b.season !== a.season + 1 || (b.episode !== 1 && b.episode !== a.episode + 1)) return false;
+  }
+  return true;
+}
+
+// Marks the episode titles of a series. The dataset counts episodes from the
+// start of the show, so the regular episodes (specials left out) are counted in
+// season order; when CinemaBox has more episodes than the dataset knows the
+// count may not line up past that point, so those are left unmarked.
+export function applyFillers(meta, entry) {
+  if (!meta || !entry || !Array.isArray(meta.videos)) return 0;
+  const kind = new Map();
+  for (const k of ["m", "f", "r"]) for (const n of entry[k] || []) kind.set(n, k);
+  const regular = meta.videos.filter((v) => Number(v.season) > 0 && Number(v.episode) > 0).sort((a, b) => a.season - b.season || a.episode - b.episode);
+  if (!countable(regular)) return 0;
+  const limit = entry.n > 0 ? entry.n : Infinity;
+  let marked = 0;
+  const counts = { f: 0, m: 0, r: 0 };
+  regular.forEach((v, i) => {
+    const k = i + 1 <= limit ? kind.get(i + 1) : null;
+    if (!k) return;
+    v.title = `${v.title || ""} [${FILLER_MARKS[k]}]`.trim();
+    v.fillerType = k === "f" ? "filler" : k === "m" ? "mixed" : "recap";
+    counts[k]++;
+    marked++;
+  });
+  if (marked) meta.app_extras = { ...(meta.app_extras || {}), fillers: { filler: counts.f, mixed: counts.m, recap: counts.r } };
+  return marked;
+}
