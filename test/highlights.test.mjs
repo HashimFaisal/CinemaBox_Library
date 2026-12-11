@@ -1,0 +1,131 @@
+// Title page features of the big platforms (3.23.0, src/highlights.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ageGuide,
+  ageText,
+  applyAgeAndThemes,
+  applyEpisodeHighlights,
+  BEST_MARK,
+  episodeHighlights,
+  ratingAge,
+  themeTags,
+  tmdbCertification,
+  tmdbKeywords,
+  warningTags,
+} from "../src/highlights.js";
+import { presentMeta } from "../src/extras.js";
+import { applyEnrichment } from "../src/enrich-meta.js";
+import { buildRecord } from "../src/enrich.js";
+
+test("age guide: every rating system read as an age with an Arabic note", () => {
+  assert.equal(ratingAge("PG-13"), 13);
+  assert.equal(ratingAge("TV-MA"), 18);
+  assert.equal(ratingAge("R"), 17);
+  assert.equal(ratingAge("R15"), 15);
+  assert.equal(ratingAge("PG12"), 12);
+  assert.equal(ratingAge("16+"), 16);
+  assert.equal(ratingAge("G"), 0);
+  assert.equal(ratingAge("TV-Y7"), 7);
+  assert.equal(ratingAge("Not Rated"), null);
+  assert.equal(ratingAge(""), null);
+  assert.equal(ratingAge("Approved"), null);
+  assert.equal(ageText(ageGuide("PG-13")), "PG-13 — +13: غير مناسب لمن هم دون 13 سنة");
+  assert.equal(ageText(ageGuide("G")), "G — مناسب لكل الأعمار");
+  assert.equal(ageGuide("TV-MA").note, "للكبار فقط");
+  assert.equal(ageGuide("PG").family, true);
+  assert.equal(ageGuide("R").family, false);
+});
+
+test("age rating from TMDB: Saudi / UAE first, then the US one", () => {
+  const movie = {
+    release_dates: {
+      results: [
+        { iso_3166_1: "US", release_dates: [{ type: 3, certification: "PG-13" }] },
+        { iso_3166_1: "SA", release_dates: [{ type: 1, certification: "" }, { type: 3, certification: "PG15" }] },
+      ],
+    },
+  };
+  assert.deepEqual(tmdbCertification(movie, "movie"), { value: "PG15", region: "SA" });
+  const tv = { content_ratings: { results: [{ iso_3166_1: "GB", rating: "15" }, { iso_3166_1: "US", rating: "TV-14" }] } };
+  assert.deepEqual(tmdbCertification(tv, "tv"), { value: "TV-14", region: "US" });
+  assert.equal(tmdbCertification({ content_ratings: { results: [{ iso_3166_1: "US", rating: "NR" }] } }, "tv"), null);
+});
+
+test("themes and warnings: TMDB keywords as Arabic tags, at most 5 themes", () => {
+  assert.deepEqual(tmdbKeywords({ keywords: { keywords: [{ id: 9672 }, { id: 9748 }, { id: 9672 }] } }), [9672, 9748]);
+  assert.deepEqual(tmdbKeywords({ keywords: { results: [{ id: 4379 }] } }), [4379]);
+  assert.deepEqual(themeTags([9748, 9672, 1]), ["مبني على قصة حقيقية", "انتقام"]);
+  assert.deepEqual(themeTags([9715, 180734]), ["أبطال خارقون"], "one tag for both superhero keywords");
+  assert.equal(themeTags([9672, 5565, 818, 9715, 33637, 4379, 10051]).length, 5);
+  assert.deepEqual(warningTags([10292, 236]), ["مشاهد دموية", "انتحار"]);
+});
+
+test("record: keywords and the Gulf age rating read from the same TMDB request", () => {
+  const details = {
+    id: 5,
+    title: "فيلم",
+    release_date: "2020-01-01",
+    keywords: { keywords: [{ id: 9672 }, { id: 10292 }] },
+    release_dates: { results: [{ iso_3166_1: "AE", release_dates: [{ type: 3, certification: "18+" }] }] },
+  };
+  const record = buildRecord({ cbxId: 1, type: "movie", link: { tmdbId: 5, details, kind: "movie" }, omdb: { Rated: "R" } });
+  assert.deepEqual(record.keywords, [9672, 10292]);
+  assert.equal(record.certification, "18+");
+  assert.equal(record.certificationRegion, "AE");
+  const noLocal = buildRecord({ cbxId: 1, type: "movie", link: { tmdbId: 5, details: { ...details, release_dates: { results: [{ iso_3166_1: "GB", release_dates: [{ certification: "15" }] }] } }, kind: "movie" }, omdb: { Rated: "R" } });
+  assert.equal(noLocal.certification, "R", "OMDb (US) before TMDB's UK rating");
+  const meta = applyEnrichment({ id: "cbx_1", type: "movie", name: "x" }, record);
+  assert.match(meta.description, /طابع العمل: مبني على قصة حقيقية/);
+  assert.match(meta.description, /تنبيهات المحتوى: مشاهد دموية/);
+  assert.match(meta.description, /التصنيف العمري: 18\+ — \+18: للكبار فقط/);
+  assert.deepEqual(meta.app_extras.themes, ["مبني على قصة حقيقية"]);
+  assert.equal(meta.app_extras.ageGuide.region, "AE");
+});
+
+test("quick line on top: age and themes, once; stored pages get the age explanation", () => {
+  const stored = {
+    type: "movie",
+    description: "القصة\n\n— معلومات إضافية —\nالتصنيف العمري: PG-13\nبلد الإنتاج: x",
+    app_extras: { certification: "PG-13", themes: ["سفر عبر الزمن", "انتقام"], warnings: ["مشاهد دموية"] },
+  };
+  const out = presentMeta(stored);
+  assert.match(out.description, /^\u2060\+13 · سفر عبر الزمن · انتقام · تنبيه: مشاهد دموية\n\nالقصة/);
+  assert.match(out.description, /التصنيف العمري: PG-13 — \+13: غير مناسب لمن هم دون 13 سنة/);
+  assert.equal(out.app_extras.ageGuide.age, 13);
+  assert.equal(stored.description.startsWith("القصة"), true, "the stored page is not changed");
+  const again = presentMeta(out);
+  assert.equal(again.description.match(/\u2060/g).length, 1, "added once");
+  const plain = applyAgeAndThemes({ type: "movie", description: "قصة", app_extras: { certification: "G" } });
+  assert.equal(plain.description, "قصة", "the age alone is Nuvio's own badge: no quick line");
+  assert.equal(plain.app_extras.familyFriendly, true);
+});
+
+const ep = (season, episode, rating, more = {}) => ({ id: `tt1:${season}:${episode}`, title: `E${season}.${episode}`, season, episode, rating, ...more });
+
+test("best episodes: top 3 marked, season averages and the best season", () => {
+  const videos = [
+    ep(1, 1, 7.5), ep(1, 2, 8.0), ep(1, 3, 8.1),
+    ep(2, 1, 8.8), ep(2, 2, 9.6, { title: "Ozymandias" }), ep(2, 3, 9.1),
+    ep(2, 4, 10, { votes: 1 }), // one vote: left out
+    ep(3, 1, 9.9, { upcoming: true }), // not out: left out
+    ep(0, 1, 9.8), // special: left out
+  ];
+  const h = episodeHighlights(videos);
+  assert.deepEqual(h.best.map((b) => `${b.season}:${b.episode}`), ["2:2", "2:3", "2:1"]);
+  assert.deepEqual(h.seasons, [{ season: 1, average: 7.9, rated: 3 }, { season: 2, average: 9.2, rated: 3 }]);
+  const meta = { type: "series", description: "قصة\n\n— معلومات إضافية —\nعدد المواسم: 2\nبلد الإنتاج: x", videos };
+  const out = applyEpisodeHighlights({ ...meta });
+  assert.equal(out.videos.find((v) => v.id === "tt1:2:2").title, `Ozymandias ${BEST_MARK}`);
+  assert.equal(out.videos.find((v) => v.id === "tt1:1:1").title, "E1.1");
+  assert.match(out.description, /أفضل الحلقات تقييماً:\n• الموسم 2 الحلقة 2: Ozymandias — 9\.6\/10\n.*\n.*\nمتوسط تقييم المواسم: الموسم 1: 7\.9 · الموسم 2: 9\.2\nأفضل موسم: الموسم 2 \(9\.2\/10\)\nبلد الإنتاج/);
+  assert.equal(applyEpisodeHighlights(out).videos.filter((v) => String(v.title).includes(BEST_MARK)).length, 3, "marked once");
+});
+
+test("best episodes: not enough ratings, or all equal, says nothing", () => {
+  assert.equal(episodeHighlights([ep(1, 1, 8), ep(1, 2, 9)]), null);
+  assert.equal(episodeHighlights(Array.from({ length: 8 }, (_, i) => ep(1, i + 1, 8))), null);
+  const out = presentMeta({ type: "series", description: "قصة", videos: [ep(1, 1, 8)] });
+  assert.equal(out.description, "قصة");
+  assert.equal(out.app_extras, undefined);
+});

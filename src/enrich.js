@@ -23,6 +23,7 @@ import { LINKER_VERSION, cbxFacts, linkOmdb, linkTitle, sameWork } from "./linke
 import { omdbFacts, parseOmdbDate, parseRating } from "./omdb.js";
 import { linkOf } from "./registry.js";
 import { tmdbImage } from "./tmdb.js";
+import { tmdbCertification, tmdbKeywords } from "./highlights.js";
 
 // 3: OMDb as a source of its own (titles TMDB does not have), logos, episode
 // overviews / stills, Rotten Tomatoes / Metacritic, age rating.
@@ -252,7 +253,11 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     backdrop: d ? tmdbImage(d.backdrop_path, "w1280") : null,
     logo: d ? pickLogo(d) : null,
     trailers: d ? pickTrailers(d) : [],
-    certification: o?.certification || null,
+    // Age rating (3.23.0, highlights.js): the Gulf rating of TMDB first, then
+    // OMDb's (US), then TMDB's US / UK one.
+    ...certificationOf(d, kind, o),
+    // TMDB keywords (3.23.0): themes and content warnings of the page.
+    keywords: d ? tmdbKeywords(d) : [],
     money: {
       budget,
       revenue,
@@ -314,6 +319,15 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
   return record;
 }
 
+function certificationOf(d, kind, o) {
+  const tmdb = tmdbCertification(d, kind);
+  const local = tmdb && (tmdb.region === "SA" || tmdb.region === "AE") ? tmdb : null;
+  if (local) return { certification: local.value, certificationRegion: local.region };
+  if (o?.certification) return { certification: o.certification, certificationRegion: "US" };
+  if (tmdb) return { certification: tmdb.value, certificationRegion: tmdb.region };
+  return { certification: null };
+}
+
 function nextEpisodeOf(e) {
   const season = Number(e?.season_number);
   const episode = Number(e?.episode_number);
@@ -340,6 +354,7 @@ const tmdbEpisode = (e) => ({
   still: tmdbImage(e.still_path, "w300"),
   runtime: positive(e.runtime),
   rating: positive(e.vote_average) ? Math.round(e.vote_average * 10) / 10 : null,
+  votes: Number.isInteger(e.vote_count) ? e.vote_count : null,
   id: e.id,
 });
 
