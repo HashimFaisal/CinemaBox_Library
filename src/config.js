@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.21.5";
+export const ADDON_VERSION = "3.22.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -14,7 +14,9 @@ export const DATA_VERSION = "3.12.0";
 // bumping it rebuilds series pages as they are opened, catalogs and movie
 // pages keep their cached copies.
 export const SERIES_META_VERSION = "3.21.0";
-export const metaVersion = (type) => (type === "series" ? `${DATA_VERSION}+s${SERIES_META_VERSION}` : DATA_VERSION);
+// Film pages built before 3.22.0 have no franchise: rebuilt after the answer.
+export const MOVIE_META_VERSION = "3.22.0";
+export const metaVersion = (type) => (type === "series" ? `${DATA_VERSION}+s${SERIES_META_VERSION}` : `${DATA_VERSION}+m${MOVIE_META_VERSION}`);
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release

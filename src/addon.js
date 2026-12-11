@@ -4,6 +4,7 @@ import { useAssets } from "./searchdata.js";
 import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
 import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
+import { applyFranchise, FRANCHISE, franchiseOf, presentMeta } from "./extras.js";
 import { applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
@@ -728,7 +729,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // The meta keeps the requested id (Nuvio matches meta.id with it) and
         // its episodes are {id}:{season}:{episode}.
         async build(type, id, showId) {
-          const { meta, complete, hints } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
+          const { meta, complete, hints, franchise } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
             metaId: id,
             fanout: fanoutFor(),
             enrichment: enrichmentFor(),
@@ -743,6 +744,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           // expose the verified CinemaBox id to the CinemaBox scraper so it can
           // skip a separate xref round trip when Nuvio passes meta to providers.
           meta.cinemaboxId = `${ID_PREFIX}${showId}`;
+          // The franchise of a film (extras.js), when TMDB answers in time.
+          if (type === "movie" && franchise?.tmdb && sources.tmdb) {
+            const found = await withDeadline(franchiseOf({ tmdb: sources.tmdb, registry, edge, tmdbId: franchise.tmdb, known: franchise.collection }).catch(() => null), FRANCHISE.waitMs);
+            if (found) applyFranchise(meta, found);
+          }
           const record = metaRecord({ type, meta, publicId: id, version: metaVersion(type), sources: metaSources, complete, hints });
           await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
           return record;
@@ -774,7 +780,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
               if (showId) await flow.build(type, id, showId);
             })().catch(() => {}));
           }
-          return json({ meta }, 200, fresh ? CACHE.meta : CACHE.metaPartial, fresh ? metaClientTtl(type) : CACHE.metaPartial);
+          return json({ meta: presentMeta(meta) }, 200, fresh ? CACHE.meta : CACHE.metaPartial, fresh ? metaClientTtl(type) : CACHE.metaPartial);
         },
         metaStore,
       };
@@ -949,7 +955,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           }
         }
         const record = done ? done.r : await building;
-        return json({ meta: record.meta }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, record.complete ? metaClientTtl(type) : CACHE.metaPartial);
+        return json({ meta: presentMeta(record.meta) }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, record.complete ? metaClientTtl(type) : CACHE.metaPartial);
       }
     } catch (err) {
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
