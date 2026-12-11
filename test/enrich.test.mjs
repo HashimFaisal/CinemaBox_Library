@@ -1,3 +1,4 @@
+import { awardsArabic } from "../src/highlights.js";
 // Metadata system (TMDB / OMDb enrichment, people pages, verified linking).
 // TMDB and OMDb are replaced by fakes that follow the documented response
 // formats of TMDB API v3 and OMDb.
@@ -49,10 +50,11 @@ test("movie with budget, revenue and crew: verified link and full metadata", asy
   assert.equal(m.imdbRating, "8.4");
   assert.deepEqual(m.director, ["Anthony Russo", "Joe Russo"]);
   assert.deepEqual(m.writer, ["Christopher Markus"]);
-  assert.equal(m.awards, OMDB.tt4154796.Awards);
+  // Awards in Arabic (3.24.0, highlights.js awardsArabic).
+  assert.equal(m.awards, awardsArabic(OMDB.tt4154796.Awards).text);
   assert.equal(m.status, "صدر");
   assert.deepEqual(m.app_extras.cast[0], { name: "Robert Downey Jr.", character: "Tony Stark / Iron Man", photo: "https://image.tmdb.org/t/p/w185/p3223.jpg", tmdbId: 3223 });
-  assert.ok(m.description.startsWith("نبذة"), "enrichment overview first");
+  assert.ok(m.description.replace(/^\u2060[^]*?\n\n/, "").startsWith("نبذة"), "enrichment overview first (after the 3.23.0 quick line)");
   assert.ok(!m.description.includes("وصف سينمابوكس"), "CinemaBox description is only a fallback");
   assert.equal(m.name, "المنتقمون: نهاية اللعبة", "enrichment title");
   assert.equal(m.poster, posterUrl("tt4154796"), "BTTTR poster from verified IMDb id");

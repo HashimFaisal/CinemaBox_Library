@@ -10,7 +10,7 @@
 // The last two are applied when the page is answered (no rebuild, no request).
 
 import { ID_PREFIX } from "./config.js";
-import { applyAgeAndThemes, applyEpisodeHighlights } from "./highlights.js";
+import { applyAgeAndThemes, applyEpisodeHighlights, applyFinales } from "./highlights.js";
 
 export const NEW_EPISODE_DAYS = 7;
 export const NEW_MARK = "[جديد]";
@@ -172,6 +172,8 @@ export function presentMeta(meta, now = Date.now()) {
   applyWatchTime(out);
   // Best episodes and season ratings (3.23.0), before the other marks.
   applyEpisodeHighlights(out);
+  // Season / series finale marks (3.24.0).
+  applyFinales(out);
   markNewEpisodes(out, now);
   if (Array.isArray(out.videos) && out.videos.some((v) => v?.upcoming && v.available !== false)) {
     out.videos = out.videos.map((v) => (v?.upcoming && v.available !== false ? { ...v, available: false } : v));

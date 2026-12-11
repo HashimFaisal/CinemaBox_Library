@@ -175,7 +175,7 @@ function rated(videos) {
   });
 }
 
-const clean = (title) => String(title || "").replace(/\s*\[(?:جديد|قريباً|فلر|مختلط|ملخص|الأعلى تقييماً)\]/g, "").trim();
+const clean = (title) => String(title || "").replace(/\s*\[(?:جديد|قريباً|فلر|مختلط|ملخص|الأعلى تقييماً|نهاية الموسم|الحلقة الأخيرة)\]/g, "").trim();
 const round1 = (n) => Math.round(n * 10) / 10;
 
 // -> { best: [{ season, episode, title, rating, id }], seasons: [{ season, average, rated }] } | null
@@ -253,13 +253,127 @@ export function applyAgeAndThemes(meta) {
   }
   const themes = Array.isArray(ex.themes) ? ex.themes : [];
   const warnings = Array.isArray(ex.warnings) ? ex.warnings : [];
+  // Awards in Arabic (3.24.0): the block line and meta.awards.
+  let badge = null;
+  if (!ex.awardsAr) {
+    const line = /^الجوائز والترشيحات: (.+)$/m.exec(text)?.[1];
+    const ar = awardsArabic(meta.awards || (line && line !== "غير متاح" ? line : ""));
+    if (ar) {
+      if (line) text = text.replace(/^الجوائز والترشيحات: .+$/m, `الجوائز والترشيحات: ${ar.text}`);
+      meta.awards = ar.text;
+      meta.app_extras = { ...(meta.app_extras || ex), awardsAr: ar.text, ...(ar.badge ? { awardsBadge: ar.badge } : {}) };
+      badge = ar.badge;
+    }
+  } else badge = ex.awardsBadge || null;
   if (!text.startsWith(QUICK_MARK)) {
-    const parts = [guide ? guide.label : null, ...themes.slice(0, 3)].filter(Boolean);
-    if (warnings.length) parts.push(`تنبيه: ${warnings.join("، ")}`);
-    // A line with the age alone repeats Nuvio's own badge: only with themes
-    // or warnings.
-    if (themes.length || warnings.length) text = `${QUICK_MARK}${parts.join(" · ")}\n\n${text}`;
+    const tags = [guide ? guide.label : null, ...themes.slice(0, 3)].filter(Boolean);
+    if (warnings.length) tags.push(`تنبيه: ${warnings.join("، ")}`);
+    const second = [badge, ...criticScores(text)].filter(Boolean);
+    // A line with the age alone repeats Nuvio's own badge: only with themes,
+    // warnings, an award or a critics score.
+    const lines = [themes.length || warnings.length ? tags.join(" · ") : null, second.length ? second.join(" · ") : null].filter(Boolean);
+    if (lines.length) text = `${QUICK_MARK}${lines.join("\n")}\n\n${text}`;
   }
   meta.description = text;
   return meta;
+}
+
+// ---------------------------------------------------------------------------
+// Awards in Arabic (3.24.0). OMDb writes them in English: "Won 2 Oscars. 164
+// wins & 165 nominations total" -> "فاز بجائزتي أوسكار. 164 جائزة و165
+// ترشيحاً في المجموع". A part that is not understood stays as it is.
+
+const BODIES = [
+  [/^oscars?$/i, "أوسكار"],
+  [/^primetime emmys?$/i, "إيمي"],
+  [/^emmys?$/i, "إيمي"],
+  [/^golden globes?$/i, "غولدن غلوب"],
+  [/^bafta(?: film| tv)? awards?$/i, "بافتا"],
+];
+const bodyAr = (name) => BODIES.find(([re]) => re.test(name.trim()))?.[1] || null;
+
+// "جائزة أوسكار واحدة", "جائزتي أوسكار", "3 جوائز أوسكار", "11 جائزة أوسكار"
+function prizes(n, body) {
+  if (n === 1) return `جائزة ${body} واحدة`;
+  if (n === 2) return `جائزتي ${body}`;
+  if (n >= 3 && n <= 10) return `${n} جوائز ${body}`;
+  return `${n} جائزة ${body}`;
+}
+const winsAr = (n) => (n === 1 ? "جائزة واحدة" : n === 2 ? "جائزتان" : n >= 3 && n <= 10 ? `${n} جوائز` : `${n} جائزة`);
+const nomsAr = (n) => (n === 1 ? "ترشيح واحد" : n === 2 ? "ترشيحان" : n >= 3 && n <= 10 ? `${n} ترشيحات` : `${n} ترشيحاً`);
+
+// -> { text, badge } | null. badge: the main award won (or nominated for),
+// for the quick line.
+const spaced = (t) => t.replace(/(بـ|لـ)(\d)/g, "$1 $2");
+export function awardsArabic(awards) {
+  const src = String(awards || "").trim();
+  if (!src || /^n\/a$/i.test(src)) return null;
+  let badge = null;
+  const parts = src.split(/\.\s*/).map((p) => p.trim()).filter(Boolean).map((p) => {
+    let m = /^Won (\d+) (.+)$/i.exec(p);
+    if (m && bodyAr(m[2])) {
+      const t = spaced(`فاز بـ${prizes(Number(m[1]), bodyAr(m[2]))}`.replace("فاز بـجائز", "فاز بجائز"));
+      badge ||= t;
+      return t;
+    }
+    m = /^Nominated for (\d+) (.+)$/i.exec(p);
+    if (m && bodyAr(m[2])) {
+      const t = spaced(`رُشّح لـ${prizes(Number(m[1]), bodyAr(m[2]))}`.replace("لـجائز", "لجائز"));
+      badge ||= t;
+      return t;
+    }
+    m = /^(\d+) wins? & (\d+) nominations?(?: total)?$/i.exec(p);
+    if (m) return `${winsAr(Number(m[1]))} و${nomsAr(Number(m[2]))} في المجموع`;
+    m = /^(\d+) wins?(?: total)?$/i.exec(p);
+    if (m) return `${winsAr(Number(m[1]))} في المجموع`;
+    m = /^(\d+) nominations?(?: total)?$/i.exec(p);
+    if (m) return `${nomsAr(Number(m[1]))} في المجموع`;
+    return p;
+  });
+  return { text: parts.join(". "), badge };
+}
+
+// ---------------------------------------------------------------------------
+// Season and series finale (3.24.0, as TMDB's episode types): the last
+// episode of a season TMDB counts is "[نهاية الموسم]", and the last episode
+// of an ended series "[الحلقة الأخيرة]". From app_extras.seasonsInfo, which
+// every series page has (3.21.0), at answer time.
+
+export const SEASON_FINALE = "[نهاية الموسم]";
+export const SERIES_FINALE = "[الحلقة الأخيرة]";
+const ENDED = new Set(["منتهي", "ملغى", "Ended", "Canceled"]);
+
+export function applyFinales(meta) {
+  if (!meta || meta.type !== "series" || !Array.isArray(meta.videos) || meta.app_extras?.finales !== undefined) return meta;
+  const seasons = Array.isArray(meta.app_extras?.seasonsInfo) ? meta.app_extras.seasonsInfo : [];
+  const counted = seasons.filter((s) => Number.isInteger(s?.season) && s.season >= 1 && Number.isInteger(s.episodes) && s.episodes >= 2);
+  if (!counted.length) return meta;
+  const ended = ENDED.has(String(meta.status || "")) && !meta.app_extras?.nextSeason;
+  const lastSeason = Math.max(...seasons.map((s) => Number(s?.season) || 0));
+  // A season where CinemaBox has a higher episode number than TMDB counts
+  // has another numbering: no mark.
+  const top = new Map();
+  for (const v of meta.videos) if (Number(v?.season) >= 1) top.set(Number(v.season), Math.max(top.get(Number(v.season)) || 0, Number(v.episode) || 0));
+  const marks = new Map();
+  for (const s of counted) {
+    if ((top.get(s.season) || 0) > s.episodes) continue;
+    marks.set(`${s.season}:${s.episodes}`, ended && s.season === lastSeason ? SERIES_FINALE : SEASON_FINALE);
+  }
+  let n = 0;
+  meta.videos = meta.videos.map((v) => {
+    const mark = marks.get(`${v?.season}:${v?.episode}`);
+    if (!mark || String(v.title || "").includes(mark)) return v;
+    n++;
+    return { ...v, title: `${v.title || ""} ${mark}`.trim() };
+  });
+  meta.app_extras = { ...(meta.app_extras || {}), finales: n };
+  return meta;
+}
+
+// Rotten Tomatoes / Metacritic of the information block, for the quick line.
+export function criticScores(description) {
+  const text = String(description || "");
+  const rt = /^تقييم Rotten Tomatoes: (\d{1,3}%)$/m.exec(text)?.[1];
+  const mc = /^تقييم Metacritic: (\d{1,3})\/100$/m.exec(text)?.[1];
+  return [rt ? `Rotten Tomatoes ${rt}` : null, mc ? `Metacritic ${mc}` : null].filter(Boolean);
 }

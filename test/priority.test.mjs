@@ -39,7 +39,8 @@ function setup({ env = ENV, store = memoryStore() } = {}) {
 
 const omdbCalls = (src) => src.calls.filter((c) => c.startsWith("www.omdbapi.com"));
 const tmdbCalls = (src) => src.calls.filter((c) => c.startsWith("api.themoviedb.org"));
-const story = (m) => m.description.split("\n\n— معلومات إضافية —")[0];
+// The quick line on top (3.23.0, highlights.js) is not part of the story.
+const story = (m) => m.description.replace(/^\u2060[^]*?\n\n/, "").split("\n\n— معلومات إضافية —")[0];
 
 // 1 ------------------------------------------------------------------------
 test("1. movie on TMDB only: TMDB is the primary source, CinemaBox fills only what TMDB lacks", async () => {
@@ -99,7 +100,7 @@ test("2. movie on OMDb only: linked on OMDb with the same rules, OMDb data takes
   assert.equal(m.country, "Jordan، France");
   assert.match(m.description, /تقييم IMDb: 7\.1\/10 \(2,345 صوت\)/);
   assert.match(m.description, /تقييم Rotten Tomatoes: 88%/);
-  assert.match(m.description, /الجوائز والترشيحات: 2 wins/);
+  assert.match(m.description, /الجوائز والترشيحات: جائزتان/);
   assert.match(m.description, /المصادر: OMDb \(IMDb\)$/m);
   assert.ok(!m.description.includes("TMDB البرمجية"), "no TMDB attribution for a title TMDB did not provide");
   // The verified IMDb id is published (subtitles / other sources), the cbx_ id stays valid.
@@ -130,7 +131,8 @@ test("3. movie on both sources: one value per field, complementary data merged",
   assert.ok(m.app_extras.cast.every((c) => Number.isInteger(c.tmdbId)), "every actor opens a person page");
   // OMDb-only facts complete the record.
   assert.equal(m.imdbRating, "8.4");
-  assert.equal(m.awards, "Nominated for 1 Oscar. 70 wins & 133 nominations total");
+  // Awards in Arabic (3.24.0, highlights.js awardsArabic).
+  assert.equal(m.awards, "رُشّح لجائزة أوسكار واحدة. 70 جائزة و133 ترشيحاً في المجموع");
   assert.equal(m.app_extras.certification, "PG-13", "OMDb age rating replaces CinemaBox's");
   assert.match(m.description, /الميزانية: \$356,000,000/);
   assert.match(m.description, /الإيرادات المحلية \(الولايات المتحدة وكندا\): \$858,373,000/);
@@ -216,7 +218,8 @@ test("5b. series on OMDb only: episode titles and dates by season, mismatched se
   assert.equal(m.imdbRating, "7.6");
   assert.equal(story(m), "\u202AA coast guard unit keeps a small harbor town safe.\u202C");
   const s1 = m.videos.filter((v) => v.season === 1);
-  assert.deepEqual(s1.map((v) => v.title), ["Harbor Episode 1", "Harbor Episode 2", "Harbor Episode 3", "Harbor Episode 4"]);
+  // Episode 4 closes the season TMDB counts (3.24.0 finale mark).
+  assert.deepEqual(s1.map((v) => v.title), ["Harbor Episode 1", "Harbor Episode 2", "Harbor Episode 3", "Harbor Episode 4 [نهاية الموسم]"]);
   assert.equal(s1[0].released, "2016-03-01T00:00:00.000Z");
   assert.equal(s1[0].id, "cbx_5401:1:1");
   // Season 2: CinemaBox has 3 episodes, OMDb lists 2 -> numbering not trusted.
