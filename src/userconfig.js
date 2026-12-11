@@ -11,13 +11,15 @@
 //   h   home rows shown in Discover only (not on the home screen)
 //   rs  0 = search screen uses the search catalogs only (no row search)
 //   gf  0 = no genre filter inside the home rows
+//   tl  custom TMDB lists as home rows: [[listId, name], ...] (tmdblists.js)
 
 import { HOME_CATALOGS } from "./config.js";
+import { normalizeLists } from "./tmdblists.js";
 
 const SHORT = (id) => String(id).replace(/^cbx-/, "");
 const known = new Set(HOME_CATALOGS.map((c) => SHORT(c.id)));
 export const CONFIG_PREFIX = "cfg_";
-export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true });
+export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [] });
 
 function b64urlDecode(s) {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
@@ -41,6 +43,7 @@ export function normalizeConfig(raw = {}) {
     hidden: ids(raw.h),
     rowSearch: raw.rs !== 0,
     genreFilter: raw.gf !== 0,
+    lists: normalizeLists(raw.tl),
   };
 }
 
@@ -48,7 +51,7 @@ export function normalizeConfig(raw = {}) {
 export function parseConfigSegment(segment) {
   if (typeof segment !== "string" || !segment.startsWith(CONFIG_PREFIX)) return null;
   const body = segment.slice(CONFIG_PREFIX.length);
-  if (!/^[A-Za-z0-9_-]{1,2000}$/.test(body)) return null;
+  if (!/^[A-Za-z0-9_-]{1,4000}$/.test(body)) return null;
   try {
     const raw = JSON.parse(b64urlDecode(body));
     return raw && typeof raw === "object" && !Array.isArray(raw) ? normalizeConfig(raw) : null;
@@ -64,6 +67,8 @@ export function configSegment(config) {
   if (c.hidden?.length) raw.h = ids(c.hidden);
   if (c.rowSearch === false) raw.rs = 0;
   if (c.genreFilter === false) raw.gf = 0;
+  const lists = normalizeLists((c.lists || []).map((l) => [l.id, l.name]));
+  if (lists.length) raw.tl = lists.map((l) => [l.id, l.name]);
   return `${CONFIG_PREFIX}${b64urlEncode(JSON.stringify(raw))}`;
 }
 
