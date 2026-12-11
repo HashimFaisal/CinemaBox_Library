@@ -31,10 +31,12 @@ import { storeParts } from "./store.js";
 import { smartSearchPage } from "./smartsearch.js";
 import { seriesSpan } from "./searchdata.js";
 import { seriesYears } from "./text.js";
+import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
 const searchById = new Map(SEARCH_CATALOGS.map((c) => [c.id, c]));
+const similarByKey = new Map(SIMILAR_CATALOGS.map((c) => [`${c.type}:${c.id}`, c]));
 
 // Page size used for the year index (larger pages = fewer binary-search steps).
 const YEAR_PAGE_SIZE = 100;
@@ -44,7 +46,8 @@ export function findCatalog(type, id) {
     const def = map.get(id);
     if (def && def.type === type) return { kind, def };
   }
-  return null;
+  const similar = similarByKey.get(`${type}:${id}`);
+  return similar ? { kind: "similar", def: similar } : null;
 }
 
 export function parseSkip(value) {
@@ -612,7 +615,11 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   const kind = rowSearch ? "search" : found.kind;
   let result;
   let searchComplete = true;
-  if (rowSearch) {
+  if (kind === "similar") {
+    const got = await similarItems({ registry, tmdb, type, similar: extra.similar });
+    result = got.raw;
+    if (!got.complete) result.provisional = true;
+  } else if (rowSearch) {
     const got = await sectionSearch(client, store, def, extra.search, skip, ctx);
     result = got.raw;
     searchComplete = got.complete;
@@ -653,6 +660,8 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   // the row itself).
   if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
   const metas = toCatalogItems(raw, cards);
+  // Similar titles: the CinemaBox id stays readable after linking (title.html).
+  if (kind === "similar") for (const m of metas) if (parseContentId(m.id)) m.cinemaboxId = m.id;
   await applySeriesYears(metas);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };

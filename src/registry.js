@@ -435,6 +435,16 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
         .bind(k, JSON.stringify(value))
         .run();
     },
+    // TMDB id of a linked title, owned or not (similar.js: the source of
+    // "similar titles" may be a dubbed copy that publishes no id).
+    async tmdbOf(type, cbx) {
+      try {
+        const row = await db.prepare("SELECT tmdb FROM titles WHERE type = ?1 AND cbx = ?2 AND status = 'linked'").bind(type, Number(cbx)).first();
+        return validTmdb(row?.tmdb);
+      } catch {
+        return null;
+      }
+    },
     async row(type, cbx) {
       const row = await db.prepare("SELECT * FROM titles WHERE type = ?1 AND cbx = ?2").bind(type, cbx).first();
       if (!row) return null;

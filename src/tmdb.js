@@ -40,11 +40,27 @@ export function tmdbImage(path, size = "w342") {
   return `${TMDB_IMAGE_BASE}${size}${path}`;
 }
 
+const RETRY_WAIT_MS = 400;
+const RETRY_MAX_WAIT_MS = 1500;
+
 export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutMs = ENRICH.tmdbTimeoutMs, budget = ENRICH.tmdbBudget } = {}) {
   if (!credentials) return null;
   let used = 0;
 
+  // One more try after a rate limit (429) or a passing server error (5xx),
+  // never after a client error (400/401/403/404/422), as AIOMetadata does.
+  // The wait is short and capped: a Worker invocation has little time.
   async function get(path, params = {}) {
+    try {
+      return await getOnce(path, params);
+    } catch (err) {
+      if (!(err instanceof TmdbError) || !err.retryable || used >= budget) throw err;
+      await new Promise((r) => setTimeout(r, Math.min(RETRY_MAX_WAIT_MS, err.waitMs || RETRY_WAIT_MS)));
+      return getOnce(path, params);
+    }
+  }
+
+  async function getOnce(path, params = {}) {
     if (used >= budget) throw new TmdbError("tmdb_budget_exhausted", 503);
     used++;
     const query = new URLSearchParams();
@@ -58,7 +74,15 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
       const res = await fetchImpl(`${TMDB_BASE}/${path}?${query}`, { headers, signal: controller.signal });
       if (res.status === 404) return null;
       if (res.status === 401) throw new TmdbError("tmdb_unauthorized", 401);
-      if (!res.ok) throw new TmdbError(`tmdb_http_${res.status}`);
+      if (!res.ok) {
+        const err = new TmdbError(`tmdb_http_${res.status}`);
+        if (res.status === 429 || res.status >= 500) {
+          err.retryable = true;
+          const after = Number(res.headers?.get?.("Retry-After"));
+          if (Number.isFinite(after) && after > 0) err.waitMs = after * 1000;
+        }
+        throw err;
+      }
       try {
         return JSON.parse(await res.text());
       } catch {
