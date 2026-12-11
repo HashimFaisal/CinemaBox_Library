@@ -1,4 +1,8 @@
 import worker from "../src/worker.js";
+import { enableBreakers } from "../src/breaker.js";
+
+// Circuit breakers for TMDB, OMDb and the CinemaBox API (src/breaker.js).
+enableBreakers();
 
 // Cloudflare Pages Advanced mode: this is the sole production request entry point.
 // _routes.json is also deployed: it filters which paths reach this worker.
@@ -24,6 +28,7 @@ const STATIC_PATHS = new Set([
   "/setup.html",
   "/status",
   "/status.html",
+  "/nuvio-collections.json",
 ]);
 
 export default {

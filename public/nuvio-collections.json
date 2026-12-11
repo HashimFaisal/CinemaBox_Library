@@ -1,0 +1,653 @@
+[
+  {
+    "id": "cbx-col-discover",
+    "title": "اكتشف",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-trending",
+        "title": "الأكثر رواجاً الآن",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-trending"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-trending"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-recently-added",
+        "title": "أُضيف حديثاً",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-recently-added"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-recently-added"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-latest-movies",
+        "title": "أحدث الأفلام",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-latest-movies"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-latest-movies"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-latest-series",
+        "title": "أحدث المسلسلات",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-latest-series"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-latest-series"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-new-episodes",
+        "title": "حلقات جديدة هذا الأسبوع",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-new-episodes"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-new-episodes"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-streaming",
+    "title": "منصات البث",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-on-netflix",
+        "title": "على Netflix",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-on-netflix"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-on-netflix"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-on-shahid",
+        "title": "على شاهد",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-on-shahid"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-on-shahid"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-arabic",
+    "title": "عربي",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-series-arabic",
+        "title": "مسلسلات عربية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-arabic"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-arabic"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-ramadan",
+        "title": "دراما رمضان",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-ramadan"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-ramadan"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-movies-arabic",
+        "title": "أفلام عربية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-arabic"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-arabic"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-arabic-comedy",
+        "title": "كوميديا عربية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-arabic-comedy"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-arabic-comedy"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-world",
+    "title": "عالمي",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-series-turkish",
+        "title": "دراما تركية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-turkish"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-turkish"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-series-asian",
+        "title": "دراما كورية وآسيوية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-asian"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-asian"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-movies-foreign",
+        "title": "أفلام عالمية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-foreign"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-foreign"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-series-foreign",
+        "title": "مسلسلات عالمية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-foreign"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-foreign"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-movies-indian",
+        "title": "سينما هندية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-indian"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-indian"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-genres",
+    "title": "حسب النوع",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-popular-action",
+        "title": "أفلام أكشن",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-action"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-action"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-popular-comedy",
+        "title": "أفلام كوميدية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-comedy"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-comedy"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-popular-thriller",
+        "title": "إثارة وتشويق",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-thriller"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-thriller"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-popular-horror",
+        "title": "أفلام رعب",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-horror"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-popular-horror"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-series-horror",
+        "title": "مسلسلات الرعب",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-horror"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-series-horror"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-documentaries",
+        "title": "وثائقيات",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-documentaries"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-documentaries"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-tv-shows",
+        "title": "برامج تلفزيونية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-tv-shows"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-tv-shows"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-family",
+    "title": "أنمي وعائلة",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-anime",
+        "title": "أنمي",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-anime"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-anime"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-movies-animation",
+        "title": "أفلام أنيميشن",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-animation"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-movies-animation"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-cartoon",
+        "title": "كرتون للأطفال",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-cartoon"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-cartoon"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-picks",
+    "title": "مختارات",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-col-marvel",
+        "title": "عالم مارفل",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-col-marvel"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-col-marvel"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-col-top250",
+        "title": "أفضل 250 فيلماً",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-col-top250"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-col-top250"
+          }
+        ]
+      }
+    ]
+  }
+]

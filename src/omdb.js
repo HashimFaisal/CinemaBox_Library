@@ -14,10 +14,11 @@
 // the TMDB client. Every method returns null on failure (never throws).
 
 import { ENRICH } from "./config.js";
+import * as sharedBreaker from "./breaker.js";
 
 export const OMDB_BASE = "https://www.omdbapi.com/";
 
-export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = ENRICH.omdbTimeoutMs, budget = ENRICH.omdbBudget } = {}) {
+export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = ENRICH.omdbTimeoutMs, budget = ENRICH.omdbBudget, breaker = sharedBreaker } = {}) {
   const key = typeof apiKey === "string" ? apiKey.trim() : "";
   if (!key) return null;
   let used = 0;
@@ -26,7 +27,7 @@ export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = E
   let failed = 0;
 
   async function get(params) {
-    if (used >= budget) {
+    if (used >= budget || !breaker.allow("omdb")) {
       failed++;
       return null;
     }
@@ -39,9 +40,11 @@ export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = E
     try {
       const res = await fetchImpl(`${OMDB_BASE}?${query}`, { headers: { Accept: "application/json" }, signal: controller.signal });
       if (!res.ok) {
+        if (res.status === 429 || res.status >= 500) breaker.failure("omdb");
         failed++;
         return null;
       }
+      breaker.success("omdb");
       const data = await res.json();
       if (data && data.Response === "True") return data;
       // "Movie not found!" / "Series or season not found!" is an answer; a
@@ -49,6 +52,7 @@ export function createOmdb({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = E
       if (!/not found/i.test(String(data?.Error || ""))) failed++;
       return null;
     } catch {
+      breaker.failure("omdb");
       failed++;
       return null;
     } finally {

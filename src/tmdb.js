@@ -11,6 +11,7 @@
 // This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 import { ENRICH } from "./config.js";
+import * as sharedBreaker from "./breaker.js";
 
 export const TMDB_BASE = "https://api.themoviedb.org/3";
 export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/";
@@ -43,7 +44,7 @@ export function tmdbImage(path, size = "w342") {
 const RETRY_WAIT_MS = 400;
 const RETRY_MAX_WAIT_MS = 1500;
 
-export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutMs = ENRICH.tmdbTimeoutMs, budget = ENRICH.tmdbBudget } = {}) {
+export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutMs = ENRICH.tmdbTimeoutMs, budget = ENRICH.tmdbBudget, breaker = sharedBreaker } = {}) {
   if (!credentials) return null;
   let used = 0;
 
@@ -62,6 +63,7 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
 
   async function getOnce(path, params = {}) {
     if (used >= budget) throw new TmdbError("tmdb_budget_exhausted", 503);
+    if (!breaker.allow("tmdb")) throw new TmdbError("tmdb_circuit_open", 503);
     used++;
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") query.set(k, String(v));
@@ -72,9 +74,17 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetchImpl(`${TMDB_BASE}/${path}?${query}`, { headers, signal: controller.signal });
-      if (res.status === 404) return null;
-      if (res.status === 401) throw new TmdbError("tmdb_unauthorized", 401);
+      if (res.status === 404) {
+        breaker.success("tmdb");
+        return null;
+      }
+      if (res.status === 401) {
+        breaker.success("tmdb");
+        throw new TmdbError("tmdb_unauthorized", 401);
+      }
       if (!res.ok) {
+        if (res.status === 429 || res.status >= 500) breaker.failure("tmdb");
+        else breaker.success("tmdb");
         const err = new TmdbError(`tmdb_http_${res.status}`);
         if (res.status === 429 || res.status >= 500) {
           err.retryable = true;
@@ -83,6 +93,7 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
         }
         throw err;
       }
+      breaker.success("tmdb");
       try {
         return JSON.parse(await res.text());
       } catch {
@@ -90,6 +101,7 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
       }
     } catch (err) {
       if (err instanceof TmdbError) throw err;
+      breaker.failure("tmdb");
       throw new TmdbError(err?.name === "AbortError" ? "tmdb_timeout" : "tmdb_unreachable");
     } finally {
       clearTimeout(timer);
