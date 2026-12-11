@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
-import { PROVIDERS, PROVIDER_MAX, PROVIDER_REGIONS, providerIds, rankItems } from "../src/providers.js";
+import { PROVIDERS, PROVIDER_MAX, PROVIDER_REGIONS, WEEK_DAYS, WEEK_KEY, providerIds, rankItems, weekWindow } from "../src/providers.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "pv");
@@ -66,6 +66,22 @@ export async function serviceHits(tmdb, kind, ids, region, map, pages = PAGES) {
   return hits;
 }
 
+// Series with an episode aired inside the window (TMDB discover air_date).
+export async function weekHits(tmdb, map, now = new Date(), pages = PAGES) {
+  const { from, to } = weekWindow(now);
+  const hits = [];
+  for (let page = 1; page <= pages; page++) {
+    const body = await tmdb.get("discover/tv", { "air_date.gte": from, "air_date.lte": to, sort_by: "popularity.desc", include_adult: "false", page }).catch(() => null);
+    const results = Array.isArray(body?.results) ? body.results : [];
+    for (const r of results) {
+      const cbx = map.get(Number(r.id));
+      if (cbx) hits.push({ t: "s", cbx, pop: Number(r.popularity) || 0 });
+    }
+    if (!results.length || page >= Number(body?.total_pages || 0)) break;
+  }
+  return hits;
+}
+
 async function main() {
   const tmdb = createTmdb({ credentials: tmdbCredentials(process.env), budget: 100000, timeoutMs: 15000 });
   if (!tmdb) throw new Error("no TMDB key");
@@ -94,6 +110,12 @@ async function main() {
     info.rows[p.key] = items.length;
     console.log(`${p.key}: ${items.length} CinemaBox titles`);
   }
+  // "Episodes this week" (providers.js WEEK_KEY): series with an episode
+  // aired in the last WEEK_DAYS days, most popular first.
+  const week = rankItems(await weekHits(tmdb, maps.tv), PROVIDER_MAX);
+  fs.writeFileSync(path.join(TMP, `${WEEK_KEY}.json`), JSON.stringify({ built: info.built, days: WEEK_DAYS, items: week }));
+  info.rows[WEEK_KEY] = week.length;
+  console.log(`${WEEK_KEY}: ${week.length} CinemaBox series`);
   fs.writeFileSync(path.join(TMP, "info.json"), JSON.stringify(info));
   if (Object.values(info.rows).every((n) => n === 0)) throw new Error("no service matched any title");
   fs.rmSync(OUT, { recursive: true, force: true });

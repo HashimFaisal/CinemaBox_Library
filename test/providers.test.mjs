@@ -53,8 +53,19 @@ test("rows: pages read from the static data, each item with its own type", async
 });
 
 test("catalogs: Netflix and Shahid on home, every service in Discover", () => {
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["netflix", "shahid"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["week", "netflix", "shahid"]);
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");
+});
+
+test("this week: the last 7 days up to today, series only", async () => {
+  const { weekWindow } = await import("../src/providers.js");
+  const { weekHits } = await import("../scripts/build-providers.mjs");
+  assert.deepEqual(weekWindow(new Date("2026-12-11T10:00:00Z")), { from: "2026-12-05", to: "2026-12-11" });
+  let asked = null;
+  const tmdb = { async get(p, q) { asked = q; return { total_pages: 1, results: [{ id: 1, popularity: 5 }, { id: 2, popularity: 7 }] }; } };
+  const hits = await weekHits(tmdb, new Map([[2, 20]]), new Date("2026-12-11T10:00:00Z"));
+  assert.deepEqual(hits, [{ t: "s", cbx: 20, pop: 7 }]);
+  assert.equal(asked["air_date.gte"], "2026-12-05");
 });

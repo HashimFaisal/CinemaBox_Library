@@ -4,6 +4,7 @@ import { useAssets } from "./searchdata.js";
 import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
 import { useProviderAssets } from "./providers.js";
+import { useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, HOME_CATALOGS, ID_PREFIX, INDEX, LINK_BATCH, ROW_ALL, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
@@ -634,6 +635,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     useAssets(env?.ASSETS);
     useRatingAssets(env?.ASSETS);
     useProviderAssets(env?.ASSETS);
+    useAnimeAssets(env?.ASSETS);
     const url = new URL(request.url);
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
     let parts = url.pathname.split("/").filter(Boolean);
