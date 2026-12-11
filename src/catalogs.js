@@ -539,48 +539,88 @@ async function sectionSearch(client, store, def, query, skip, ctx) {
 // kept a few minutes in memory and at the edge.
 export const titleKey = (type, id) => `${/series/i.test(String(type)) ? "s" : "m"}${Number(id)}`;
 const HIDE_TTL_S = 600;
+// A hidden source's copy is kept a day; a failed read is tried again soon.
+const HIDE_KEEP_S = 24 * 60 * 60;
+const HIDE_RETRY_S = 30;
 const HIDE_LIVE_PAGES = 10;
 // Pages read to fill one page of a row once hidden titles are taken out.
 export const HIDE_FILL_PAGES = 6;
 const hideMemo = new Map();
 
+// The titles of one hidden source. complete: false when a read failed (the
+// list may miss titles): never kept long, and the answer is cached briefly.
 async function hiddenSourceKeys(client, store, src, ctx) {
   if (src.provider) {
     const data = await loadAsset(src.provider);
-    return (Array.isArray(data?.items) ? data.items : []).map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id));
+    if (!Array.isArray(data?.items)) return { keys: [], complete: false };
+    return { keys: data.items.map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id)), complete: true };
   }
   if (src.collection !== undefined) {
-    return (await collectionMembers(client, store, src.collection)).map((r) => titleKey(r.type, r.id));
+    const members = await collectionMembers(client, store, src.collection);
+    return { keys: members.map((r) => titleKey(r.type, r.id)), complete: members.length > 0 };
   }
   const got = ctx.fanout
     ? await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: src.type, params: src.params }).catch(() => null)
     : null;
-  if (got) return [...got.ids].map((id) => titleKey(src.type, id));
-  const out = [];
+  if (got && got.complete && got.ids.size) return { keys: [...got.ids].map((id) => titleKey(src.type, id)), complete: true };
+  // No index yet, or one still being built: what it has, plus the section's
+  // first pages read live.
+  const out = got ? [...got.ids].map((id) => titleKey(src.type, id)) : [];
+  let complete = true;
   for (let s = 0, n = 0; n < HIDE_LIVE_PAGES; s += PAGE_SIZE, n++) {
-    const page = await liveSlice(client, src.type, src.params, s).catch(() => []);
+    let page;
+    try { page = await liveSlice(client, src.type, src.params, s); } catch { complete = false; break; }
     for (const r of page) out.push(titleKey(src.type, r.id));
     if (page.length < PAGE_SIZE) break;
   }
-  return out;
+  return { keys: out, complete: complete && out.length > 0 };
 }
 
+// Hidden titles of the hidden sections ("m123" / "s456"). Each source is kept
+// a day (edge + KV) and refreshed after 10 minutes in the background
+// (stale-while-revalidate), so the first visit after a refresh is as fast and
+// as complete as the others. The set has incomplete = true when a source could
+// not be read: the answer is then cached seconds, not minutes.
 export async function hiddenTitles(client, store, defs, ctx = {}) {
   const sources = defs.flatMap((d) => hiddenSources(d));
   if (!sources.length) return null;
-  const { edge } = storeParts(store);
+  const { edge, kv } = storeParts(store);
+  const keepers = [edge, kv && kv !== edge ? kv : null].filter(Boolean);
+  const save = async (key, entry) => { for (const k of keepers) await k.put(key, entry, HIDE_KEEP_S).catch(() => {}); };
+  let incomplete = false;
   const lists = await Promise.all(sources.map(async (src) => {
-    const key = `hide-ids:v1:${JSON.stringify(src)}`;
+    const key = `hide-ids:v2:${JSON.stringify(src)}`;
+    const now = Date.now();
     const hit = hideMemo.get(key);
-    if (hit && Date.now() - hit.at < HIDE_TTL_S * 1000) return hit.keys;
-    const kept = await edge?.get(key).catch(() => null);
-    if (Array.isArray(kept)) { hideMemo.set(key, { at: Date.now(), keys: kept }); return kept; }
-    const keys = await hiddenSourceKeys(client, store, src, ctx).catch(() => []);
-    hideMemo.set(key, { at: Date.now(), keys });
-    if (edge && keys.length) await edge.put(key, keys, HIDE_TTL_S).catch(() => {});
-    return keys;
+    if (hit && now - hit.at < (hit.complete ? HIDE_TTL_S : HIDE_RETRY_S) * 1000) { if (!hit.complete) incomplete = true; return hit.keys; }
+    let kept = null;
+    for (const k of keepers) {
+      const v = await k.get(key).catch(() => null);
+      if (v && Array.isArray(v.keys) && v.keys.length) { kept = v; break; }
+    }
+    const build = async () => {
+      const got = await hiddenSourceKeys(client, store, src, ctx).catch(() => ({ keys: [], complete: false }));
+      const entry = { at: Date.now(), keys: got.keys, complete: got.complete };
+      // A failed read never replaces a good copy.
+      if (got.complete) await save(key, entry);
+      return entry;
+    };
+    if (kept) {
+      hideMemo.set(key, { at: now, keys: kept.keys, complete: true });
+      if (now - Number(kept.at || 0) > HIDE_TTL_S * 1000) {
+        const refresh = build().then((e) => { if (e.complete) hideMemo.set(key, { at: Date.now(), keys: e.keys, complete: true }); }).catch(() => {});
+        if (ctx.background) ctx.background(refresh);
+      }
+      return kept.keys;
+    }
+    const entry = await build();
+    hideMemo.set(key, { at: Date.now(), keys: entry.keys, complete: entry.complete });
+    if (!entry.complete) incomplete = true;
+    return entry.keys;
   }));
-  return new Set(lists.flat());
+  const set = new Set(lists.flat());
+  if (incomplete) set.incomplete = true;
+  return set;
 }
 export function clearHiddenCache() {
   hideMemo.clear();

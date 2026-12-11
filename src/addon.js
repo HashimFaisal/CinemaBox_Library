@@ -37,6 +37,10 @@ import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarge
 import { isRecordKey, recordStore } from "./records.js";
 import { backfillStep } from "./backfill.js";
 
+// Hidden sections (3.33.0): a page is never answered with their titles in it.
+class HiddenUnavailable extends Error {}
+const HIDDEN_RETRY_S = 20;
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -706,7 +710,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     let excluded = null;
     const excludeNow = () => {
       if (!hidingDefs.length) return Promise.resolve(null);
-      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background }).catch(() => null);
+      // Never a page with the hidden titles in it: a failure is an error.
+      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background }).catch(() => { throw new HiddenUnavailable(); });
       return excluded;
     };
 
@@ -869,6 +874,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       try {
         return await handleApi(parts);
       } catch (err) {
+        if (err instanceof HiddenUnavailable) return json({ error: "hidden_unavailable" }, 503, 10);
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
         if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
         return json({ error: "internal_error" }, 500);
@@ -882,10 +888,12 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       // "ماذا أشاهد الليلة؟" (public/tonight.html, tonight.js):
       //   /api/tonight.json?mood=happy|sad|bored|action&time=1h|2h|3h&with=alone|family|friends&n=0
       if (p[1] === "tonight.json" && p.length === 2) {
-        const items = withoutHidden(await loadTonight(), await excludeNow());
+        const hiddenNow = await excludeNow();
+        const exclude0 = () => (hiddenNow?.incomplete ? HIDDEN_RETRY_S : 600);
+        const items = withoutHidden(await loadTonight(), hiddenNow);
         if (!items) return json({ error: "not_ready" }, 503, 30);
         const q = Object.fromEntries(url.searchParams);
-        return json(tonightAnswer(items, q), 200, 600, 300);
+        return json(tonightAnswer(items, q), 200, exclude0(), 300);
       }
       // Release calendar (public/calendar.html, calendar.js).
       if (p[1] === "calendar.json" && p.length === 2) {
@@ -900,7 +908,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         }));
         const now = Date.now();
         const out = calendarDays(metas.map((m, i) => calendarEntry(m, records[i], now)), now);
-        return json(out, 200, 3600, 600);
+        return json(out, 200, exclude?.incomplete ? HIDDEN_RETRY_S : 3600, 600);
       }
       if (p[1] === "person" && p.length === 3) {
         const id = Number(stripJson(p[2]));
@@ -976,6 +984,12 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const exclude = await excludeNow();
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude });
         if (!result) return json({ error: "catalog_not_found" }, 404);
+        // A hidden section that could not be read in full: seconds of cache.
+        if (exclude?.incomplete) {
+          const response = json({ metas: result.metas }, 200, HIDDEN_RETRY_S);
+          response.headers.set("X-CBX-Refresh-TTL", String(HIDDEN_RETRY_S));
+          return response;
+        }
         if (result.kind === "similar" || result.kind === "tmdblist" || result.kind === "mylist") {
           const age = result.complete ? (result.kind === "similar" ? CACHE.similar : CACHE.tmdbList) : CACHE.catalogPartial;
           const response = json({ metas: result.metas }, 200, age);
@@ -1051,6 +1065,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         return json({ meta: presentMeta(record.meta) }, 200, record.complete ? CACHE.meta : CACHE.metaPartial, record.complete ? metaClientTtl(type) : CACHE.metaPartial);
       }
     } catch (err) {
+      if (err instanceof HiddenUnavailable) return json({ error: "hidden_unavailable" }, 503, 10);
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
       if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
       return json({ error: "internal_error" }, 500);
