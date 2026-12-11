@@ -92,3 +92,10 @@ test("coming episodes: the rest of a running season and the next season in the e
   addUpcomingEpisodes(sev, { type: "series", status: "Returning Series", seasons: [{ number: 1, airDate: "2020-01-01", episodeCount: 1 }, { number: 2, airDate: null, episodeCount: 0 }], episodes: {} }, now);
   assert.deepEqual(sev.videos.map((v) => v.id), ["tt2:1:1", "tt2:2:1"]);
 });
+
+test("presentMeta cleans the franchise name of pages stored before 3.22.4", async () => {
+  const { presentMeta } = await import("../src/extras.js");
+  const m = presentMeta({ type: "movie", description: "قصة\n\n— ضمن سلسلة: مجموعة : جون ويك — الجزء 1 من 4 —\n• 1. جون ويك", app_extras: { collection: { name: "مجموعة : جون ويك" } } });
+  assert.match(m.description, /— ضمن سلسلة: جون ويك — الجزء 1 من 4 —/);
+  assert.equal(m.app_extras.collection.name, "جون ويك");
+});
