@@ -20,6 +20,14 @@ export function weekWindow(now = new Date()) {
   const day = (d) => new Date(d).toISOString().slice(0, 10);
   return { from: day(now.getTime() - (WEEK_DAYS - 1) * 86400e3), to: day(now) };
 }
+
+// "Coming this week" row (3.17.0): series with an episode airing in the next
+// WEEK_DAYS days, from tomorrow (UTC). Same script, same static file shape.
+export const SOON_KEY = "soon";
+export function soonWindow(now = new Date()) {
+  const day = (d) => new Date(d).toISOString().slice(0, 10);
+  return { from: day(now.getTime() + 86400e3), to: day(now.getTime() + WEEK_DAYS * 86400e3) };
+}
 export const PROVIDER_MAX = 400;
 
 // names: TMDB provider_name values seen for the service (matched case-insensitively).

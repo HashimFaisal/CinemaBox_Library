@@ -7,7 +7,7 @@
 // (public/nuvio-collections.json), so it never reaches the Worker.
 
 const GROUPS = [
-  ["cbx-col-discover", "اكتشف", ["cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series", "cbx-new-episodes"]],
+  ["cbx-col-discover", "اكتشف", ["cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series", "cbx-new-episodes", "cbx-coming-episodes"]],
   ["cbx-col-streaming", "منصات البث", ["cbx-on-netflix", "cbx-on-shahid"]],
   ["cbx-col-arabic", "عربي", ["cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic", "cbx-arabic-comedy"]],
   ["cbx-col-world", "عالمي", ["cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian"]],

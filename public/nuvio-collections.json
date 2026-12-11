@@ -110,6 +110,27 @@
             "catalogId": "cbx-new-episodes"
           }
         ]
+      },
+      {
+        "id": "folder-cbx-coming-episodes",
+        "title": "حلقات قادمة هذا الأسبوع",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-coming-episodes"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-coming-episodes"
+          }
+        ]
       }
     ]
   },

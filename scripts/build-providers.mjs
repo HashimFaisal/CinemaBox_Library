@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
-import { PROVIDERS, PROVIDER_MAX, PROVIDER_REGIONS, WEEK_DAYS, WEEK_KEY, providerIds, rankItems, weekWindow } from "../src/providers.js";
+import { PROVIDERS, PROVIDER_MAX, PROVIDER_REGIONS, SOON_KEY, WEEK_DAYS, WEEK_KEY, providerIds, rankItems, soonWindow, weekWindow } from "../src/providers.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "pv");
@@ -67,8 +67,8 @@ export async function serviceHits(tmdb, kind, ids, region, map, pages = PAGES) {
 }
 
 // Series with an episode aired inside the window (TMDB discover air_date).
-export async function weekHits(tmdb, map, now = new Date(), pages = PAGES) {
-  const { from, to } = weekWindow(now);
+export async function weekHits(tmdb, map, now = new Date(), pages = PAGES, window = weekWindow) {
+  const { from, to } = window(now);
   const hits = [];
   for (let page = 1; page <= pages; page++) {
     const body = await tmdb.get("discover/tv", { "air_date.gte": from, "air_date.lte": to, sort_by: "popularity.desc", include_adult: "false", page }).catch(() => null);
@@ -116,6 +116,11 @@ async function main() {
   fs.writeFileSync(path.join(TMP, `${WEEK_KEY}.json`), JSON.stringify({ built: info.built, days: WEEK_DAYS, items: week }));
   info.rows[WEEK_KEY] = week.length;
   console.log(`${WEEK_KEY}: ${week.length} CinemaBox series`);
+  // "Coming this week" (providers.js SOON_KEY): an episode in the next days.
+  const soon = rankItems(await weekHits(tmdb, maps.tv, new Date(), PAGES, soonWindow), PROVIDER_MAX);
+  fs.writeFileSync(path.join(TMP, `${SOON_KEY}.json`), JSON.stringify({ built: info.built, days: WEEK_DAYS, items: soon }));
+  info.rows[SOON_KEY] = soon.length;
+  console.log(`${SOON_KEY}: ${soon.length} CinemaBox series`);
   fs.writeFileSync(path.join(TMP, "info.json"), JSON.stringify(info));
   if (Object.values(info.rows).every((n) => n === 0)) throw new Error("no service matched any title");
   fs.rmSync(OUT, { recursive: true, force: true });
