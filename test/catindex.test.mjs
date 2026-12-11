@@ -141,7 +141,7 @@ test("index summary reports the CinemaBox totals for comparison", async () => {
 test("home rows follow the designed order, grouped by purpose", () => {
   const order = [
     "cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series",
-    "cbx-new-episodes", "cbx-on-netflix", "cbx-on-shahid",
+    "cbx-new-episodes", "cbx-coming-episodes", "cbx-on-netflix", "cbx-on-shahid",
     "cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic", "cbx-arabic-comedy",
     "cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian",
     "cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror", "cbx-series-horror",

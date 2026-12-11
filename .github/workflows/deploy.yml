@@ -164,7 +164,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/imr
-          key: imdb-ratings-v1-${{ steps.day.outputs.day }}
+          key: imdb-ratings-v1-${{ hashFiles('scripts/build-ratings.mjs', 'src/imdbdata.js') }}-${{ steps.day.outputs.day }}
           restore-keys: imdb-ratings-v1-
       - name: IMDb ratings (once a day)
         if: steps.imrcache.outputs.cache-hit != 'true'
@@ -178,7 +178,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/pv
-          key: streaming-rows-v1-${{ steps.day.outputs.day }}
+          key: streaming-rows-v1-${{ hashFiles('scripts/build-providers.mjs', 'src/providers.js') }}-${{ steps.day.outputs.day }}
           restore-keys: streaming-rows-v1-
       - name: Streaming rows (once a day)
         if: steps.pvcache.outputs.cache-hit != 'true'
@@ -195,7 +195,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/an
-          key: anime-ids-v1-${{ steps.day.outputs.day }}
+          key: anime-ids-v1-${{ hashFiles('scripts/build-anime.mjs', 'src/anime.js') }}-${{ steps.day.outputs.day }}
           restore-keys: anime-ids-v1-
       - name: Anime ids (once a day)
         if: steps.ancache.outputs.cache-hit != 'true'

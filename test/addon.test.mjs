@@ -144,7 +144,7 @@ test("home rows are a curated set; browse catalogs have one filter each", () => 
   assert.ok(names.every((n) => !n.includes("CinemaBox •")), "no repeated prefix");
   assert.equal(new Set(m.catalogs.map((c) => `${c.type}/${c.id}`)).size, m.catalogs.length);
   assert.equal(new Set(HOME_CATALOGS.map((c) => c.name)).size, HOME_CATALOGS.length, "home names are unique");
-  assert.ok(HOME_CATALOGS.length >= 18 && HOME_CATALOGS.length <= 28, `${HOME_CATALOGS.length} home rows`);
+  assert.ok(HOME_CATALOGS.length >= 18 && HOME_CATALOGS.length <= 30, `${HOME_CATALOGS.length} home rows`);
   for (const c of DISCOVER_CATALOGS) {
     const def = m.catalogs.find((x) => x.id === c.id);
     const genre = def.extra.find((e) => e.name === "genre");

@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.16.0";
+export const ADDON_VERSION = "3.17.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -321,6 +321,7 @@ export const HOME_CATALOGS = [
   // Streaming services (providers.js): what they offer, playable here. The
   // other services are in Discover (cbx-browse-providers).
   provider("cbx-new-episodes", "حلقات جديدة هذا الأسبوع", "week"),
+  provider("cbx-coming-episodes", "حلقات قادمة هذا الأسبوع", "soon"),
   provider("cbx-on-netflix", "على Netflix", "netflix"),
   provider("cbx-on-shahid", "على شاهد", "shahid"),
   // Arabic.
