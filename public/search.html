@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050506">
+<title>CinemaBox Library • بحث</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/detail.css">
+<style>
+  .s-head { padding: clamp(36px, 6vw, 64px) 0 10px; }
+  .s-head h1 { margin: 0 0 18px; font-size: clamp(1.9rem, 4.4vw, 3rem); font-weight: 700; }
+  .s-box { display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,.08); border-radius: 16px; padding: 0 18px; max-width: 820px; transition: background .2s, box-shadow .2s; }
+  .s-box:focus-within { background: rgba(255,255,255,.11); box-shadow: 0 0 0 1px var(--line2); }
+  .s-box svg { width: 22px; height: 22px; color: var(--muted); flex: none; }
+  .s-box input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 1.15rem; padding: 16px 0; }
+  .s-box input::-webkit-search-cancel-button { filter: invert(1); opacity: .5; }
+  .s-hint { color: var(--muted); font-size: .86rem; margin: 10px 2px 0; }
+  .people { display: grid; grid-auto-flow: column; grid-auto-columns: 120px; gap: 16px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+  .people::-webkit-scrollbar { display: none; }
+  .people .pc img { width: 104px; height: 104px; }
+  @media (max-width: 900px) { .people { grid-auto-columns: 96px; } .people .pc img { width: 84px; height: 84px; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="s-head">
+    <h1 data-t="title"></h1>
+    <form class="s-box" id="form" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+      <input id="q" type="search" autocomplete="off" enterkeyhint="search" data-ph="ph" autofocus>
+    </form>
+    <p class="s-hint" data-t="hint"></p>
+  </div>
+  <section class="sec" id="peopleSec" hidden>
+    <div class="sec-head"><h2 data-t="people"></h2></div>
+    <div class="people" id="people"></div>
+  </section>
+  <section class="sec">
+    <div class="sec-head"><h2 id="resTitle"></h2><span class="s-hint" id="resCount"></span></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  S.add({
+    ar: {
+      title: "بحث", ph: "أفلام، مسلسلات، ممثلون...", hint: "بالعربية أو الإنجليزية، أو برقم IMDb مثل tt0111161.",
+      people: "الممثلون وصنّاع العمل", popular: "الأكثر رواجاً الآن", resultsFor: (q) => `نتائج «${q}»`, none: "لا توجد نتائج. جرّب اسماً آخر.", failed: "تعذر البحث، حاول مرة أخرى.", count: (n) => `${n} عمل`,
+    },
+    en: {
+      title: "Search", ph: "Movies, series, people...", hint: "In Arabic or English, or by IMDb id like tt0111161.",
+      people: "Cast and crew", popular: "Trending now", resultsFor: (q) => `Results for «${q}»`, none: "No results. Try another name.", failed: "Could not search, try again.", count: (n) => `${n} titles`,
+    },
+  });
+  const EN_SEG = "cfg_eyJsbiI6ImVuIn0";
+  // Saved settings: hidden sections stay out of the results (3.32.0).
+  const prefix = () => S.prefix(S.lang) || (S.lang === "en" ? `/${EN_SEG}` : "");
+  const input = document.getElementById("q");
+  const results = document.getElementById("results");
+  const peopleSec = document.getElementById("peopleSec");
+  let token = 0;
+  let timer = null;
+  const skel = (n = 12) => el("div", { class: "posters" }, Array.from({ length: n }, () => el("div", { class: "skel" })));
+  const setTitle = (a, b = "") => { document.getElementById("resTitle").textContent = a; document.getElementById("resCount").textContent = b; };
+
+  async function catalog(id, extra) {
+    const res = await fetch(`${prefix()}/catalog/movie/${id}${extra ? `/${extra}` : ""}.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    return Array.isArray(body.metas) ? body.metas : [];
+  }
+  async function popular() {
+    const my = ++token;
+    peopleSec.hidden = true;
+    setTitle(t("popular"));
+    results.replaceChildren(skel());
+    try {
+      const metas = await catalog("cbx-trending");
+      if (my !== token) return;
+      results.replaceChildren(el("div", { class: "posters" }, metas.slice(0, 30).map((m) => S.poster(m))));
+    } catch { if (my === token) results.replaceChildren(); }
+  }
+  async function people(q, my) {
+    try {
+      const res = await fetch(`/api/people.json?q=${encodeURIComponent(q)}&lang=${S.lang}`);
+      const body = await res.json();
+      if (my !== token) return;
+      const list = ((body && body.people) || []).slice(0, 20);
+      peopleSec.hidden = !list.length;
+      document.getElementById("people").replaceChildren(...list.map((p) => el("a", { class: "pc", href: `/person.html?id=${p.id}` },
+        (() => { const i = el("img", { src: p.photo || "/logo.png", alt: p.name, loading: "lazy" }); i.onerror = () => { i.src = "/logo.png"; }; return i; })(),
+        el("b", { dir: "auto", text: p.name }), el("span", { dir: "auto", text: (p.known || []).slice(0, 1).join("") }))));
+    } catch { if (my === token) peopleSec.hidden = true; }
+  }
+  async function search(q) {
+    const my = ++token;
+    history.replaceState(null, "", q ? `/search?q=${encodeURIComponent(q)}` : "/search");
+    if (!q) return popular();
+    setTitle(t("resultsFor", q));
+    results.replaceChildren(skel());
+    people(q, my);
+    try {
+      const metas = await catalog("cbx-search", `search=${encodeURIComponent(q)}`);
+      if (my !== token) return;
+      setTitle(t("resultsFor", q), metas.length ? t("count", metas.length) : "");
+      results.replaceChildren(metas.length ? el("div", { class: "posters" }, metas.map((m) => S.poster(m, { typeLabel: true }))) : el("div", { class: "empty", text: t("none") }));
+    } catch { if (my === token) results.replaceChildren(el("div", { class: "empty", text: t("failed") })); }
+  }
+  // Results while typing (a short pause first), Enter at once.
+  input.addEventListener("input", () => { clearTimeout(timer); const q = input.value.trim(); timer = setTimeout(() => search(q), q.length < 2 ? 0 : 450); });
+  document.getElementById("form").onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); input.blur(); search(input.value.trim()); };
+  input.value = S.params.get("q") || "";
+  let first = true;
+  S.onLang(() => { if (first) { first = false; } search(input.value.trim()); });
+})();
+</script>
+</body>
+</html>

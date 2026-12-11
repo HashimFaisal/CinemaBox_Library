@@ -41,6 +41,8 @@
     "/mylist.html",
     "/sw.js",
     "/app.webmanifest",
-    "/icon-192.png"
+    "/icon-192.png",
+    "/search",
+    "/search.html"
   ]
 }

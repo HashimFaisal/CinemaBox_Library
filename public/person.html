@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#050506">
 <title>CinemaBox Library</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/site.css">
@@ -54,10 +54,10 @@
   function work(w) {
     const href = w.cbxId ? `/title.html?type=${w.type}&id=${w.cbxId}` : `https://www.themoviedb.org/${w.kind}/${w.tmdbId}`;
     const a = el("a", { class: `poster${w.cbxId ? "" : " out"}`, href, title: w.title || "", ...(w.cbxId ? {} : { target: "_blank", rel: "noopener" }) });
-    a.append(el("div", { class: "ph", text: w.title || "" }));
-    if (w.poster) { const i = el("img", { src: w.poster, alt: w.title || "", loading: "lazy" }); i.onerror = () => i.remove(); a.append(i); }
-    if (w.rating) a.append(el("span", { class: "badge", text: `★ ${w.rating}` }));
-    if (w.cbxId) a.append(el("span", { class: "lib", text: t("inLibBadge") }));
+    const art = el("div", { class: "art" }, el("div", { class: "ph", text: w.title || "" }));
+    if (w.poster) { const i = el("img", { src: w.poster, alt: w.title || "", loading: "lazy" }); i.onerror = () => i.remove(); art.append(i); }
+    if (w.cbxId) art.append(el("span", { class: "lib", text: t("inLibBadge") }));
+    a.append(art);
     const role = w.characters && w.characters.length ? t("as", w.characters.join(" / ")) : w.jobs && w.jobs.length ? w.jobs.join("، ") : "";
     a.append(el("div", { class: "cap" }, el("b", { dir: "auto", text: w.title || "" }), el("span", { dir: "auto", text: [w.year, role].filter(Boolean).join(" · ") })));
     return a;

@@ -3,33 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#050506">
 <title>CinemaBox Library • الإعدادات</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/site.css">
 <style>
-  :root {
-    color-scheme: dark;
-    --bg: #0b0d10; --panel: #14181d; --card: #1a1f25; --card2: #20262d; --line: #2a3139; --text: #eef0f2; --muted: #98a2ad;
-    --accent: #e50914; --accent2: #ff3d47; --ok: #3ddc84; --warn: #ffb020; --radius: 14px;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-  body.en { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  a { color: inherit; }
-  button, input, select { font: inherit; color: inherit; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 18px; }
-
   /* In-page sections */
   .subnav { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 18px; }
   .subnav a { text-decoration: none; color: var(--muted); padding: 6px 13px; border-radius: 999px; font-size: .9rem; border: 1px solid var(--line); background: rgba(26,31,37,.6); }
-  .subnav a.on, .subnav a:hover { color: var(--text); border-color: var(--accent); }
+  .subnav a.on, .subnav a:hover { color: #000; background: #f5f5f7; border-color: transparent; }
 
   /* Hero */
   .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background:
-    radial-gradient(900px 340px at 85% -10%, rgba(229,9,20,.35), transparent 60%),
-    radial-gradient(700px 300px at 5% 0%, rgba(120,60,255,.18), transparent 60%), var(--bg); }
+    radial-gradient(900px 340px at 85% -10%, rgba(255,255,255,.07), transparent 60%), var(--bg); }
   .hero .wrap { padding-top: 38px; padding-bottom: 34px; display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; align-items: center; }
   .hero h1 { font-size: clamp(1.6rem, 3.4vw, 2.4rem); line-height: 1.2; margin: 0 0 10px; }
   .hero p { color: var(--muted); margin: 0 0 18px; max-width: 560px; }
@@ -39,13 +25,6 @@
   .stat span { color: var(--muted); font-size: .82rem; }
   .cta { display: flex; gap: 10px; flex-wrap: wrap; }
 
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--card2); border-radius: 12px; padding: 10px 16px; cursor: pointer; text-decoration: none; font-weight: 600; transition: transform .08s, background .15s, border-color .15s; }
-  .btn:hover { border-color: #3a434d; }
-  .btn:active { transform: scale(.98); }
-  .btn.primary { background: linear-gradient(180deg, var(--accent2), var(--accent)); border-color: var(--accent); color: #fff; box-shadow: 0 6px 20px rgba(229,9,20,.28); }
-  .btn.ghost { background: transparent; }
-  .btn.sm { padding: 6px 12px; font-size: .86rem; border-radius: 10px; font-weight: 600; }
-  .btn svg { width: 18px; height: 18px; flex: none; }
 
   /* Layout */
   .layout { display: grid; grid-template-columns: 1fr 340px; gap: 22px; padding-top: 26px; padding-bottom: 120px; align-items: start; }
@@ -54,18 +33,18 @@
   .side { position: sticky; top: 80px; display: grid; gap: 14px; }
   section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 22px; scroll-margin-top: 80px; }
   .phead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
-  .step { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(229,9,20,.15); color: var(--accent2); font-weight: 800; }
+  .step { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(255,255,255,.1); color: var(--text); font-weight: 700; }
   .phead h2 { margin: 0; font-size: 1.15rem; }
   .phead p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
 
   /* Toolbar */
-  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
-  .search { flex: 1 1 200px; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; position: static; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; border: 0; padding: 0; }
+  .search { flex: 1 1 200px; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
   .search input { flex: 1; border: 0; background: none; outline: none; padding: 8px 0; min-width: 0; }
   .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .chipbtn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: .86rem; }
-  .chipbtn:hover { border-color: var(--accent); }
-  .chipbtn[aria-pressed="true"] { background: rgba(229,9,20,.18); border-color: var(--accent); }
+  .chipbtn:hover { background: rgba(255,255,255,.14); }
+  .chipbtn[aria-pressed="true"] { background: #f5f5f7; color: #000; }
 
   /* Rows */
   .rows { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
@@ -89,7 +68,7 @@
   .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
   .sw span { position: absolute; inset: 0; background: #39414b; border-radius: 999px; cursor: pointer; transition: background .15s; }
   .sw span::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
-  .sw input:checked + span { background: var(--accent); }
+  .sw input:checked + span { background: var(--ok); }
   .sw input:checked + span::after { transform: translateX(18px); }
   html[dir="rtl"] .sw input:checked + span::after { transform: translateX(-18px); }
   .sw input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
