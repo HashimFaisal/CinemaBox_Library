@@ -230,7 +230,11 @@ export function toCatalogItem(item, card = null) {
     meta.posterShape = "poster";
   }
   const background = imageChain(unique([listBackground, extra.background]).map((url) => ({ url })), "background");
-  if (background) meta.background = background;
+  if (background) {
+    meta.background = background;
+    // Nuvio: wide artwork for landscape rows.
+    meta.landscapePoster = background;
+  }
   const logo = imageChain(unique([cleanUrl(style.logo || item.logo), extra.logo]).map((url) => ({ url })), "logo");
   if (logo) meta.logo = logo;
   const description = cleanText(item.description) || extra.description || "";

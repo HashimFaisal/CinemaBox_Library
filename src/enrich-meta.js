@@ -230,6 +230,8 @@ function applyEpisodes(videos, episodes) {
       if (e.overview) v.overview = ltr(e.overview);
       if (e.still) v.thumbnail = e.still;
       if (Number.isInteger(e.runtime) && e.runtime > 0) v.runtime = e.runtime;
+      // Episode rating (Nuvio videos[].rating, TMDB vote average).
+      if (Number(e.rating) > 0) v.rating = Number(e.rating);
       const released = e.airDate ? isoDate(e.airDate) : null;
       if (released) v.released = released;
     }
@@ -264,6 +266,7 @@ export function addUpcomingEpisodes(meta, record, now = Date.now()) {
       episode: number,
       overview: e?.overview ? `${when}\n\n${ltr(e.overview)}` : when,
       upcoming: true,
+      available: false,
     };
     const released = day ? isoDate(day) : null;
     if (released) video.released = released;
