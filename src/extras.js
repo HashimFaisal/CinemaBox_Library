@@ -15,6 +15,14 @@ export const NEW_EPISODE_DAYS = 7;
 export const NEW_MARK = "[جديد]";
 export const FRANCHISE = { ttl: 7 * 86400, belongsTtl: 30 * 86400, waitMs: 3000, maxParts: 30 };
 
+// "مجموعة : جون ويك", "هاري بوتر - السلسلة", "John Wick Collection" -> the name.
+export function franchiseName(name) {
+  const n = String(name || "")
+    .replace(/^\s*(مجموعة|سلسلة|سلسلة أفلام)\s*[:：\-–]?\s*/u, "")
+    .replace(/\s*[-–:]?\s*(السلسلة|المجموعة|سلسلة|مجموعة|Collection)\s*$/iu, "")
+    .trim();
+  return n || String(name || "").trim();
+}
 const year = (d) => (/^\d{4}/.test(String(d || "")) ? String(d).slice(0, 4) : "");
 const arabicOr = (a, b) => (a && /[\u0600-\u06FF]/.test(a) ? a : b || a || "");
 
@@ -27,7 +35,7 @@ export function collectionParts(body) {
     .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"))
     .slice(0, FRANCHISE.maxParts)
     .map(({ date, ...p }) => p);
-  return parts.length >= 2 ? { id: Number(body.id), name: String(body.name || "").replace(/\s*[-–]?\s*(السلسلة|Collection)$/i, "").trim() || String(body.name || ""), parts } : null;
+  return parts.length >= 2 ? { id: Number(body.id), name: franchiseName(body.name), parts } : null;
 }
 
 // Collection of a film: the stored record knows it (3.22.0); older records
@@ -61,7 +69,7 @@ export async function franchiseOf({ tmdb, registry, edge = null, tmdbId, known }
     : null;
   const parts = col.parts.map((p, i) => ({ ...p, cbx: found?.[i]?.cbx || null, current: p.tmdb === Number(tmdbId) }));
   const position = parts.findIndex((p) => p.current) + 1;
-  return { id: col.id, name: col.name, position: position || null, total: parts.length, parts };
+  return { id: col.id, name: franchiseName(col.name), position: position || null, total: parts.length, parts };
 }
 
 export function franchiseLines(f) {
