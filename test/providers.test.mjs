@@ -46,14 +46,17 @@ test("rows: pages read from the static data, each item with its own type", async
   const later = await providerSlice({ key: "netflix" }, 25);
   assert.deepEqual(later.map((r) => r.id), [26, 27, 28, 29, 30]);
   assert.equal(reads, 1);
+  assert.equal(first.provisional, undefined, "a built row is cached normally");
   clearProviderCache();
   useProviderAssets({ async fetch() { return new Response("", { status: 404 }); } });
-  assert.deepEqual(await providerSlice({ key: "osn" }, 0), [], "no data yet: empty row");
+  const none = await providerSlice({ key: "osn" }, 0);
+  assert.equal(none.length, 0, "no data yet: empty row");
+  assert.equal(none.provisional, true, "no data yet: short cache");
   clearProviderCache();
 });
 
 test("catalogs: Netflix and Shahid on home, every service in Discover", () => {
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["week", "soon", "netflix", "shahid"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["week", "soon", "netflix", "shahid", "top-movies", "top-series"]);
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");

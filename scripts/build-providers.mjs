@@ -16,9 +16,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "pv");
 const TMP = path.join(ROOT, "public", ".pv-new");
 const PAGES = Number(process.env.CBX_PROVIDER_PAGES || 25);
-const DB_NAME = "cinemabox-library-ids";
+export const DB_NAME = "cinemabox-library-ids";
 
-async function cf(pathname, init = {}) {
+export async function cf(pathname, init = {}) {
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}${pathname}`, {
     ...init,
     headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json", ...(init.headers || {}) },
