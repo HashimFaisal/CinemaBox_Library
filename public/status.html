@@ -50,7 +50,7 @@
   };
   async function run() {
     out.innerHTML = '<div class="row">جاري التحميل...</div>';
-    const [health, reg, ix] = await Promise.all([get("/health"), get("/_cbx/registry/status.json"), get("/_cbx/ixlist.json")]);
+    const [health, reg, ix, quota] = await Promise.all([get("/health"), get("/_cbx/registry/status.json"), get("/_cbx/ixlist.json"), get("/_cbx/registry/quota.json")]);
     out.innerHTML = "";
     if (!health) {
       out.append(box("bad", "المكتبة لا تستجيب الآن."));
@@ -67,6 +67,13 @@
         const pct = (linked / total) * 100;
         out.append(box("", `${TYPE_AR[type]}: ${linked.toLocaleString("ar-IQ")} مربوط من ${total.toLocaleString("ar-IQ")} (${pct.toFixed(1)}%)`, pct));
       }
+    }
+    if (quota && quota.known) {
+      const pct = Math.min(100, (quota.share || 0) * 100);
+      const h = Math.floor((quota.resetsIn || 0) / 3600), m = Math.floor(((quota.resetsIn || 0) % 3600) / 60);
+      out.append(box(quota.saver ? "bad" : "", `طلبات اليوم: ${Number(quota.used).toLocaleString("ar-IQ")} من ${Number(quota.limit).toLocaleString("ar-IQ")} (${pct.toFixed(1)}%)\nوضع التوفير: ${quota.saver ? "مفعّل" : "غير مفعّل"} (يبدأ عند ${Math.round(quota.saverAt * 100)}%)\nتتجدد الحصة بعد ${h} ساعة و${m} دقيقة`, pct));
+    } else if (quota) {
+      out.append(box("", "عداد الطلبات اليومي: لا توجد قراءة حديثة بعد."));
     }
     if (ix && Array.isArray(ix.lists)) {
       out.append(box("", `فهارس الصفوف: ${ix.lists.length}\nالنسخة العامة للفهارس: ${ix.global ? "مفعّلة" : "غير مفعّلة"}`));

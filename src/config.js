@@ -2,7 +2,14 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.10.17";
+export const ADDON_VERSION = "3.11.0";
+// Version of what the addon answers (catalog pages, title pages, stored meta
+// records). Edge copies and the global meta store are keyed by it, not by
+// ADDON_VERSION: a release that only changes scheduling, quota handling or the
+// status page keeps every cached page, so a deploy no longer rebuilds the
+// whole library (each rebuild costs Worker requests from the daily quota).
+// Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
+export const DATA_VERSION = "3.10.17";
 export const ID_PREFIX = "cbx_";
 
 // Edge-cache key of a response. It carries the addon version so a new release
@@ -17,7 +24,7 @@ export function edgeCacheKey(url) {
   // anything of the addon's own: they survive a new version, so a deploy does
   // not read the details of every title again (index builds by release date
   // need thousands of them). Bump CARD_FORMAT when cardFromDetails changes.
-  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : ADDON_VERSION);
+  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : DATA_VERSION);
   return new Request(key.toString(), { method: "GET" });
 }
 
@@ -534,13 +541,16 @@ export const SECTION_SEARCH = {
 export const CACHE = {
   manifest: 3600,
   catalog: 1800,
-  search: 600,
+  // Complete search answers: the same words are searched again and again.
+  search: 1800,
   searchPartial: 15,
   meta: 3600,
   metaPartial: 120,
   // Apps (Nuvio) keep a series page only briefly, so seasons sent by the
   // plugin show up soon. The edge copy is purged on every report.
   metaClient: 300,
+  // Movies get no reported seasons: the app may keep their page for an hour.
+  metaClientMovie: 3600,
   // Catalog page whose cards could not all be completed (retried soon).
   catalogPartial: 120,
   // Catalog page with titles whose universal id (tt) is being linked now: the
@@ -598,4 +608,20 @@ export const ENRICH = {
     // Edge cache of the internal /_cbx/enrich response.
     edge: 6 * 3600,
   },
+};
+
+// Daily request quota of the Workers Free plan (Pages Functions count toward
+// it, static files do not) and the saver mode (quota.js). The usage is read
+// from the Cloudflare GraphQL Analytics API by .github/workflows/quota.yml and
+// stored in registry_state; the Worker only reads it (cached per isolate).
+export const QUOTA = {
+  daily: 100000,
+  // Share of the day's quota from which background work is held back.
+  saverAt: 0.8,
+  // Shares from which quota.yml opens a warning issue.
+  warnAt: [0.7, 0.9],
+  // How long an isolate keeps the stored usage before reading D1 again.
+  memoMs: 5 * 60 * 1000,
+  // A reading older than this is ignored (the workflow stopped running).
+  staleMs: 3 * 3600 * 1000,
 };
