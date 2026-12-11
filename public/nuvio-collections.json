@@ -649,27 +649,6 @@
         ]
       },
       {
-        "id": "folder-cbx-col-top250",
-        "title": "أفضل 250 فيلماً",
-        "tileShape": "POSTER",
-        "hideTitle": false,
-        "catalogSources": [
-          {
-            "addonId": "tv.hashimfaisal.cinemabox.library",
-            "type": "movie",
-            "catalogId": "cbx-col-top250"
-          }
-        ],
-        "sources": [
-          {
-            "provider": "addon",
-            "addonId": "tv.hashimfaisal.cinemabox.library",
-            "type": "movie",
-            "catalogId": "cbx-col-top250"
-          }
-        ]
-      },
-      {
         "id": "folder-cbx-top-imdb-movies",
         "title": "أفلام الأعلى تقييماً على IMDb",
         "tileShape": "POSTER",

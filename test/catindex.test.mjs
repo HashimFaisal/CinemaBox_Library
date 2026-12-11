@@ -146,7 +146,7 @@ test("home rows follow the designed order, grouped by purpose", () => {
     "cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian",
     "cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror", "cbx-series-horror",
     "cbx-anime", "cbx-movies-animation", "cbx-cartoon",
-    "cbx-col-marvel", "cbx-col-top250", "cbx-top-imdb-movies", "cbx-top-imdb-series", "cbx-documentaries", "cbx-tv-shows",
+    "cbx-col-marvel", "cbx-top-imdb-movies", "cbx-top-imdb-series", "cbx-documentaries", "cbx-tv-shows",
   ];
   assert.deepEqual(HOME_CATALOGS.map((c) => c.id), order);
   const manifest = buildManifest();
