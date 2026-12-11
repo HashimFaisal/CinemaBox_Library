@@ -18,6 +18,7 @@
 import { isDubbed } from "./ids.js";
 import { isReadableName, ltr, ONGOING_STATUS, seriesYears } from "./text.js";
 import { seriesRuntime } from "./enrich.js";
+import { ageGuide, ageText, themeTags, warningTags } from "./highlights.js";
 
 export const UNAVAILABLE = "غير متاح";
 
@@ -152,6 +153,10 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "", seasons
   if (record.titles?.en && record.titles.en !== shown) lines.push(`الاسم بالإنجليزية: ${ltr(record.titles.en)}`);
   if (record.titles?.original && record.titles.original !== record.titles?.en && record.titles.original !== shown) lines.push(`الاسم الأصلي: ${ltr(record.titles.original)}`);
   if (record.tagline) lines.push(`الشعار: ${ltr(record.tagline)}`);
+  const themes = themeTags(record.keywords);
+  if (themes.length) lines.push(`طابع العمل: ${themes.join(" · ")}`);
+  const warnings = warningTags(record.keywords);
+  if (warnings.length) lines.push(`تنبيهات المحتوى: ${warnings.join("، ")}`);
   lines.push(`الحالة: ${record.statusAr || UNAVAILABLE}`);
   lines.push(`تاريخ الإصدار: ${record.released || UNAVAILABLE}`);
   if (record.type === "series") {
@@ -179,7 +184,10 @@ export function enrichmentBlock(record, { titleUrl = "", cbxRating = "", seasons
   lines.push(`تقييم TMDB: ${rating(record.ratings?.tmdb)}`);
   if (record.ratings?.rottenTomatoes) lines.push(`تقييم Rotten Tomatoes: ${record.ratings.rottenTomatoes}`);
   if (record.ratings?.metacritic) lines.push(`تقييم Metacritic: ${record.ratings.metacritic}/100`);
-  if (record.certification) lines.push(`التصنيف العمري: ${record.certification}`);
+  if (record.certification) {
+    const guide = ageGuide(record.certification);
+    lines.push(`التصنيف العمري: ${guide ? ageText(guide) : record.certification}`);
+  }
   if (record.type === "series" && record.writers?.some((w) => w.job === "Creator")) {
     lines.push(`صنّاع العمل: ${names(record.writers.filter((w) => w.job === "Creator"))}`);
   }
@@ -232,6 +240,7 @@ function applyEpisodes(videos, episodes) {
       if (Number.isInteger(e.runtime) && e.runtime > 0) v.runtime = e.runtime;
       // Episode rating (Nuvio videos[].rating, TMDB vote average).
       if (Number(e.rating) > 0) v.rating = Number(e.rating);
+      if (Number.isInteger(e.votes)) v.votes = e.votes;
       const released = e.airDate ? isoDate(e.airDate) : null;
       if (released) v.released = released;
     }
@@ -417,7 +426,18 @@ export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() 
   }
   if (record.directors?.length) extras.directors = people(record.directors.map(({ character, ...p }) => p));
   if (record.writers?.length) extras.writers = people(record.writers.map(({ character, ...p }) => p));
-  if (record.certification) extras.certification = record.certification;
+  if (record.certification) {
+    extras.certification = record.certification;
+    const guide = ageGuide(record.certification);
+    if (guide) {
+      extras.ageGuide = { ...guide, ...(record.certificationRegion ? { region: record.certificationRegion } : {}) };
+      if (guide.family) extras.familyFriendly = true;
+    }
+  }
+  const themes = themeTags(record.keywords);
+  if (themes.length) extras.themes = themes;
+  const warnings = warningTags(record.keywords);
+  if (warnings.length) extras.warnings = warnings;
   if (record.lastAirDate) extras.lastAirDate = record.lastAirDate;
   if (meta.type === "series" && Array.isArray(record.seasons)) {
     const posters = { ...(extras.seasonPosters || {}) };
