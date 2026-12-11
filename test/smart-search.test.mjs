@@ -194,3 +194,11 @@ test("unlinked TMDB title bridges are looked up concurrently without changing re
   assert.deepEqual(out.map((r) => r.id), [201, 202, 203, 204]);
   assert.ok(maxActive >= 3, `TMDB bridge lookups should overlap (max concurrency: ${maxActive})`);
 });
+
+test("CinemaBox search down (timeout, open breaker): TMDB-linked titles still found, answer marked partial", async () => {
+  const client = { async search() { throw new Error("circuit open"); } };
+  const tmdb = fakeTmdb({ movies: { avatar: [{ id: 19995, title: "Avatar", release_date: "2009-12-15" }] } });
+  const out = await smartSearch({ client, tmdb, registry: fakeRegistry({ tmdb: { 19995: 77 } }), type: "movie", query: "avatar" });
+  assert.deepEqual(out.map((r) => r.id), [77]);
+  assert.equal(out.partial, true, "cached briefly, asked again soon");
+});
