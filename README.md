@@ -27,6 +27,12 @@ https://cinemabox-library.pages.dev/manifest.json
 
 كل رف فيه «عرض الكل» (`skip`)، وكل بطاقة فيها السنة والبوستر والخلفية والشعار.
 
+### الإصدار 3.14.0: صفوف منصات البث (Netflix، شاهد، OSN+ وغيرها)
+- صفّان جديدان في الرئيسية: «على Netflix» و«على شاهد»، وكتالوج «منصات البث» في الاستكشاف يضم Netflix وشاهد وOSN+ وDisney+ وPrime Video وApple TV+ وSTARZPLAY.
+- كل صف يضم فقط الأعمال الموجودة في CinemaBox (أفلاماً ومسلسلات معاً، الأكثر شعبية أولاً)، بحسب ما تعرضه المنصة في السعودية والإمارات وفق بيانات TMDB للمنصات (JustWatch).
+- يُبنى مرة يومياً في GitHub Actions (`scripts/build-providers.mjs`): يقرأ روابط TMDB من سجل D1 مباشرة عبر واجهة Cloudflare ويكتب ملفات ثابتة في `public/pv/`. لا استدعاء TMDB ولا استعلام D1 عند الطلب.
+- يحتاج رمز Cloudflare صلاحية «D1: Read» (موجودة لأن النشر يطبّق ترحيلات D1).
+
 ### الإصدار 3.13.0: أعمال مشابهة قابلة للتشغيل وإعادة محاولة TMDB
 - كتالوج «أفلام مشابهة» و«مسلسلات مشابهة» (`cbx-similar`) بالإضافة المطلوبة `similar`، وهو البروتوكول الذي يتبعه AIOMetadata وAIOStreams: `/catalog/movie/cbx-similar/similar=tt0111161.json` (يقبل `tt` و`tmdb:` و`cbx_`).
 - أفضل من AIOMetadata: توصيات TMDB تُصفّى بسجل الربط، فلا يظهر إلا ما هو موجود في CinemaBox ويُشغَّل. تُطلب قائمة «similar» من TMDB فقط عندما تقل التوصيات عن 12.

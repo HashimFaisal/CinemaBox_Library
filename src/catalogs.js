@@ -32,6 +32,7 @@ import { smartSearchPage } from "./smartsearch.js";
 import { seriesSpan } from "./searchdata.js";
 import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
+import { providerSlice } from "./providers.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
@@ -363,6 +364,7 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
   if (def.kind === "list") return listSlice(client, store, def.type, def.params, skip, ctx);
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
+  if (def.kind === "provider") return providerSlice(def, skip);
   return [];
 }
 
@@ -372,6 +374,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx) {
   const option = genre ? options.find((o) => o.label === genre) : options[0];
   if (!option) return [];
   if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx, option.order);
+  if (option.kind === "provider") return providerSlice(option, skip);
   if (option.kind === "year") {
     return (await indexedSlice(client, store, def.type, {}, skip, ctx, option.value)) || yearSlice(client, store, def.type, option.value, skip);
   }

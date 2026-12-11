@@ -1,0 +1,81 @@
+// Streaming-service rows (3.14.0): "on Netflix", "on Shahid", ... with only
+// the titles CinemaBox has. scripts/build-providers.mjs asks TMDB once a day
+// which titles each service offers in the Gulf (watch providers, JustWatch
+// data), keeps those the registry links to a CinemaBox title, and writes
+//
+//   /pv/{key}.json   { built, regions, items: [["m"|"s", cbx], ...] }  most popular first
+//
+// as static files, read here through the Pages ASSETS binding: no TMDB call
+// and no D1 query at request time.
+
+import { PAGE_SIZE } from "./config.js";
+
+export const PROVIDER_REGIONS = ["SA", "AE"];
+export const PROVIDER_MAX = 400;
+
+// names: TMDB provider_name values seen for the service (matched case-insensitively).
+export const PROVIDERS = [
+  { key: "netflix", names: ["Netflix"] },
+  { key: "shahid", names: ["Shahid VIP", "Shahid"] },
+  { key: "osn", names: ["OSN+", "OSN Plus", "OSNplus"] },
+  { key: "disney", names: ["Disney Plus", "Disney+"] },
+  { key: "prime", names: ["Amazon Prime Video", "Prime Video"] },
+  { key: "apple", names: ["Apple TV Plus", "Apple TV+", "Apple TV"] },
+  { key: "starz", names: ["STARZPLAY", "Starzplay", "STARZ PLAY", "Lionsgate Play"] },
+];
+
+const norm = (s) => String(s || "").trim().toLowerCase();
+
+// TMDB /watch/providers results -> { key: [provider ids] }
+export function providerIds(results) {
+  const out = {};
+  for (const p of PROVIDERS) {
+    const names = new Set(p.names.map(norm));
+    const ids = (Array.isArray(results) ? results : []).filter((r) => names.has(norm(r?.provider_name))).map((r) => Number(r.provider_id)).filter((n) => n > 0);
+    if (ids.length) out[p.key] = [...new Set(ids)];
+  }
+  return out;
+}
+
+// hits: [{ t: "m"|"s", cbx, pop }] -> items, most popular first, no repeats.
+export function rankItems(hits, max = PROVIDER_MAX) {
+  const best = new Map();
+  for (const h of hits) {
+    const k = `${h.t}${h.cbx}`;
+    const pop = Number(h.pop) || 0;
+    if (!best.has(k) || best.get(k).pop < pop) best.set(k, { t: h.t, cbx: Number(h.cbx), pop });
+  }
+  return [...best.values()].sort((a, b) => b.pop - a.pop || a.cbx - b.cbx).slice(0, max).map((h) => [h.t, h.cbx]);
+}
+
+let assets = null;
+const cache = new Map();
+const TTL_MS = 60 * 60 * 1000;
+
+export function useProviderAssets(binding) {
+  if (binding && typeof binding.fetch === "function") assets = binding;
+}
+
+export function clearProviderCache() {
+  cache.clear();
+}
+
+function load(key) {
+  if (!assets) return Promise.resolve(null);
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < TTL_MS) return hit.data;
+  const data = assets
+    .fetch(new Request(`https://assets.local/pv/${key}.json`))
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  cache.set(key, { at: now, data });
+  return data;
+}
+
+// One page of a provider row: raw CinemaBox items [{ id, type }].
+export async function providerSlice(def, skip = 0) {
+  const data = await load(def.key);
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return items.slice(skip, skip + PAGE_SIZE).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
+}

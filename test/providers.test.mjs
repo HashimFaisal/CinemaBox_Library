@@ -1,0 +1,60 @@
+// Streaming-service rows (3.14.0, src/providers.js, scripts/build-providers.mjs).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { clearProviderCache, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
+import { serviceHits } from "../scripts/build-providers.mjs";
+import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
+import { findCatalog } from "../src/catalogs.js";
+
+test("services are found by their TMDB names", () => {
+  const ids = providerIds([
+    { provider_id: 8, provider_name: "Netflix" },
+    { provider_id: 1715, provider_name: "Shahid VIP" },
+    { provider_id: 629, provider_name: "OSN+" },
+    { provider_id: 1, provider_name: "Other" },
+  ]);
+  assert.deepEqual(ids, { netflix: [8], shahid: [1715], osn: [629] });
+});
+
+test("rank: most popular first, one entry per title across regions", () => {
+  const items = rankItems([
+    { t: "m", cbx: 1, pop: 10 }, { t: "s", cbx: 2, pop: 50 }, { t: "m", cbx: 1, pop: 90 }, { t: "s", cbx: 1, pop: 5 },
+  ]);
+  assert.deepEqual(items, [["m", 1], ["s", 2], ["s", 1]]);
+});
+
+test("build: only titles the registry links are kept, pages stop at the end", async () => {
+  const calls = [];
+  const tmdb = {
+    async get(p, q) {
+      calls.push(q.page);
+      return q.page === 1 ? { total_pages: 2, results: [{ id: 5, popularity: 3 }, { id: 6, popularity: 9 }] } : { total_pages: 2, results: [{ id: 7, popularity: 1 }] };
+    },
+  };
+  const hits = await serviceHits(tmdb, "tv", [8], "SA", new Map([[6, 60], [7, 70]]), 10);
+  assert.deepEqual(hits, [{ t: "s", cbx: 60, pop: 9 }, { t: "s", cbx: 70, pop: 1 }]);
+  assert.deepEqual(calls, [1, 2]);
+});
+
+test("rows: pages read from the static data, each item with its own type", async () => {
+  clearProviderCache();
+  let reads = 0;
+  useProviderAssets({ async fetch() { reads++; return new Response(JSON.stringify({ items: Array.from({ length: 30 }, (_, i) => [i % 2 ? "s" : "m", i + 1]) })); } });
+  const first = await providerSlice({ key: "netflix" }, 0);
+  assert.equal(first[0].type, "MOVIE");
+  assert.equal(first[1].type, "SERIES");
+  const later = await providerSlice({ key: "netflix" }, 25);
+  assert.deepEqual(later.map((r) => r.id), [26, 27, 28, 29, 30]);
+  assert.equal(reads, 1);
+  clearProviderCache();
+  useProviderAssets({ async fetch() { return new Response("", { status: 404 }); } });
+  assert.deepEqual(await providerSlice({ key: "osn" }, 0), [], "no data yet: empty row");
+  clearProviderCache();
+});
+
+test("catalogs: Netflix and Shahid on home, every service in Discover", () => {
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.key), ["netflix", "shahid"]);
+  const options = discoverOptions("cbx-browse-providers");
+  assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");
+});
