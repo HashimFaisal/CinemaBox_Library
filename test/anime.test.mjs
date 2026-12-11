@@ -48,6 +48,12 @@ test("fillers: compact entries, marks counted across seasons, gaps leave the sho
   const gap = { videos: [ep(1, 1), ep(3, 1)] };
   assert.equal(applyFillers(gap, { n: 2, f: [2] }), 0);
   assert.equal(gap.videos[1].title, "E1");
+  // One missing episode in show-wide numbering (Naruto 215): the rest marked.
+  const naruto = { videos: [ep(1, 1), ep(1, 2), ep(1, 4), ep(1, 5)] };
+  assert.equal(applyFillers(naruto, { n: 5, f: [2, 5] }), 2);
+  assert.deepEqual(naruto.videos.map((v) => v.title), ["E1", "E2 [فلر]", "E4", "E5 [فلر]"]);
+  const restart = { videos: [ep(1, 1), ep(1, 3), ep(2, 1)] };
+  assert.equal(applyFillers(restart, { n: 3, f: [3] }), 0, "a season restarting at 1 after a gap cannot be counted");
 
   clearFillerCache();
   useAnimeAssets({ async fetch(req) { return new Response(req.url.endsWith("/fillers.json") ? JSON.stringify({ 20: { n: 220, f: [26] } }) : "{}"); } });

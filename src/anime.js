@@ -118,6 +118,14 @@ export function countable(regular) {
   return true;
 }
 
+// Episodes numbered from the start of the show, gaps allowed: the first is 1
+// and numbers only go up across seasons (a later season never restarts at 1).
+export function absoluteNumbering(regular) {
+  if (!regular.length || Number(regular[0].episode) !== 1) return false;
+  for (let i = 1; i < regular.length; i++) if (!(regular[i].episode > regular[i - 1].episode)) return false;
+  return true;
+}
+
 // Marks the episode titles of a series. The dataset counts episodes from the
 // start of the show, so the regular episodes (specials left out) are counted in
 // season order; when CinemaBox has more episodes than the dataset knows the
@@ -127,12 +135,19 @@ export function applyFillers(meta, entry) {
   const kind = new Map();
   for (const k of ["m", "f", "r"]) for (const n of entry[k] || []) kind.set(n, k);
   const regular = meta.videos.filter((v) => Number(v.season) > 0 && Number(v.episode) > 0).sort((a, b) => a.season - b.season || a.episode - b.episode);
-  if (!countable(regular)) return 0;
+  // 3.21.4: one missing episode (Naruto 215 on CinemaBox) cancelled every
+  // mark. When episodes are numbered from the start of the show (numbers only
+  // go up, never restart in a later season) the number itself is the count.
+  let position;
+  if (countable(regular)) position = (v, i) => i + 1;
+  else if (absoluteNumbering(regular)) position = (v) => Number(v.episode);
+  else return 0;
   const limit = entry.n > 0 ? entry.n : Infinity;
   let marked = 0;
   const counts = { f: 0, m: 0, r: 0 };
   regular.forEach((v, i) => {
-    const k = i + 1 <= limit ? kind.get(i + 1) : null;
+    const at = position(v, i);
+    const k = at <= limit ? kind.get(at) : null;
     if (!k) return;
     v.title = `${v.title || ""} [${FILLER_MARKS[k]}]`.trim();
     v.fillerType = k === "f" ? "filler" : k === "m" ? "mixed" : "recap";
