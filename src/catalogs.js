@@ -541,7 +541,7 @@ export const titleKey = (type, id) => `${/series/i.test(String(type)) ? "s" : "m
 const HIDE_TTL_S = 600;
 const HIDE_LIVE_PAGES = 10;
 // Pages read to fill one page of a row once hidden titles are taken out.
-export const HIDE_FILL_PAGES = 12;
+export const HIDE_FILL_PAGES = 6;
 const hideMemo = new Map();
 
 async function hiddenSourceKeys(client, store, src, ctx) {
@@ -586,6 +586,34 @@ export function clearHiddenCache() {
   hideMemo.clear();
 }
 
+// The whole row in its order, ids only (its index, or a service's daily
+// file): hidden titles are taken out before any card is read, so a page costs
+// what it costs without hidden sections. null: not available (the row is then
+// read page by page, fillPage).
+async function orderedRow(store, def, kind, extra, ctx) {
+  let src = null;
+  if (kind === "home") {
+    if (rowHasGenreFilter(def) && rowGenre(def.type, extra.genre)) return null;
+    if (def.kind === "provider") src = { key: def.key };
+    else if (def.kind === "list" && !def.params?.strict) src = { type: def.type, params: def.params };
+  } else if (kind === "discover") {
+    const options = discoverOptions(def.id);
+    const option = extra.genre ? options.find((o) => o.label === extra.genre) : options[0];
+    if (option?.kind === "provider") src = { key: option.key };
+    else if (option?.kind === "list" && !option.params?.strict) src = { type: def.type, params: option.params };
+  }
+  if (!src) return null;
+  if (src.key) {
+    const data = await loadAsset(src.key);
+    return Array.isArray(data?.items) ? data.items.map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" })) : null;
+  }
+  if (!ctx.fanout) return null;
+  const got = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: src.type, params: src.params }).catch(() => null);
+  if (!got) return null;
+  const up = upstreamType(src.type);
+  return [...got.ids].map((id) => ({ id, type: up, year: 0 }));
+}
+
 // One page of a row without the hidden titles: the row is read from its start
 // until the page is full, so pages stay full and do not repeat (very deep
 // pages: the row's own page, filtered).
@@ -598,7 +626,16 @@ async function fillPage(fetchAt, skip, keep, client, ctx) {
   let provisional = false;
   let searchComplete = true;
   for (let s = start, n = 0; n < HIDE_FILL_PAGES; s += PAGE_SIZE, n++) {
-    const got = await fetchAt(s);
+    let got;
+    try {
+      got = await fetchAt(s);
+    } catch (err) {
+      // A later page that fails (budget, upstream): the page so far, briefly cached.
+      if (!n) throw err;
+      complete = false;
+      provisional = true;
+      break;
+    }
     if (got.searchComplete === false) searchComplete = false;
     const r = got.result;
     let items = [];
@@ -756,7 +793,9 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     result = onlyShown(got.raw).slice(skip, skip + PAGE_SIZE);
     if (!got.complete) result.provisional = true;
   } else if (hide && def.kind !== "tonight") {
-    ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
+    const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
+    if (ordered) result = ordered.filter(keep).slice(skip, skip + PAGE_SIZE);
+    else ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
   } else {
     ({ result, searchComplete = true } = await fetchAt(skip));
   }
