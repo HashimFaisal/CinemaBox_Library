@@ -171,3 +171,114 @@ test("finales: last episode of a counted season, last episode of an ended series
   assert.equal(running.videos[1].title, `E2 ${SEASON_FINALE}`);
   assert.equal(applyFinales(ended).videos.filter((x) => x.title.includes("[")).length, 2, "marked once");
 });
+
+// 3.25.0
+import { postCredits, postCreditsText, boxOffice, boxOfficeText, applyBoxOffice, applyLongEpisodes, LONG_MARK, externalLinks, applyExternalLinks, applyAgeAndThemes as quick, POST_CREDITS_TAG } from "../src/highlights.js";
+
+test("post-credits scenes from TMDB keywords", () => {
+  assert.equal(postCredits([1, 2]), null);
+  assert.deepEqual(postCredits([179430]), { during: false, after: true });
+  assert.equal(postCreditsText({ during: true, after: true }), "نعم — مشهد أثناء التترات وآخر بعد نهايتها");
+  assert.equal(postCreditsText({ during: true, after: false }), "نعم — مشهد أثناء التترات");
+  const meta = quick({ type: "movie", description: "قصة", app_extras: { postCredits: { during: false, after: true } } });
+  assert.ok(meta.description.split("\n")[0].includes(POST_CREDITS_TAG));
+});
+
+test("box office verdict", () => {
+  assert.equal(boxOffice(500000, 9e6), null);
+  assert.equal(boxOffice(1e8, 0), null);
+  assert.equal(boxOffice(185e6, 1008480529).verdict, "نجاح ساحق");
+  assert.equal(boxOffice(1e8, 3e8).verdict, "نجاح تجاري");
+  assert.equal(boxOffice(1e8, 1.5e8).verdict, "دون نقطة التعادل التقديرية");
+  assert.equal(boxOffice(1e8, 4e7).verdict, "خسارة في شباك التذاكر");
+  assert.equal(boxOfficeText(boxOffice(1e8, 3e8)), "حصيلة شباك التذاكر: نجاح تجاري — الإيرادات 3 أضعاف الميزانية (التعادل نحو 2.5 ضعف)");
+  const description = "قصة\n\n— معلومات إضافية —\nالميزانية: $185,000,000\nالإيرادات العالمية (الإجمالي): $1,008,480,529\nالربح التقديري: $823,480,529 (تقدير)\nتقييم IMDb: 9.1/10";
+  const m = applyBoxOffice({ type: "movie", description, app_extras: {} });
+  const rows = m.description.split("\n");
+  assert.equal(rows[rows.findIndex((l) => l.startsWith("الربح التقديري:")) + 1], "حصيلة شباك التذاكر: نجاح ساحق — الإيرادات 5.5 ضعف الميزانية (التعادل نحو 2.5 ضعف)");
+  assert.equal(m.app_extras.boxOffice.ratio, 5.5);
+  const none = applyBoxOffice({ type: "movie", description: "الميزانية: غير متاح\nالإيرادات العالمية (الإجمالي): غير متاح", app_extras: {} });
+  assert.ok(!none.description.includes("حصيلة"));
+});
+
+test("long episodes marked against the usual runtime", () => {
+  const videos = Array.from({ length: 8 }, (_, i) => ({ id: `tt1:1:${i + 1}`, season: 1, episode: i + 1, title: `حلقة ${i + 1}`, runtime: i === 7 ? 90 : 45 }));
+  videos.push({ id: "tt1:0:1", season: 0, episode: 1, title: "خاصة", runtime: 120 });
+  const m = applyLongEpisodes({ type: "series", videos, app_extras: {} });
+  assert.equal(m.app_extras.longEpisodes, 1);
+  assert.equal(m.app_extras.usualRuntime, 45);
+  assert.ok(m.videos[7].title.endsWith(LONG_MARK));
+  assert.ok(!m.videos[8].title.includes(LONG_MARK));
+  assert.ok(!m.videos[0].title.includes(LONG_MARK));
+  const few = applyLongEpisodes({ type: "series", videos: videos.slice(5), app_extras: {} });
+  assert.equal(few.app_extras.longEpisodes, undefined);
+});
+
+test("pages of the title on IMDb, Letterboxd and Trakt", () => {
+  assert.deepEqual(externalLinks({ type: "movie", id: "cbx_1" }), []);
+  const movie = externalLinks({ type: "movie", id: "cbx_1", imdb_id: "tt0468569" }).map((l) => l.url);
+  assert.deepEqual(movie, [
+    "https://www.imdb.com/title/tt0468569/",
+    "https://www.imdb.com/title/tt0468569/parentalguide",
+    "https://letterboxd.com/imdb/tt0468569/",
+    "https://trakt.tv/search/imdb/tt0468569?id_type=movie",
+  ]);
+  const series = applyExternalLinks({ type: "series", id: "tt0903747", links: [{ name: "x", category: "السلسلة", url: "u" }] });
+  assert.equal(series.links.length, 4);
+  assert.ok(!series.links.some((l) => l.url.includes("letterboxd")));
+  assert.equal(applyExternalLinks(series).links.length, 4);
+});
+
+import { pageRatings, combinedScore, criticsVsAudience, titleBadges, anniversary, limitedSeries, applyScores, seasonTrend, applySeasonTrend } from "../src/highlights.js";
+
+const block = "قصة\n\n— معلومات إضافية —\nتقييم IMDb: 9.1/10 (3,258,325 صوت)\nتقييم TMDB: 8.5/10 (37,597 صوت)\nتقييم Rotten Tomatoes: 94%\nتقييم Metacritic: 85/100\nالتصنيف العمري: PG-13";
+
+test("combined score and critics against the audience", () => {
+  const r = pageRatings(block);
+  assert.deepEqual(r, { imdb: 9.1, imdbVotes: 3258325, tmdb: 8.5, tmdbVotes: 37597, rt: 94, mc: 85 });
+  assert.deepEqual(combinedScore(r), { score: 89, sources: 4 });
+  assert.equal(combinedScore({ imdb: 7, imdbVotes: 10, tmdb: 9, tmdbVotes: 3, rt: null, mc: null }), null);
+  assert.equal(criticsVsAudience(r).text, "النقاد والجمهور متفقون");
+  assert.equal(criticsVsAudience({ imdb: 6, rt: null, mc: 85 }).text, "النقاد أحبّوه أكثر من الجمهور");
+  assert.equal(criticsVsAudience({ imdb: 8, rt: 40, mc: null }).text, "الجمهور أحبّه أكثر من النقاد");
+  assert.equal(criticsVsAudience({ imdb: 8, rt: null, mc: null }), null);
+});
+
+test("badges, anniversary and limited series", () => {
+  const now = Date.UTC(2026, 11, 11);
+  assert.deepEqual(titleBadges({ imdb: 8.6, imdbVotes: 2e6 }, "1994-09-23", now), ["من الكلاسيكيات"]);
+  assert.deepEqual(titleBadges({ imdb: 7.8, imdbVotes: 9000 }, "2019-01-01", now), ["جوهرة مخفية"]);
+  assert.deepEqual(titleBadges({ imdb: 9.1, imdbVotes: 3e6 }, "2008-07-16", now), ["من الأعلى تقييماً عالمياً"]);
+  assert.deepEqual(titleBadges({ imdb: 6, imdbVotes: 500 }, "2008-07-16", now), []);
+  assert.deepEqual(anniversary("2008-12-14T00:00:00.000Z", now), { years: 18, date: "2008-12-14", today: false });
+  assert.equal(anniversary("2008-12-11", now).today, true);
+  assert.equal(anniversary("2008-07-16", now), null);
+  assert.equal(anniversary("2026-12-11", now), null);
+  assert.deepEqual(limitedSeries({ type: "series", status: "منتهي", app_extras: { seasonsInfo: [{ season: 1, episodes: 6 }] } }), { episodes: 6 });
+  assert.equal(limitedSeries({ type: "series", status: "مستمر", app_extras: { seasonsInfo: [{ season: 1, episodes: 6 }] } }), null);
+  assert.equal(limitedSeries({ type: "series", status: "منتهي", app_extras: { seasonsInfo: [{ season: 1, episodes: 6 }, { season: 2, episodes: 6 }] } }), null);
+});
+
+test("scores lines after the ratings and badges in the quick line", () => {
+  const meta = applyScores({ type: "movie", released: "2008-07-16", description: block, app_extras: {} }, Date.UTC(2026, 6, 14));
+  const rows = meta.description.split("\n");
+  const at = rows.indexOf("تقييم Metacritic: 85/100");
+  assert.equal(rows[at + 1], "التقييم المجمّع: 89/100 (متوسط 4 مصادر تقييم)");
+  assert.equal(rows[at + 2], "رأي النقاد مقابل الجمهور: النقاد والجمهور متفقون");
+  assert.equal(rows[at + 3], "أوسمة العمل: من الأعلى تقييماً عالمياً");
+  assert.equal(rows[at + 4], "ذكرى الإصدار: هذا الأسبوع يكمل 18 عاماً على صدوره (2008-07-16)");
+  assert.deepEqual(meta.app_extras.quickTags, ["من الأعلى تقييماً عالمياً", "الذكرى 18 لصدوره"]);
+  const once = applyScores(meta);
+  assert.equal(once.description.split("التقييم المجمّع").length, 2);
+});
+
+test("season trend", () => {
+  const s = (...a) => a.map((average, i) => ({ season: i + 1, average }));
+  assert.equal(seasonTrend(s(8.4, 8.4)), null);
+  assert.equal(seasonTrend(s(8.4, 8.4, 8.9)), "يتحسن مع المواسم (من 8.4 إلى 8.9)");
+  assert.equal(seasonTrend(s(9, 8.5, 7.9)), "يتراجع في المواسم الأخيرة (من 9 إلى 7.9)");
+  assert.equal(seasonTrend(s(8, 8.9, 8.1)), "يبلغ ذروته في الموسم 2 (8.9)");
+  assert.equal(seasonTrend(s(8, 8.1, 8.2)), "مستوى ثابت في كل المواسم");
+  const meta = applySeasonTrend({ type: "series", description: "أفضل موسم: الموسم 3 (8.9/10)\nبلد الإنتاج: x", app_extras: { seasonRatings: s(8.4, 8.4, 8.9) } });
+  assert.equal(meta.description.split("\n")[1], "مسار المسلسل: يتحسن مع المواسم (من 8.4 إلى 8.9)");
+});
