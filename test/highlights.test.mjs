@@ -228,3 +228,57 @@ test("pages of the title on IMDb, Letterboxd and Trakt", () => {
   assert.ok(!series.links.some((l) => l.url.includes("letterboxd")));
   assert.equal(applyExternalLinks(series).links.length, 4);
 });
+
+import { pageRatings, combinedScore, criticsVsAudience, titleBadges, anniversary, limitedSeries, applyScores, seasonTrend, applySeasonTrend } from "../src/highlights.js";
+
+const block = "قصة\n\n— معلومات إضافية —\nتقييم IMDb: 9.1/10 (3,258,325 صوت)\nتقييم TMDB: 8.5/10 (37,597 صوت)\nتقييم Rotten Tomatoes: 94%\nتقييم Metacritic: 85/100\nالتصنيف العمري: PG-13";
+
+test("combined score and critics against the audience", () => {
+  const r = pageRatings(block);
+  assert.deepEqual(r, { imdb: 9.1, imdbVotes: 3258325, tmdb: 8.5, tmdbVotes: 37597, rt: 94, mc: 85 });
+  assert.deepEqual(combinedScore(r), { score: 89, sources: 4 });
+  assert.equal(combinedScore({ imdb: 7, imdbVotes: 10, tmdb: 9, tmdbVotes: 3, rt: null, mc: null }), null);
+  assert.equal(criticsVsAudience(r).text, "النقاد والجمهور متفقون");
+  assert.equal(criticsVsAudience({ imdb: 6, rt: null, mc: 85 }).text, "النقاد أحبّوه أكثر من الجمهور");
+  assert.equal(criticsVsAudience({ imdb: 8, rt: 40, mc: null }).text, "الجمهور أحبّه أكثر من النقاد");
+  assert.equal(criticsVsAudience({ imdb: 8, rt: null, mc: null }), null);
+});
+
+test("badges, anniversary and limited series", () => {
+  const now = Date.UTC(2026, 11, 11);
+  assert.deepEqual(titleBadges({ imdb: 8.6, imdbVotes: 2e6 }, "1994-09-23", now), ["من الكلاسيكيات"]);
+  assert.deepEqual(titleBadges({ imdb: 7.8, imdbVotes: 9000 }, "2019-01-01", now), ["جوهرة مخفية"]);
+  assert.deepEqual(titleBadges({ imdb: 9.1, imdbVotes: 3e6 }, "2008-07-16", now), ["من الأعلى تقييماً عالمياً"]);
+  assert.deepEqual(titleBadges({ imdb: 6, imdbVotes: 500 }, "2008-07-16", now), []);
+  assert.deepEqual(anniversary("2008-12-14T00:00:00.000Z", now), { years: 18, date: "2008-12-14", today: false });
+  assert.equal(anniversary("2008-12-11", now).today, true);
+  assert.equal(anniversary("2008-07-16", now), null);
+  assert.equal(anniversary("2026-12-11", now), null);
+  assert.deepEqual(limitedSeries({ type: "series", status: "منتهي", app_extras: { seasonsInfo: [{ season: 1, episodes: 6 }] } }), { episodes: 6 });
+  assert.equal(limitedSeries({ type: "series", status: "مستمر", app_extras: { seasonsInfo: [{ season: 1, episodes: 6 }] } }), null);
+  assert.equal(limitedSeries({ type: "series", status: "منتهي", app_extras: { seasonsInfo: [{ season: 1, episodes: 6 }, { season: 2, episodes: 6 }] } }), null);
+});
+
+test("scores lines after the ratings and badges in the quick line", () => {
+  const meta = applyScores({ type: "movie", released: "2008-07-16", description: block, app_extras: {} }, Date.UTC(2026, 6, 14));
+  const rows = meta.description.split("\n");
+  const at = rows.indexOf("تقييم Metacritic: 85/100");
+  assert.equal(rows[at + 1], "التقييم المجمّع: 89/100 (متوسط 4 مصادر تقييم)");
+  assert.equal(rows[at + 2], "رأي النقاد مقابل الجمهور: النقاد والجمهور متفقون");
+  assert.equal(rows[at + 3], "أوسمة العمل: من الأعلى تقييماً عالمياً");
+  assert.equal(rows[at + 4], "ذكرى الإصدار: هذا الأسبوع يكمل 18 عاماً على صدوره (2008-07-16)");
+  assert.deepEqual(meta.app_extras.quickTags, ["من الأعلى تقييماً عالمياً", "الذكرى 18 لصدوره"]);
+  const once = applyScores(meta);
+  assert.equal(once.description.split("التقييم المجمّع").length, 2);
+});
+
+test("season trend", () => {
+  const s = (...a) => a.map((average, i) => ({ season: i + 1, average }));
+  assert.equal(seasonTrend(s(8.4, 8.4)), null);
+  assert.equal(seasonTrend(s(8.4, 8.4, 8.9)), "يتحسن مع المواسم (من 8.4 إلى 8.9)");
+  assert.equal(seasonTrend(s(9, 8.5, 7.9)), "يتراجع في المواسم الأخيرة (من 9 إلى 7.9)");
+  assert.equal(seasonTrend(s(8, 8.9, 8.1)), "يبلغ ذروته في الموسم 2 (8.9)");
+  assert.equal(seasonTrend(s(8, 8.1, 8.2)), "مستوى ثابت في كل المواسم");
+  const meta = applySeasonTrend({ type: "series", description: "أفضل موسم: الموسم 3 (8.9/10)\nبلد الإنتاج: x", app_extras: { seasonRatings: s(8.4, 8.4, 8.9) } });
+  assert.equal(meta.description.split("\n")[1], "مسار المسلسل: يتحسن مع المواسم (من 8.4 إلى 8.9)");
+});

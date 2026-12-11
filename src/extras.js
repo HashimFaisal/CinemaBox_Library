@@ -10,7 +10,7 @@
 // The last two are applied when the page is answered (no rebuild, no request).
 
 import { ID_PREFIX } from "./config.js";
-import { applyAgeAndThemes, applyBoxOffice, applyEpisodeHighlights, applyExternalLinks, applyFinales, applyLongEpisodes } from "./highlights.js";
+import { applyAgeAndThemes, applyBoxOffice, applyScores, applySeasonTrend, applyEpisodeHighlights, applyExternalLinks, applyFinales, applyLongEpisodes } from "./highlights.js";
 
 export const NEW_EPISODE_DAYS = 7;
 export const NEW_MARK = "[جديد]";
@@ -165,6 +165,9 @@ export function presentMeta(meta, now = Date.now()) {
   if (!meta) return meta;
   const out = { ...meta };
   if (!out.landscapePoster && out.background) out.landscapePoster = out.background;
+  // Combined score, critics against the audience, badges, anniversary,
+  // limited series (3.25.0), before the quick line that shows the badges.
+  applyScores(out, now);
   // Age guide, themes and the quick line (3.23.0, highlights.js).
   applyAgeAndThemes(out);
   // Pages of the title on IMDb, Letterboxd and Trakt (3.25.0).
@@ -174,6 +177,8 @@ export function presentMeta(meta, now = Date.now()) {
   applyWatchTime(out);
   // Best episodes and season ratings (3.23.0), before the other marks.
   applyEpisodeHighlights(out);
+  // Season trend (3.25.0), from the season averages.
+  applySeasonTrend(out);
   // Season / series finale marks (3.24.0).
   applyFinales(out);
   // Episodes much longer than usual (3.25.0).

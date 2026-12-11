@@ -269,7 +269,7 @@ export function applyAgeAndThemes(meta) {
     const tags = [guide ? guide.label : null, ...themes.slice(0, 3)].filter(Boolean);
     if (ex.postCredits) tags.push(POST_CREDITS_TAG);
     if (warnings.length) tags.push(`تنبيه: ${warnings.join("، ")}`);
-    const second = [badge, ...criticScores(text)].filter(Boolean);
+    const second = [...(Array.isArray(ex.quickTags) ? ex.quickTags : []), badge, ...criticScores(text)].filter(Boolean);
     // A line with the age alone repeats Nuvio's own badge: only with themes,
     // warnings, an award or a critics score.
     const lines = [themes.length || warnings.length || ex.postCredits ? tags.join(" · ") : null, second.length ? second.join(" · ") : null].filter(Boolean);
@@ -480,5 +480,145 @@ export function applyExternalLinks(meta) {
   if (own.some((l) => l?.category === LINKS_CATEGORY)) return meta;
   const add = externalLinks(meta);
   if (add.length) meta.links = [...own, ...add];
+  return meta;
+}
+
+// ---------------------------------------------------------------------------
+// 3.25.0 (second part): scores and badges of MDBList, Rotten Tomatoes,
+// Letterboxd, SeriesGraph and Netflix, from the ratings and dates the page
+// already shows. At answer time, no request.
+
+// Ratings of the information block -> { imdb, imdbVotes, tmdb, rt, mc } (0-10 / 0-100).
+export function pageRatings(description) {
+  const text = String(description || "");
+  const num = (s) => (s === undefined ? null : Number(String(s).replace(/,/g, "")));
+  const imdb = /^تقييم IMDb: (\d+(?:\.\d+)?)\/10(?: \(([\d,]+) صوت\))?/m.exec(text);
+  const tmdb = /^تقييم TMDB: (\d+(?:\.\d+)?)\/10(?: \(([\d,]+) صوت\))?/m.exec(text);
+  const rt = /^تقييم Rotten Tomatoes: (\d{1,3})%$/m.exec(text);
+  const mc = /^تقييم Metacritic: (\d{1,3})\/100$/m.exec(text);
+  return {
+    imdb: imdb ? Number(imdb[1]) : null,
+    imdbVotes: imdb ? num(imdb[2]) : null,
+    tmdb: tmdb ? Number(tmdb[1]) : null,
+    tmdbVotes: tmdb ? num(tmdb[2]) : null,
+    rt: rt ? Number(rt[1]) : null,
+    mc: mc ? Number(mc[1]) : null,
+  };
+}
+
+// Combined score out of 100 (MDBList): the mean of every rating the page has,
+// with at least two of them. TMDB counts only with 50 votes or more.
+export function combinedScore(r) {
+  const parts = [];
+  if (r.imdb > 0) parts.push(r.imdb * 10);
+  if (r.tmdb > 0 && !(r.tmdbVotes !== null && r.tmdbVotes < 50)) parts.push(r.tmdb * 10);
+  if (r.rt !== null) parts.push(r.rt);
+  if (r.mc !== null) parts.push(r.mc);
+  if (parts.length < 2) return null;
+  return { score: Math.round(parts.reduce((a, b) => a + b, 0) / parts.length), sources: parts.length };
+}
+
+// Critics against the audience (Rotten Tomatoes' Tomatometer / Popcornmeter):
+// Metacritic (or Rotten Tomatoes) against IMDb, 15 points apart or more.
+export function criticsVsAudience(r) {
+  if (!(r.imdb > 0)) return null;
+  const critics = r.mc ?? r.rt;
+  if (critics === null || critics === undefined) return null;
+  const gap = critics - r.imdb * 10;
+  if (gap >= 15) return { gap, text: "النقاد أحبّوه أكثر من الجمهور" };
+  if (gap <= -15) return { gap, text: "الجمهور أحبّه أكثر من النقاد" };
+  return { gap, text: "النقاد والجمهور متفقون" };
+}
+
+// Badges (Letterboxd / Reddit "hidden gem", Plex / Criterion "classic").
+export function titleBadges(r, released, now = Date.now()) {
+  const year = Number(String(released || "").slice(0, 4));
+  const age = year > 1880 ? new Date(now).getUTCFullYear() - year : null;
+  const badges = [];
+  if (r.imdb >= 8 && r.imdbVotes >= 100000 && age !== null && age >= 25) badges.push("من الكلاسيكيات");
+  else if (r.imdb >= 7.5 && r.imdbVotes >= 1000 && r.imdbVotes < 25000) badges.push("جوهرة مخفية");
+  if (r.imdb >= 8.5 && r.imdbVotes >= 250000 && !badges.includes("من الكلاسيكيات")) badges.push("من الأعلى تقييماً عالمياً");
+  return badges;
+}
+
+// Release anniversary (Letterboxd): within 7 days of the date, in any year.
+const yearsAr = (n) => (n === 1 ? "عام واحد" : n === 2 ? "عامان" : n <= 10 ? `${n} أعوام` : `${n} عاماً`);
+export function anniversary(released, now = Date.now()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(released || ""));
+  if (!m) return null;
+  const today = new Date(now);
+  const y = today.getUTCFullYear();
+  for (const year of [y - 1, y, y + 1]) {
+    const at = Date.UTC(year, Number(m[2]) - 1, Number(m[3]));
+    const years = year - Number(m[1]);
+    if (years >= 1 && Math.abs(at - now) <= 7 * 86400e3) return { years, date: `${m[1]}-${m[2]}-${m[3]}`, today: Math.abs(at - now) < 86400e3 };
+  }
+  return null;
+}
+
+// Limited series (Netflix "Limited Series"): an ended series of one season
+// of at most 10 episodes.
+export function limitedSeries(meta) {
+  if (meta?.type !== "series" || !ENDED.has(String(meta.status || ""))) return null;
+  const seasons = (Array.isArray(meta.app_extras?.seasonsInfo) ? meta.app_extras.seasonsInfo : []).filter((s) => Number(s?.season) >= 1);
+  if (seasons.length !== 1 || !(seasons[0].episodes >= 1 && seasons[0].episodes <= 10)) return null;
+  return { episodes: seasons[0].episodes };
+}
+const episodesAr = (n) => (n === 1 ? "حلقة واحدة" : n === 2 ? "حلقتين" : `${n} حلقات`);
+
+export function applyScores(meta, now = Date.now()) {
+  if (!meta || meta.app_extras?.combinedScore !== undefined) return meta;
+  const r = pageRatings(meta.description);
+  const combined = combinedScore(r);
+  const versus = r.rt !== null || r.mc !== null ? criticsVsAudience(r) : null;
+  const badges = titleBadges(r, meta.released, now);
+  const ann = anniversary(meta.released, now);
+  const limited = limitedSeries(meta);
+  const lines = [];
+  if (combined) lines.push(`التقييم المجمّع: ${combined.score}/100 (متوسط ${combined.sources} مصادر تقييم)`.replace("متوسط 2 مصادر", "متوسط مصدرين"));
+  if (versus) lines.push(`رأي النقاد مقابل الجمهور: ${versus.text}`);
+  if (badges.length) lines.push(`أوسمة العمل: ${badges.join(" · ")}`);
+  if (ann) lines.push(`ذكرى الإصدار: ${ann.today ? "اليوم" : "هذا الأسبوع"} يكمل ${yearsAr(ann.years)} على صدوره (${ann.date})`);
+  if (limited) lines.push(`نوع المسلسل: مسلسل قصير مكتمل — موسم واحد من ${episodesAr(limited.episodes)}`);
+  if (!lines.length) return meta;
+  const extras = { ...(meta.app_extras || {}), combinedScore: combined ? combined.score : null };
+  if (versus) extras.criticsVsAudience = versus.text;
+  if (badges.length) extras.badges = badges;
+  if (ann) extras.anniversary = ann;
+  if (limited) extras.limitedSeries = true;
+  const tags = [...badges, limited ? "مسلسل قصير" : null, ann ? `الذكرى ${ann.years} لصدوره` : null].filter(Boolean);
+  if (tags.length) extras.quickTags = tags;
+  meta.app_extras = extras;
+  const rows = String(meta.description || "").split("\n");
+  let at = -1;
+  rows.forEach((l, i) => { if (/^تقييم (IMDb|TMDB|Rotten Tomatoes|Metacritic):/.test(l)) at = i; });
+  if (at >= 0) rows.splice(at + 1, 0, ...lines);
+  else rows.push("", ...lines);
+  meta.description = rows.join("\n");
+  return meta;
+}
+
+// Season trend (SeriesGraph): from the season averages of applyEpisodeHighlights.
+export function seasonTrend(seasons) {
+  const s = Array.isArray(seasons) ? seasons.filter((x) => Number(x?.average) > 0) : [];
+  if (s.length < 3) return null;
+  const first = s[0].average;
+  const last = s[s.length - 1].average;
+  const top = s.reduce((a, b) => (b.average > a.average ? b : a));
+  if (last - first >= 0.4) return `يتحسن مع المواسم (من ${first} إلى ${last})`;
+  if (first - last >= 0.4) return `يتراجع في المواسم الأخيرة (من ${first} إلى ${last})`;
+  if (top.season !== s[0].season && top.season !== s[s.length - 1].season && top.average - Math.max(first, last) >= 0.4) return `يبلغ ذروته في الموسم ${top.season} (${top.average})`;
+  return "مستوى ثابت في كل المواسم";
+}
+export function applySeasonTrend(meta) {
+  if (!meta || meta.type !== "series" || meta.app_extras?.seasonTrend !== undefined) return meta;
+  const t = seasonTrend(meta.app_extras?.seasonRatings);
+  if (!t) return meta;
+  const rows = String(meta.description || "").split("\n");
+  const at = rows.findIndex((l) => l.startsWith("أفضل موسم:"));
+  if (at >= 0) rows.splice(at + 1, 0, `مسار المسلسل: ${t}`);
+  else return meta;
+  meta.description = rows.join("\n");
+  meta.app_extras = { ...meta.app_extras, seasonTrend: t };
   return meta;
 }
