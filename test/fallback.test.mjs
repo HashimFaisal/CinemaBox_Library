@@ -39,3 +39,10 @@ test("unknown on TMDB or no TMDB: no page (the 404 stays)", async () => {
   const empty = { ...tmdb, async findImdb() { return { movie_results: [], tv_results: [] }; } };
   assert.equal(await fallbackMeta(empty, "movie", "tt2", { kind: "imdb", value: "tt2" }), null);
 });
+
+test("CinemaBox slow: the given note", async () => {
+  const { UPSTREAM_SLOW } = await import("../src/fallback.js");
+  const meta = await fallbackMeta(tmdb, "series", "tt0944947", { kind: "imdb", value: "tt0944947" }, { note: UPSTREAM_SLOW });
+  assert.ok(meta.description.startsWith(UPSTREAM_SLOW));
+  assert.equal(meta.app_extras.cinemabox, "slow");
+});
