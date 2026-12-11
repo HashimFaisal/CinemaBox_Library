@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.28.0";
+export const ADDON_VERSION = "3.29.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -309,7 +309,7 @@ const GENRES = {
 //                 their own order; mode "year": newest release year first.
 // Rows that existed before keep their id, so a row the user moved or hid in
 // Nuvio stays where it was.
-const row = (id, type, name, kind, more = {}) => ({ id, type, name, kind, ...more, paged: true });
+const row = (id, type, name, kind, more = {}) => ({ id, type, name, kind, paged: true, ...more });
 const movies = (id, name, params) => row(id, "movie", name, "list", { params });
 const series = (id, name, params) => row(id, "series", name, "list", { params });
 const collection = (id, type, name, value, order = "year") => row(id, type, name, "collection", { value, order });
@@ -320,6 +320,13 @@ const mixed = (id, name, mode, params) =>
   row(id, "movie", name, "mixed", { mode, sources: [{ type: "movie", params }, { type: "series", params }] });
 
 export const HOME_CATALOGS = [
+  // "ماذا أشاهد الليلة؟" (3.29.0, tonight.js): the first row of the home
+  // screen. Its filter is the user's mood, time and company; with none it
+  // shows tonight's pick and one for every mood, each with its reason.
+  row("cbx-tonight", "movie", "ماذا أشاهد الليلة؟", "tonight", { paged: false }),
+  // Streaming services first (3.29.0): Netflix, then Shahid.
+  provider("cbx-on-netflix", "على Netflix", "netflix"),
+  provider("cbx-on-shahid", "على شاهد", "shahid"),
   // Spotlight: what is new and what everyone watches.
   mixed("cbx-trending", "الأكثر رواجاً الآن", "rank", TRENDING),
   mixed("cbx-recently-added", "أُضيف حديثاً", "rank", ADDED),
@@ -329,8 +336,6 @@ export const HOME_CATALOGS = [
   // other services are in Discover (cbx-browse-providers).
   provider("cbx-new-episodes", "حلقات جديدة هذا الأسبوع", "week"),
   provider("cbx-coming-episodes", "حلقات قادمة هذا الأسبوع", "soon"),
-  provider("cbx-on-netflix", "على Netflix", "netflix"),
-  provider("cbx-on-shahid", "على شاهد", "shahid"),
   // Arabic.
   series("cbx-series-arabic", "مسلسلات عربية", { categoryId: 34 }),
   series("cbx-ramadan", "دراما رمضان", { categoryId: 50 }),

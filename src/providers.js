@@ -90,6 +90,9 @@ function load(key) {
   return data;
 }
 
+// Any daily file of public/pv (tonight.js reads its pool).
+export const loadAsset = (key) => load(key);
+
 // One page of a provider row: raw CinemaBox items [{ id, type }].
 export async function providerSlice(def, skip = 0) {
   const data = await load(def.key);

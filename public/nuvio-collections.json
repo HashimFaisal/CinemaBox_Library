@@ -7,6 +7,27 @@
     "showAllTab": true,
     "folders": [
       {
+        "id": "folder-cbx-tonight",
+        "title": "ماذا أشاهد الليلة؟",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-tonight"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-tonight"
+          }
+        ]
+      },
+      {
         "id": "folder-cbx-trending",
         "title": "الأكثر رواجاً الآن",
         "tileShape": "POSTER",

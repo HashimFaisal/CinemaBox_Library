@@ -106,7 +106,8 @@ async function main() {
   if (!DRY) writeFile("manifest.json", JSON.stringify(manifest));
   exclude.push(MANIFEST);
 
-  const rows = HOME_CATALOGS.filter((c) => manifest.catalogs.some((m) => m.type === c.type && m.id === c.id));
+  // "ماذا أشاهد الليلة؟" stays dynamic: its pick changes every day (tonight.js).
+  const rows = HOME_CATALOGS.filter((c) => c.kind !== "tonight" && manifest.catalogs.some((m) => m.type === c.type && m.id === c.id));
   const results = await Promise.all(rows.map(async (c) => ({ c, ...(await fetchRow(c.type, c.id)) })));
   let ok = 0;
   for (const { c, metas, error, kept } of results) {
