@@ -99,7 +99,7 @@ export function markNewEpisodes(meta, now = Date.now()) {
   let marked = 0;
   meta.videos = meta.videos.map((v) => {
     const at = Date.parse(v?.released || "");
-    if (!Number.isFinite(at) || at > now || now - at > NEW_EPISODE_DAYS * DAY || String(v.title || "").includes(NEW_MARK)) return v;
+    if (v?.upcoming || !Number.isFinite(at) || at > now || now - at > NEW_EPISODE_DAYS * DAY || String(v.title || "").includes(NEW_MARK)) return v;
     marked++;
     return { ...v, title: `${v.title || ""} ${NEW_MARK}`.trim() };
   });
@@ -111,7 +111,7 @@ export function markNewEpisodes(meta, now = Date.now()) {
 export function watchTime(meta) {
   if (!meta || meta.type !== "series" || !Array.isArray(meta.videos)) return null;
   const minutes = parseInt(String(meta.runtime || ""), 10);
-  const episodes = meta.videos.filter((v) => Number(v?.season) > 0 && Number(v?.episode) > 0).length;
+  const episodes = meta.videos.filter((v) => !v?.upcoming && Number(v?.season) > 0 && Number(v?.episode) > 0).length;
   if (!(minutes > 0) || !episodes) return null;
   const total = minutes * episodes;
   return { minutes: total, episodes };

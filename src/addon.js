@@ -5,7 +5,7 @@ import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
 import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
 import { applyFranchise, FRANCHISE, franchiseOf, presentMeta } from "./extras.js";
-import { applySeasons } from "./enrich-meta.js";
+import { addUpcomingEpisodes, applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
 import { useProviderAssets } from "./providers.js";
 import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
@@ -757,9 +757,20 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           const meta = { ...retarget(record.meta, record.publicId || id, id) };
           // Series page stored before 3.21.0: the seasons lines from the
           // stored TMDB record (no CinemaBox request), until it is rebuilt.
-          if (type === "series" && cbx && !Array.isArray(meta?.app_extras?.seasonsInfo)) {
+          // Coming episodes (3.22.1) on a page stored before them: added from
+          // the same stored TMDB record (no CinemaBox request).
+          const ex = meta?.app_extras || {};
+          const needSeasons = !Array.isArray(ex.seasonsInfo);
+          const needUpcoming = ex.upcomingEpisodes === undefined && (needSeasons || ex.nextSeason || ex.nextEpisode);
+          if (type === "series" && cbx && (needSeasons || needUpcoming)) {
             const enriched = await store.get(enrichKey("series", cbx)).catch(() => null);
-            if (enriched) applySeasons(meta, enriched);
+            if (enriched) {
+              if (needSeasons) applySeasons(meta, enriched);
+              if (needUpcoming) {
+                meta.videos = Array.isArray(meta.videos) ? meta.videos.map((v) => ({ ...v })) : meta.videos;
+                if (!addUpcomingEpisodes(meta, enriched)) meta.app_extras = { ...(meta.app_extras || {}), upcomingEpisodes: 0 };
+              }
+            }
           }
           // Anime page stored before fillers could be marked (3.20.0 / gaps
           // fixed in 3.21.4): marked from /an/fillers.json at answer time.
