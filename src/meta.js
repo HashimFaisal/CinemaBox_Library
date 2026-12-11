@@ -145,7 +145,8 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
     await applyAnime(meta, record, "movie");
     const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
     const [posterKnown] = await Promise.all([imdbPoster(meta, imdbId, posterCheck), imdbRatingFallback(meta, record, "movie", imdbId, ratingCheck)]);
-    return { meta, complete: !pending && posterKnown, hints: storeHints(record) };
+    const franchise = record && !record.none && record.ids?.tmdb ? { tmdb: record.ids.tmdb, collection: record.collection } : null;
+    return { meta, complete: !pending && posterKnown, hints: storeHints(record), franchise };
   }
 
   const details = await client.details(showId);

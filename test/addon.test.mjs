@@ -847,7 +847,8 @@ test("search answers without waiting for slow details: title, poster and year fr
 
 test("a title opened before opens at once from its kept meta; an old one is rebuilt after the answer", async () => {
   const { metaKeepKey } = await import("../src/addon.js");
-  const { DATA_VERSION } = await import("../src/config.js");
+  const { metaVersion } = await import("../src/config.js");
+  const DATA_VERSION = metaVersion("movie");
   const up = fakeUpstream();
   const { addon, store } = makeAddon(up);
   const first = await get(addon, "/meta/movie/cbx_43365.json");

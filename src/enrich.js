@@ -229,6 +229,8 @@ export function buildRecord({ cbxId, type, link = null, omdb = null, omdbLink = 
     overview: overviewAr || overviewEn || o?.plot || null,
     overviewLang: overviewAr ? "ar" : overviewEn || o?.plot ? "en" : null,
     tagline: d ? str(d.tagline) : null,
+    // Film franchise (3.22.0, extras.js): null when TMDB lists none.
+    ...(kind === "movie" && d ? { collection: d.belongs_to_collection?.id ? { id: Number(d.belongs_to_collection.id), name: str(d.belongs_to_collection.name) } : null } : {}),
     status: d ? str(d.status) : null,
     statusAr: d ? STATUS_AR[d.status] || str(d.status) : null,
     released: (d ? str(d.release_date) || str(d.first_air_date) : null) || o?.released || null,
