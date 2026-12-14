@@ -36,6 +36,13 @@ export function edgeCacheKey(url) {
   // anything of the addon's own: they survive a new version, so a deploy does
   // not read the details of every title again (index builds by release date
   // need thousands of them). Bump CARD_FORMAT when cardFromDetails changes.
+  // The manifest carries the addon version itself: a settings URL
+  // ("cfg_.../manifest.json") must never be answered by a copy of the previous
+  // release (it is cheap to build, so it follows ADDON_VERSION).
+  if (/\/manifest\.json$/.test(key.pathname)) {
+    key.searchParams.set("__cbx_v", `m${ADDON_VERSION}`);
+    return new Request(key.toString(), { method: "GET" });
+  }
   key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : /\/meta\/series\//.test(key.pathname) ? metaVersion("series") : /\/meta\/movie\//.test(key.pathname) ? metaVersion("movie") : DATA_VERSION);
   return new Request(key.toString(), { method: "GET" });
 }

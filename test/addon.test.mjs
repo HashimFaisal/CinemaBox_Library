@@ -725,10 +725,18 @@ test("a reported season list (from Iraq) is verified, kept long and stops probin
 });
 
 test("responses are edge-cached under a versioned key", async () => {
-  const { edgeCacheKey, DATA_VERSION } = await import("../src/config.js");
-  const key = edgeCacheKey("https://x.dev/manifest.json?a=1");
+  const { edgeCacheKey, DATA_VERSION, ADDON_VERSION } = await import("../src/config.js");
+  const key = edgeCacheKey("https://x.dev/catalog/movie/cbx-trending.json?a=1");
   assert.equal(new URL(key.url).searchParams.get("__cbx_v"), DATA_VERSION);
   assert.equal(new URL(key.url).searchParams.get("a"), "1");
+  // Manifests (plain and settings URLs) follow the release: a new version is
+  // never answered by the previous release's copy.
+  for (const u of ["https://x.dev/manifest.json", "https://x.dev/cfg_eyJnZiI6MH0/manifest.json"]) {
+    const k = new URL(edgeCacheKey(u).url);
+    assert.equal(k.searchParams.get("__cbx_v"), `m${ADDON_VERSION}`);
+    assert.match(k.pathname, /manifest\.json$/);
+  }
+  assert.notEqual(new URL(edgeCacheKey("https://x.dev/cfg_eyJnZiI6MH0/manifest.json").url).pathname, new URL(edgeCacheKey("https://x.dev/cfg_eyJnZiI6MX0/manifest.json").url).pathname, "each settings URL keeps its own manifest");
 });
 
 test("genre browsing lists the genre newest first and pages with skip", async () => {
