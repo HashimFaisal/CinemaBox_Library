@@ -252,6 +252,66 @@ function applyEpisodes(videos, episodes) {
   }
 }
 
+// TMDB seasons in the episode list (3.37.0).
+//
+// Outside Iraq CinemaBox names only one season of a series, so the library
+// (on Cloudflare) cannot read the other season ids, and a season uploaded
+// long after the first one was missing from the page. TMDB is the source of
+// truth for which seasons and episodes a series has: every aired season TMDB
+// lists is shown, numbered as TMDB numbers it. Playing an episode needs no
+// season id here: the CinemaBox plugin runs on the user's device (an Iraqi
+// network, where CinemaBox lists every season) and opens the season by its
+// number. Nothing to sync, nothing for the user to do.
+// Added only when the numbering agrees: every season CinemaBox already has
+// is a season TMDB lists, with no more episodes than TMDB's (+2), so TMDB's
+// season N is CinemaBox's season N. Dubbed copies are left as CinemaBox lists
+// them (only some seasons may be dubbed). Episodes CinemaBox has always win.
+export const TMDB_EPISODE_SLACK = 2;
+export function addTmdbSeasons(meta, record, { cbxName = "", now = Date.now() } = {}) {
+  if (!meta || meta.type !== "series" || !record || record.none || !Array.isArray(meta.videos)) return 0;
+  if (isDubbed(cbxName)) return 0;
+  const listed = (Array.isArray(record.seasons) ? record.seasons : []).filter((s) => Number.isInteger(s?.number) && s.number >= 1);
+  if (!listed.length) return 0;
+  const today = new Date(now).toISOString().slice(0, 10);
+  const have = new Map();
+  for (const v of meta.videos) {
+    if (v?.upcoming) continue;
+    const n = Number(v?.season);
+    if (Number.isInteger(n) && n >= 1) have.set(n, (have.get(n) || 0) + 1);
+  }
+  const byNumber = new Map(listed.map((s) => [s.number, s]));
+  for (const [n, count] of have) {
+    const t = byNumber.get(n);
+    const tmdbCount = Array.isArray(record.episodes?.[n]) ? record.episodes[n].length : t?.episodeCount;
+    if (!t || !Number.isInteger(tmdbCount) || count > tmdbCount + TMDB_EPISODE_SLACK) return 0;
+  }
+  const added = [];
+  for (const s of listed.sort((a, b) => a.number - b.number)) {
+    if (have.has(s.number)) continue;
+    const eps = Array.isArray(record.episodes?.[s.number]) ? record.episodes[s.number].filter((e) => Number.isInteger(e?.e) && e.e >= 1) : null;
+    // Aired episodes only (the coming ones are added by addUpcomingEpisodes).
+    const aired = eps
+      ? eps.filter((e) => e.airDate && e.airDate.slice(0, 10) <= today)
+      : s.airDate && s.airDate <= today && Number.isInteger(s.episodeCount) && s.episodeCount > 0 && !ONGOING_STATUS.has(record.status)
+        ? Array.from({ length: s.episodeCount }, (_, i) => ({ e: i + 1 }))
+        : [];
+    for (const e of aired) {
+      const video = { id: `${meta.id}:${s.number}:${e.e}`, title: goodName(e.name) || `الحلقة ${e.e}`, season: s.number, episode: e.e };
+      if (e.overview) video.overview = ltr(e.overview);
+      if (e.still) video.thumbnail = e.still;
+      if (Number.isInteger(e.runtime) && e.runtime > 0) video.runtime = e.runtime;
+      if (Number(e.rating) > 0) video.rating = Number(e.rating);
+      const released = e.airDate ? isoDate(e.airDate) : null;
+      if (released) video.released = released;
+      added.push(video);
+    }
+  }
+  if (!added.length) return 0;
+  meta.videos = [...meta.videos, ...added].sort((a, b) => (Number(a.season) || 0) - (Number(b.season) || 0) || (Number(a.episode) || 0) - (Number(b.episode) || 0));
+  meta.app_extras = { ...(meta.app_extras || {}), tmdbSeasonEpisodes: added.length };
+  return added.length;
+}
+
 // Coming episodes in the episode list (3.22.1), as Cinemeta lists them: the
 // episodes TMDB dates after today (the rest of a running season, the next
 // season) and, for an announced season without episode pages yet, its
@@ -370,6 +430,7 @@ export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() 
   // Not found on either enrichment source: the CinemaBox meta, unchanged.
   if (!meta || !record || record.none) return meta;
 
+  const cbxName = meta.name || "";
   const cbxRating = cbxImdbRating(meta.imdbRating, record);
   if (!cbxRating) delete meta.imdbRating;
   meta.name = titleName(record, meta.name);
@@ -464,6 +525,7 @@ export function applyEnrichment(meta, record, { titleUrl = "", now = Date.now() 
 
   if (meta.type === "series") {
     applyEpisodes(meta.videos, record.episodes);
+    addTmdbSeasons(meta, record, { cbxName, now });
     addUpcomingEpisodes(meta, record, now);
     const posters = extras.seasonPosters || {};
     for (const v of meta.videos || []) if (posters[String(v.season)]) v.seasonPoster = posters[String(v.season)];
