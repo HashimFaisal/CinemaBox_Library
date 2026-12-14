@@ -1,0 +1,25 @@
+name: Linker dry run
+
+# Read-only: shows why the linker links or rejects given CinemaBox titles
+# (scripts/link-dryrun.mjs). Nothing is written to the registry.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "Titles, e.g. m:31976 s:20431 (m = movie, s = series)"
+        required: true
+
+jobs:
+  dryrun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Run
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          IDS: ${{ inputs.ids }}
+        run: node scripts/link-dryrun.mjs $IDS
