@@ -1,6 +1,7 @@
 // Catalog index: complete lists, release-year order, no duplicates / gone
 // titles / short pages, mixed rows and the fixed home order.
 import { test } from "node:test";
+import { WORLD_SECTIONS } from "../src/worldsections.js";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
 import { HOME_CATALOGS } from "../src/config.js";
@@ -144,8 +145,9 @@ test("home rows follow the designed order, grouped by purpose", () => {
     "cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series",
     "cbx-new-episodes", "cbx-coming-episodes",
     "cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic", "cbx-arabic-comedy",
-    "cbx-series-turkish", "cbx-series-asian", "cbx-movies-foreign", "cbx-series-foreign", "cbx-movies-indian",
-    "cbx-popular-action", "cbx-popular-comedy", "cbx-popular-thriller", "cbx-popular-horror", "cbx-series-horror",
+    "cbx-series-turkish", "cbx-series-asian", "cbx-movies-indian",
+    ...WORLD_SECTIONS.movie.map((s) => `cbx-world-movie-${s.key}`),
+    ...WORLD_SECTIONS.series.map((s) => `cbx-world-series-${s.key}`),
     "cbx-anime", "cbx-movies-animation", "cbx-cartoon",
     "cbx-col-marvel", "cbx-top-imdb-movies", "cbx-top-imdb-series", "cbx-documentaries", "cbx-tv-shows",
   ];
@@ -161,7 +163,7 @@ test("home rows follow the designed order, grouped by purpose", () => {
       keys.add(`${src.type}/${key}`);
     }
   }
-  assert.ok(keys.has("movie/c24.gComedy") && keys.has("movie/gHorror.sviews.p30.w6.n") && keys.has("series/screated_at.p3.n") && keys.has("series/gHorror.x"));
+  assert.ok(keys.has("movie/c24.gComedy") && keys.has("series/screated_at.p3.n"));
 });
 
 test("newestFirst: year descending, list order kept inside a year, unknown last", () => {
@@ -202,7 +204,7 @@ test("a new title appears in every row it belongs to", async () => {
   const fresh = { id: 99, type: "MOVIE", title: "New horror", year: 2026 };
   const lists = { "MOVIE|all": [fresh], "MOVIE|gHorror|views": [fresh], "SERIES|all": [], "MOVIE|views": [fresh], "SERIES|views": [], "MOVIE|created_at": [fresh], "SERIES|created_at": [] };
   const addon = addonFor(upstream(lists, { 99: { type: "MOVIE", year: 2026 } }));
-  for (const [type, id] of [["movie", "cbx-trending"], ["movie", "cbx-recently-added"], ["movie", "cbx-latest-movies"], ["movie", "cbx-popular-horror"]]) {
+  for (const [type, id] of [["movie", "cbx-trending"], ["movie", "cbx-recently-added"], ["movie", "cbx-latest-movies"]]) {
     const res = await addon.handle(new Request(`https://x.dev/catalog/${type}/${id}.json`));
     const { metas } = await res.json();
     assert.deepEqual(metas.map((m) => m.id), ["cbx_99"], id);
@@ -277,7 +279,7 @@ test("indexYears: titles a batch missed are asked again in small batches, within
 
 test("search membership never waits 25 seconds for a cold index", async () => {
   const store = memoryStore();
-  const def = HOME_CATALOGS.find((row) => row.id === "cbx-popular-horror");
+  const def = HOME_CATALOGS.find((row) => row.id === "cbx-movies-arabic");
   const calls = [];
   const background = [];
   const started = Date.now();

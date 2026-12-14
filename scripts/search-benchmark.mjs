@@ -7,8 +7,8 @@ const samples = [
   ["movie", "cbx-search-movies", "Interstellar"],
   ["series", "cbx-search-series", "The Sopranos"],
   ["movie", "cbx-trending", "Oppenheimer"],
-  ["movie", "cbx-popular-horror", "It"],
-  ["series", "cbx-series-horror", "Stranger Things"],
+  ["movie", "cbx-world-movie-horror", "It"],
+  ["series", "cbx-world-series-scifi", "Stranger Things"],
 ];
 const rounds = Math.max(1, Math.min(20, Number(process.env.SEARCH_BENCH_ROUNDS || 10)));
 const results = [];

@@ -83,7 +83,9 @@ function load(key) {
   const hit = cache.get(key);
   if (hit && now - hit.at < TTL_MS) return hit.data;
   const data = assets
-    .fetch(new Request(`https://assets.local/pv/${key}.json`))
+    // "ws/movie-action": a file of another static folder (world sections,
+    // worldsections.js); a plain key is a file of /pv.
+    .fetch(new Request(`https://assets.local/${String(key).includes("/") ? key : `pv/${key}`}.json`))
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null);
   cache.set(key, { at: now, data });

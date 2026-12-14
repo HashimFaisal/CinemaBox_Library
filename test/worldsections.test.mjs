@@ -1,0 +1,38 @@
+// World sections (3.39.0): foreign movies and series, every title on one section.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
+import { WORLD_SECTIONS, assignWorld, worldGenres, worldSectionOf } from "../src/worldsections.js";
+
+test("world sections: every title on exactly one section, the most telling genre wins", () => {
+  assert.equal(worldSectionOf("movie", ["Comedy", "Horror"]), "horror");
+  assert.equal(worldSectionOf("movie", ["Romance", "Comedy", "Drama"]), "romance");
+  assert.equal(worldSectionOf("movie", ["Adventure", "Family", "Comedy"]), "family");
+  assert.equal(worldSectionOf("movie", ["Action", "Crime", "Thriller"]), "action");
+  assert.equal(worldSectionOf("movie", ["Drama"]), "drama");
+  assert.equal(worldSectionOf("movie", []), "more");
+  assert.equal(worldSectionOf("series", ["Crime", "Drama"]), "crime");
+  assert.equal(worldSectionOf("series", ["Animation", "Comedy"]), "animation");
+  const order = [5, 4, 3, 2, 1];
+  const out = assignWorld("movie", order, { Horror: new Set([4]), Comedy: new Set([4, 3]), Drama: new Set([3, 2, 9]) });
+  assert.deepEqual(out.horror, [4]);
+  assert.deepEqual(out.comedy, [3]);
+  assert.deepEqual(out.drama, [2, 9], "a title only in a genre list is placed after the ordered ones");
+  assert.deepEqual(out.more, [5, 1]);
+  const all = Object.values(out).flat();
+  assert.equal(all.length, new Set(all).size, "no title twice");
+});
+
+test("world sections: one home row and one Discover option per section", () => {
+  for (const type of ["movie", "series"]) {
+    const rows = HOME_CATALOGS.filter((c) => c.world && c.type === type);
+    assert.deepEqual(rows.map((r) => r.key), WORLD_SECTIONS[type].map((s) => `ws/${type}-${s.key}`));
+    assert.equal(new Set(WORLD_SECTIONS[type].map((s) => s.rank)).size, WORLD_SECTIONS[type].length, "ranks are unique");
+    const options = discoverOptions(type === "movie" ? "cbx-browse-movies-world" : "cbx-browse-series-world");
+    assert.deepEqual(options.map((o) => o.key), rows.map((r) => r.key));
+    assert.ok(worldGenres(type).length >= 10);
+  }
+  for (const old of ["cbx-movies-foreign", "cbx-series-foreign", "cbx-popular-action", "cbx-popular-horror", "cbx-series-horror"]) {
+    assert.ok(!HOME_CATALOGS.some((c) => c.id === old), `${old} removed`);
+  }
+});
