@@ -143,10 +143,10 @@ test("search in a row with more than 50 matches pages through all of them", asyn
     list.push(item(id, "MOVIE", id % 2 ? `Love ${id}` : `Other ${id}`, 2020));
     details[id] = { type: "MOVIE", year: 2020 };
   }
-  const addon = addonFor(upstream({ "MOVIE|c25": list, "MOVIE|all": list }, details));
+  const addon = addonFor(upstream({ "MOVIE|c27": list, "MOVIE|all": list }, details));
   const pages = [];
   for (let skip = 0; ; ) {
-    const metas = await page(addon, "movie", "cbx-movies-foreign", `search=love&skip=${skip}`);
+    const metas = await page(addon, "movie", "cbx-movies-indian", `search=love&skip=${skip}`);
     if (!metas.length) break;
     pages.push(metas);
     skip += metas.length;
@@ -155,25 +155,6 @@ test("search in a row with more than 50 matches pages through all of them", asyn
   assert.equal(ids.length, 160);
   assert.equal(new Set(ids).size, 160, "no duplicates between pages");
   assert.ok(pages.slice(0, -1).every((p) => p.length === 50));
-});
-
-test("search in a ranked row keeps only the titles of that row (window of years / pages)", async () => {
-  // Horror movies: A (2025) is popular, B (2010) is popular but outside the
-  // 6-year window of the row, C (2024) is a horror movie not in the ranking.
-  const details = { 1: { type: "MOVIE", year: 2025 }, 2: { type: "MOVIE", year: 2010 }, 3: { type: "MOVIE", year: 2024 }, 4: { type: "MOVIE", year: 2025 } };
-  const A = item(1, "MOVIE", "Night Love", 2025);
-  const B = item(2, "MOVIE", "Old Love", 2010);
-  const C = item(3, "MOVIE", "Love Unranked", 2024);
-  const D = item(4, "MOVIE", "Scream", 2025);
-  const up = upstream({ "MOVIE|all": [A, B, C, D], "MOVIE|gHorror": [A, B, C, D], "MOVIE|gHorror|views": [A, B, D] }, details);
-  const addon = addonFor(up);
-  // Prime the row index: once present, search can filter ranked membership
-  // locally without waiting for a cold-index build.
-  const row = HOME_CATALOGS.find((c) => c.id === "cbx-popular-horror");
-  const warmed = await addon.handle(new Request(`https://x.dev/_cbx/index/movie/${indexKey(row.params)}.json`));
-  assert.equal(warmed.status, 200);
-  const found = await page(addon, "movie", "cbx-popular-horror", "search=love");
-  assert.deepEqual(found.map((m) => m.id), ["cbx_1"]);
 });
 
 test("search in a mixed row returns movies and series of that row", async () => {
@@ -213,58 +194,6 @@ test("every home row answers a search (only its own type, cached like a search)"
   }
 });
 
-test("horror series row: CinemaBox genre Horror, series only, newest release year first, every page", async () => {
-  const def = HOME_CATALOGS.find((c) => c.id === "cbx-series-horror");
-  assert.deepEqual({ type: def.type, name: def.name, kind: def.kind, params: def.params }, { type: "series", name: "مسلسلات الرعب", kind: "list", params: { genre: "Horror", strict: true } });
-  // placed with the genre rows, right after the horror movies
-  const ids = HOME_CATALOGS.map((c) => c.id);
-  assert.equal(ids.indexOf("cbx-series-horror"), ids.indexOf("cbx-popular-horror") + 1);
-  const list = [];
-  const details = {};
-  // CinemaBox order with undated titles mixed in; one movie that must not show.
-  for (let id = 1; id <= 140; id++) {
-    const year = id % 7 === 0 ? 1900 : 2026 - (id % 30);
-    list.push(item(id, "SERIES", `H${id}`, year));
-    // CinemaBox writes the genre in Arabic or English; 50 and 90 are in the
-    // genre=Horror list but their details do not say horror.
-    const genres = id === 50 || id === 90 ? ["دراما"] : id % 2 ? ["دراما", "رعب"] : [" Horror", " Mystery"];
-    details[id] = { type: "SERIES", year: year === 1900 ? 2026 - (id % 3) : year, genres };
-  }
-  list.push(item(999, "MOVIE", "Horror movie", 2026));
-  details[999] = { type: "MOVIE", year: 2026 };
-  const up = upstream({ "SERIES|gHorror": list, "SERIES|all": list }, details);
-  const addon = addonFor(up);
-  const metas = await allPages(addon, "series", "cbx-series-horror");
-  assert.equal(metas.length, 138, "every horror series, more than one page");
-  assert.equal(new Set(metas.map((m) => m.id)).size, 138, "no duplicates between pages");
-  assert.ok(metas.every((m) => m.type === "series" && !["cbx_999", "cbx_50", "cbx_90"].includes(m.id)));
-  // full pages except the last one
-  const sizes = [];
-  for (let skip = 0; ; ) {
-    const p = await page(addon, "series", "cbx-series-horror", `skip=${skip}`);
-    if (!p.length) break;
-    sizes.push(p.length);
-    skip += p.length;
-  }
-  assert.deepEqual(sizes, [50, 50, 38]);
-  const years = metas.map((m) => Number(m.releaseInfo));
-  for (let i = 1; i < years.length; i++) assert.ok(years[i] <= years[i - 1], `order broken at ${i}`);
-  assert.ok(metas.every((m) => m.name && /^\d{4}$/.test(m.releaseInfo)));
-  // (the recently added list is read too, for titles the genre filter misses)
-  const calls = up.calls.filter((c) => c.startsWith("search?") && c.includes("type=SERIES") && !c.includes("sort=created_at"));
-  assert.ok(calls.length && calls.every((c) => new URLSearchParams(c.slice(7)).get("genre") === "Horror"));
-  // search inside the horror row
-  const found = await page(addon, "series", "cbx-series-horror", "search=H12");
-  assert.ok(found.length >= 1 && found.every((m) => m.name.startsWith("H12")));
-  // a title of the list whose details lack the genre is not found either
-  assert.deepEqual(await page(addon, "series", "cbx-series-horror", "search=H90"), []);
-  // the plain genre option of the browse catalog is unchanged (strict only here)
-  const browse = await allPages(addon, "series", "cbx-browse-series-genre", `genre=${encodeURIComponent("رعب")}`);
-  assert.equal(browse.length, 140);
-});
-
-// CinemaBox's genre filter misses the titles added after about id 39430
-// (GENRE_GAP); their details still carry the genre.
 test("genre rows include recently added titles that only their details tag with the genre", async () => {
   const details = {
     100: { type: "MOVIE", year: 2025, genres: ["رعب"], views: 500 },
@@ -287,18 +216,12 @@ test("genre rows include recently added titles that only their details tag with 
     "MOVIE|all": [...recent],
   }, details);
   const addon = addonFor(up);
-  // most viewed horror row: newest year first, by views inside a year
-  const popular = await page(addon, "movie", "cbx-popular-horror");
-  assert.deepEqual(popular.map((m) => m.id), ["cbx_39500", "cbx_101", "cbx_39501", "cbx_100", "cbx_39503"]);
   // browse genre option: the added titles too, no other genre, no gone title,
   // nothing below the cutoff that the genre list does not have
   const browse = await page(addon, "movie", "cbx-browse-movies-genre", `genre=${encodeURIComponent("رعب")}`);
   assert.deepEqual(new Set(browse.map((m) => m.id)), new Set(["cbx_39500", "cbx_39501", "cbx_101", "cbx_100", "cbx_39503"]));
   const years = browse.map((m) => Number(m.releaseInfo));
   for (let i = 1; i < years.length; i++) assert.ok(years[i] <= years[i - 1], `order broken at ${i}`);
-  // search inside the row finds an added title
-  const found = await page(addon, "movie", "cbx-popular-horror", "search=new");
-  assert.deepEqual(new Set(found.map((m) => m.id)), new Set(["cbx_39500", "cbx_39501", "cbx_39503"]));
 });
 
 test("genre names of the details: verified CinemaBox labels, not the display labels", async () => {
@@ -344,22 +267,10 @@ test("section search fetches known remaining pages concurrently", async () => {
     return new Response("not found", { status: 404 });
   };
   const addon = createAddon({ fetchImpl, store: memoryStore() });
-  const metas = await page(addon, "movie", "cbx-movies-foreign", "search=Love");
+  const metas = await page(addon, "movie", "cbx-movies-indian", "search=Love");
   assert.equal(metas.length, 50);
   assert.deepEqual(requestedPages.sort((a, b) => a - b), [1, 2, 3]);
   assert.ok(maxActive >= 2, `remaining search pages should overlap (max concurrency: ${maxActive})`);
-});
-
-
-test("cold ranked-row search returns immediately and caches the provisional row briefly", async () => {
-  const details = { 1: { type: "MOVIE", year: 2025 }, 2: { type: "MOVIE", year: 2024 } };
-  const list = [item(1, "MOVIE", "Love Horror", 2025), item(2, "MOVIE", "Love Mystery", 2024)];
-  const addon = addonFor(upstream({ "MOVIE|gHorror|views": list, "MOVIE|all": list }, details));
-  const started = Date.now();
-  const response = await addon.handle(new Request("https://x.dev/catalog/movie/cbx-popular-horror/search=love.json"));
-  assert.equal(response.status, 200);
-  assert.ok(Date.now() - started < 1000, "cold index must not hold the search request");
-  assert.ok(response.headers.get("cache-control").includes("s-maxage=15"));
 });
 
 

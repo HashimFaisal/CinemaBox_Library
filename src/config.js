@@ -2,7 +2,9 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.38.0";
+import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
+
+export const ADDON_VERSION = "3.39.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -232,10 +234,9 @@ export const FIRST_YEAR = 1950;
 export const YEAR_SEARCH_MAX_PAGE = 512;
 
 // Ranked lists.
-// Trending and popular rows: the most viewed titles of the last years, shown
+// Trending row: the most viewed titles of the last years, shown
 // newest release date first.
 const TRENDING = { sort: "views", pages: 10, years: 2, newest: true };
-const POPULAR = { sort: "views", pages: 30, years: 6, newest: true };
 // Recently added titles (the 300 last added), shown newest release first.
 const ADDED = { sort: "created_at", pages: 3, newest: true };
 const MOST_VIEWED = { sort: "views", pages: 20 };
@@ -332,6 +333,9 @@ const collection = (id, type, name, value, order = "year") => row(id, type, name
 // provider -> titles a streaming service offers that CinemaBox has
 //             (providers.js, static data built once a day).
 const provider = (id, name, key) => row(id, "movie", name, "provider", { key });
+// world section -> one daily file of public/ws (worldsections.js), read like
+//                  a streaming row.
+const WORLD_ROWS = (type) => WORLD_SECTIONS[type].map((s) => row(worldRowId(type, s.key), type, s.name, "provider", { key: worldAssetKey(type, s.key), world: true }));
 const mixed = (id, name, mode, params) =>
   row(id, "movie", name, "mixed", { mode, sources: [{ type: "movie", params }, { type: "series", params }] });
 
@@ -360,19 +364,13 @@ export const HOME_CATALOGS = [
   // World drama and cinema.
   series("cbx-series-turkish", "دراما تركية", { categoryId: 35 }),
   series("cbx-series-asian", "دراما كورية وآسيوية", { categoryId: 37 }),
-  movies("cbx-movies-foreign", "أفلام عالمية", { categoryId: 25 }),
-  series("cbx-series-foreign", "مسلسلات عالمية", { categoryId: 33 }),
   movies("cbx-movies-indian", "سينما هندية", { categoryId: 27 }),
-  // Popular by genre (most viewed of the last years).
-  movies("cbx-popular-action", "أفلام أكشن", { genre: "Action", ...POPULAR }),
-  movies("cbx-popular-comedy", "أفلام كوميدية", { genre: "Comedy", ...POPULAR }),
-  movies("cbx-popular-thriller", "إثارة وتشويق", { genre: "Thriller", ...POPULAR }),
-  movies("cbx-popular-horror", "أفلام رعب", { genre: "Horror", ...POPULAR }),
-  // CinemaBox genre "Horror" (list filter genre=Horror), complete list, newest
-  // release year first. strict: a series is listed only when its own details
-  // also carry the genre (رعب / Horror); CinemaBox's list holds a few titles
-  // whose details do not (checked on all 367 series).
-  series("cbx-series-horror", "مسلسلات الرعب", { genre: "Horror", strict: true }),
+  // World sections (3.39.0, worldsections.js): the foreign movies and series
+  // shelved like the big streaming platforms, every title on exactly one
+  // shelf. They replace the rows "أفلام عالمية", "مسلسلات عالمية" and the
+  // genre rows (action, comedy, thriller and horror movies, horror series).
+  ...WORLD_ROWS("movie"),
+  ...WORLD_ROWS("series"),
   // Anime, animation and kids.
   series("cbx-anime", "أنمي", { categoryId: 8 }),
   movies("cbx-movies-animation", "أفلام أنيميشن", { categoryId: 32 }),
@@ -457,6 +455,12 @@ const BROWSE = [
       listOption("أنمي", { categoryId: 31 }),
     ],
   },
+  {
+    id: "cbx-browse-movies-world",
+    type: "movie",
+    name: "الأفلام العالمية حسب القسم",
+    options: () => WORLD_SECTIONS.movie.map((s) => ({ label: s.name, kind: "provider", key: worldAssetKey("movie", s.key) })),
+  },
   { id: "cbx-browse-movies-year", type: "movie", name: "الأفلام حسب السنة", options: (now) => yearOptions(now, "movie") },
   {
     id: "cbx-browse-movies-collections",
@@ -507,6 +511,12 @@ const BROWSE = [
       listOption("أنمي", { categoryId: 8 }),
       listOption("كرتون للأطفال", { categoryId: 39 }),
     ],
+  },
+  {
+    id: "cbx-browse-series-world",
+    type: "series",
+    name: "المسلسلات العالمية حسب القسم",
+    options: () => WORLD_SECTIONS.series.map((s) => ({ label: s.name, kind: "provider", key: worldAssetKey("series", s.key) })),
   },
   { id: "cbx-browse-series-year", type: "series", name: "المسلسلات حسب السنة", options: (now) => yearOptions(now, "series") },
   {

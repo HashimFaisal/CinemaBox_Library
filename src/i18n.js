@@ -2,6 +2,11 @@
 // (public/setup.html) lets the user pick the language of the row names in the
 // app ("ln": "en" in userconfig.js). Only names change: ids, filters and
 // every answer stay the same, so switching language moves nothing.
+import { WORLD_SECTIONS, worldRowId } from "./worldsections.js";
+
+// World sections (worldsections.js) carry their English name.
+const WORLD_EN = Object.fromEntries(["movie", "series"].flatMap((t) => WORLD_SECTIONS[t].map((s) => [worldRowId(t, s.key), s.en])));
+
 export const LANGS = ["ar", "en"];
 
 export const EN_NAMES = {
@@ -20,14 +25,8 @@ export const EN_NAMES = {
   "cbx-arabic-comedy": "Arabic Comedy",
   "cbx-series-turkish": "Turkish Drama",
   "cbx-series-asian": "Korean & Asian Drama",
-  "cbx-movies-foreign": "World Movies",
-  "cbx-series-foreign": "World Series",
   "cbx-movies-indian": "Indian Cinema",
-  "cbx-popular-action": "Action Movies",
-  "cbx-popular-comedy": "Comedy Movies",
-  "cbx-popular-thriller": "Thrillers",
-  "cbx-popular-horror": "Horror Movies",
-  "cbx-series-horror": "Horror Series",
+  ...WORLD_EN,
   "cbx-anime": "Anime",
   "cbx-movies-animation": "Animated Movies",
   "cbx-cartoon": "Kids Cartoons",
@@ -39,12 +38,14 @@ export const EN_NAMES = {
   "cbx-browse-movies": "All Movies",
   "cbx-browse-movies-genre": "Movies by Genre",
   "cbx-browse-movies-origin": "Movies by Origin",
+  "cbx-browse-movies-world": "World Movies by Section",
   "cbx-browse-movies-year": "Movies by Year",
   "cbx-browse-movies-collections": "Movie Collections",
   "cbx-browse-movies-shows": "Shows & Documentaries",
   "cbx-browse-series": "All Series",
   "cbx-browse-series-genre": "Series by Genre",
   "cbx-browse-series-origin": "Series by Origin",
+  "cbx-browse-series-world": "World Series by Section",
   "cbx-browse-series-year": "Series by Year",
   "cbx-browse-series-collections": "Series Collections",
   "cbx-browse-tv": "TV Programs",

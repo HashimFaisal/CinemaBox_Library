@@ -144,7 +144,7 @@ test("home rows are a curated set; browse catalogs have one filter each", () => 
   assert.ok(names.every((n) => !n.includes("CinemaBox •")), "no repeated prefix");
   assert.equal(new Set(m.catalogs.map((c) => `${c.type}/${c.id}`)).size, m.catalogs.length);
   assert.equal(new Set(HOME_CATALOGS.map((c) => c.name)).size, HOME_CATALOGS.length, "home names are unique");
-  assert.ok(HOME_CATALOGS.length >= 18 && HOME_CATALOGS.length <= 32, `${HOME_CATALOGS.length} home rows`);
+  assert.ok(HOME_CATALOGS.length >= 18 && HOME_CATALOGS.length <= 56, `${HOME_CATALOGS.length} home rows`);
   for (const c of DISCOVER_CATALOGS) {
     const def = m.catalogs.find((x) => x.id === c.id);
     const genre = def.extra.find((e) => e.name === "genre");
@@ -446,7 +446,7 @@ test("subrequests per invocation stay far below Cloudflare limits", async () => 
     return current.run(inv, () => addon.handle(req));
   };
   addon = createAddon({ fetchImpl, store: memoryStore(), selfFetch });
-  for (const path of ["/catalog/movie/cbx-col-marvel.json", "/catalog/movie/cbx-latest-movies/skip=50.json", `/catalog/series/cbx-browse-series-collections/genre=${encodeURIComponent("إنتاجات HBO")}.json`, "/catalog/movie/cbx-trending.json", "/catalog/movie/cbx-popular-horror.json"]) {
+  for (const path of ["/catalog/movie/cbx-col-marvel.json", "/catalog/movie/cbx-latest-movies/skip=50.json", `/catalog/series/cbx-browse-series-collections/genre=${encodeURIComponent("إنتاجات HBO")}.json`, "/catalog/movie/cbx-trending.json", "/catalog/movie/cbx-world-movie-horror.json"]) {
     stats.length = 0;
     const top = { path, sub: 0 };
     await current.run(top, () => get(addon, path));
@@ -767,7 +767,7 @@ test("genre browsing lists the genre newest first and pages with skip", async ()
     assert.equal(last.body.metas.length, 30);
   }
   const m = buildManifest();
-  for (const id of ["cbx-browse-movies-genre", "cbx-browse-series-genre", "cbx-popular-horror"]) assert.ok(m.catalogs.find((c) => c.id === id).extra.some((e) => e.name === "skip"));
+  for (const id of ["cbx-browse-movies-genre", "cbx-browse-series-genre", "cbx-world-movie-horror"]) assert.ok(m.catalogs.find((c) => c.id === id).extra.some((e) => e.name === "skip"));
 });
 
 test("plugin sync: probed series are wanted first, cursor advances and wraps", async () => {

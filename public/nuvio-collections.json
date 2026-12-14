@@ -349,48 +349,6 @@
         ]
       },
       {
-        "id": "folder-cbx-movies-foreign",
-        "title": "أفلام عالمية",
-        "tileShape": "POSTER",
-        "hideTitle": false,
-        "catalogSources": [
-          {
-            "addonId": "tv.hashimfaisal.cinemabox.library",
-            "type": "movie",
-            "catalogId": "cbx-movies-foreign"
-          }
-        ],
-        "sources": [
-          {
-            "provider": "addon",
-            "addonId": "tv.hashimfaisal.cinemabox.library",
-            "type": "movie",
-            "catalogId": "cbx-movies-foreign"
-          }
-        ]
-      },
-      {
-        "id": "folder-cbx-series-foreign",
-        "title": "مسلسلات عالمية",
-        "tileShape": "POSTER",
-        "hideTitle": false,
-        "catalogSources": [
-          {
-            "addonId": "tv.hashimfaisal.cinemabox.library",
-            "type": "series",
-            "catalogId": "cbx-series-foreign"
-          }
-        ],
-        "sources": [
-          {
-            "provider": "addon",
-            "addonId": "tv.hashimfaisal.cinemabox.library",
-            "type": "series",
-            "catalogId": "cbx-series-foreign"
-          }
-        ]
-      },
-      {
         "id": "folder-cbx-movies-indian",
         "title": "سينما هندية",
         "tileShape": "POSTER",
@@ -414,22 +372,22 @@
     ]
   },
   {
-    "id": "cbx-col-genres",
-    "title": "حسب النوع",
+    "id": "cbx-col-world-movies",
+    "title": "أفلام عالمية",
     "pinToTop": false,
     "viewMode": "TABBED_GRID",
     "showAllTab": true,
     "folders": [
       {
-        "id": "folder-cbx-popular-action",
-        "title": "أفلام أكشن",
+        "id": "folder-cbx-world-movie-action",
+        "title": "أفلام أكشن ومغامرات",
         "tileShape": "POSTER",
         "hideTitle": false,
         "catalogSources": [
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-action"
+            "catalogId": "cbx-world-movie-action"
           }
         ],
         "sources": [
@@ -437,20 +395,20 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-action"
+            "catalogId": "cbx-world-movie-action"
           }
         ]
       },
       {
-        "id": "folder-cbx-popular-comedy",
-        "title": "أفلام كوميدية",
+        "id": "folder-cbx-world-movie-scifi",
+        "title": "خيال علمي وفانتازيا",
         "tileShape": "POSTER",
         "hideTitle": false,
         "catalogSources": [
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-comedy"
+            "catalogId": "cbx-world-movie-scifi"
           }
         ],
         "sources": [
@@ -458,20 +416,20 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-comedy"
+            "catalogId": "cbx-world-movie-scifi"
           }
         ]
       },
       {
-        "id": "folder-cbx-popular-thriller",
-        "title": "إثارة وتشويق",
+        "id": "folder-cbx-world-movie-thriller",
+        "title": "أفلام إثارة وتشويق",
         "tileShape": "POSTER",
         "hideTitle": false,
         "catalogSources": [
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-thriller"
+            "catalogId": "cbx-world-movie-thriller"
           }
         ],
         "sources": [
@@ -479,12 +437,33 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-thriller"
+            "catalogId": "cbx-world-movie-thriller"
           }
         ]
       },
       {
-        "id": "folder-cbx-popular-horror",
+        "id": "folder-cbx-world-movie-crime",
+        "title": "أفلام جريمة وغموض",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-crime"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-crime"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-horror",
         "title": "أفلام رعب",
         "tileShape": "POSTER",
         "hideTitle": false,
@@ -492,7 +471,7 @@
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-horror"
+            "catalogId": "cbx-world-movie-horror"
           }
         ],
         "sources": [
@@ -500,20 +479,197 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-popular-horror"
+            "catalogId": "cbx-world-movie-horror"
           }
         ]
       },
       {
-        "id": "folder-cbx-series-horror",
-        "title": "مسلسلات الرعب",
+        "id": "folder-cbx-world-movie-comedy",
+        "title": "أفلام كوميدية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-comedy"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-comedy"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-romance",
+        "title": "أفلام رومانسية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-romance"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-romance"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-drama",
+        "title": "أفلام دراما",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-drama"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-drama"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-family",
+        "title": "أفلام عائلية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-family"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-family"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-history",
+        "title": "أفلام حربية وتاريخية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-history"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-history"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-true",
+        "title": "قصص حقيقية وسير ذاتية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-true"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-true"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-docs",
+        "title": "أفلام وثائقية عالمية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-docs"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-docs"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-movie-more",
+        "title": "المزيد من الأفلام العالمية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-more"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "movie",
+            "catalogId": "cbx-world-movie-more"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-world-series",
+    "title": "مسلسلات عالمية",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
+      {
+        "id": "folder-cbx-world-series-action",
+        "title": "مسلسلات أكشن ومغامرات",
         "tileShape": "POSTER",
         "hideTitle": false,
         "catalogSources": [
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "series",
-            "catalogId": "cbx-series-horror"
+            "catalogId": "cbx-world-series-action"
           }
         ],
         "sources": [
@@ -521,10 +677,250 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "series",
-            "catalogId": "cbx-series-horror"
+            "catalogId": "cbx-world-series-action"
           }
         ]
       },
+      {
+        "id": "folder-cbx-world-series-scifi",
+        "title": "مسلسلات خيال علمي وفانتازيا",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-scifi"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-scifi"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-crime",
+        "title": "مسلسلات جريمة وتحقيق",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-crime"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-crime"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-thriller",
+        "title": "مسلسلات إثارة وتشويق",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-thriller"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-thriller"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-horror",
+        "title": "مسلسلات رعب",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-horror"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-horror"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-comedy",
+        "title": "مسلسلات كوميدية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-comedy"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-comedy"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-romance",
+        "title": "مسلسلات رومانسية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-romance"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-romance"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-drama",
+        "title": "مسلسلات دراما",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-drama"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-drama"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-history",
+        "title": "مسلسلات تاريخية وحربية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-history"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-history"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-animation",
+        "title": "مسلسلات رسوم متحركة وعائلية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-animation"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-animation"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-docs",
+        "title": "مسلسلات وثائقية وواقعية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-docs"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-docs"
+          }
+        ]
+      },
+      {
+        "id": "folder-cbx-world-series-more",
+        "title": "المزيد من المسلسلات العالمية",
+        "tileShape": "POSTER",
+        "hideTitle": false,
+        "catalogSources": [
+          {
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-more"
+          }
+        ],
+        "sources": [
+          {
+            "provider": "addon",
+            "addonId": "tv.hashimfaisal.cinemabox.library",
+            "type": "series",
+            "catalogId": "cbx-world-series-more"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cbx-col-shows",
+    "title": "وثائقيات وبرامج",
+    "pinToTop": false,
+    "viewMode": "TABBED_GRID",
+    "showAllTab": true,
+    "folders": [
       {
         "id": "folder-cbx-documentaries",
         "title": "وثائقيات",

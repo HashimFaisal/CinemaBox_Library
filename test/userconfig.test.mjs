@@ -164,7 +164,7 @@ test("hidden section is hidden everywhere: home, Discover, other rows, search", 
   const latest = await at("cbx-latest-series");
   none(latest, "latest series");
   assert.ok(latest.includes("cbx_3") && latest.includes("cbx_4"));
-  const horrorRow = await at("cbx-series-horror");
+  const horrorRow = await at("cbx-browse-series-genre", `genre=${encodeURIComponent("رعب")}`);
   none(horrorRow, "horror");
   assert.ok(horrorRow.includes("cbx_4"));
   // Discover.
