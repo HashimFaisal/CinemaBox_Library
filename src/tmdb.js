@@ -122,5 +122,8 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
     tvSeason: (id, season, language = "ar") => get(`tv/${id}/season/${season}`, { language }),
     person: (id, language = "ar") => get(`person/${id}`, { language, append_to_response: "combined_credits,external_ids,translations" }),
     findImdb: (imdbId, language = "ar") => get(`find/${imdbId}`, { external_source: "imdb_id", language }),
+    // kind: "movie" | "tv". Credits in one language (linker: Latin names).
+    credits: (kind, id, language = "en-US") => get(kind === "tv" ? `tv/${id}/aggregate_credits` : `movie/${id}/credits`, { language }),
+    altTitles: (kind, id) => get(`${kind}/${id}/alternative_titles`),
   };
 }

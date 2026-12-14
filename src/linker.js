@@ -12,7 +12,24 @@
 //      appear in the TMDB credits of the candidate.
 //   5. Runtime (movies): more than 15 minutes apart rejects the candidate unless
 //      two or more cast members match.
-//   6. Exactly one candidate may pass; ties are rejected as ambiguous.
+//   6. Exactly one candidate may pass; ties are rejected as ambiguous. A tie
+//      between films is settled only by runtime (one within 3 minutes, every
+//      other more than 10 minutes apart), and a tie between duplicate TMDB
+//      entries of one show (same original title and year) by the IMDb id
+//      (only one of them has one).
+//   7. A film one year apart, or without a CinemaBox year, needs a runtime
+//      within 3 minutes instead of shared cast.
+//
+// Linker 6 (rules, not titles):
+//   - Arabic searches are also sent with the hamza CinemaBox leaves out
+//     (الازرق -> الأزرق): TMDB search does not fold it, the matching does.
+//   - A CinemaBox name equal to one of TMDB's alternative titles of a
+//     candidate counts as the title (romaji anime titles, festival titles).
+//   - Cast names are compared after folding romanization (Kenjirou / Kenjiro,
+//     Yuuki / Yuki) and name order, and against the English credits when the
+//     Arabic credits carry native-script names (Japanese, Korean).
+//   - A TMDB failure while checking candidates is an error (retried), never a
+//     verdict of "no match".
 //
 // Composite titles (titleParts): CinemaBox writes most Turkish (and some
 // other) works as "Original-Arabic" (Çiçekçi Kız-بائعة الزهور), "Original
@@ -34,7 +51,7 @@ import { ENRICH } from "./config.js";
 
 // Version of the matching rules, stored with every link. Titles left
 // unlinked by an older version are checked again by the backfill.
-export const LINKER_VERSION = 5;
+export const LINKER_VERSION = 6;
 import { parseReleaseDate } from "./mappers.js";
 
 const ARABIC = /[\u0600-\u06FF]/;
@@ -111,11 +128,28 @@ export function isLatinCast(names) {
   return names.length > 0 && names.every((n) => /[A-Za-z]/.test(n) && !ARABIC.test(n));
 }
 
+// Person name key: romanization folded (Kenjirou = Kenjiro, Yuuki = Yuki)
+// and name order ignored (Tsuda Kenjiro = Kenjiro Tsuda).
+export function personKey(value) {
+  return normalizeName(value)
+    .replace(/ou/g, "o").replace(/uu/g, "u").replace(/oo/g, "o").replace(/aa/g, "a").replace(/ii/g, "i")
+    .split(" ").filter(Boolean).sort().join(" ");
+}
+
 function castOverlap(cbxNames, tmdbNames) {
-  const tmdb = new Set(tmdbNames.map(normalizeName).filter(Boolean));
+  const tmdb = new Set(tmdbNames.map(personKey).filter(Boolean));
   let n = 0;
-  for (const name of new Set(cbxNames.map(normalizeName))) if (name && tmdb.has(name)) n++;
+  for (const name of new Set(cbxNames.map(personKey))) if (name && tmdb.has(name)) n++;
   return n;
+}
+
+// Arabic spellings with the hamza CinemaBox leaves out: "الازرق" -> "الأزرق",
+// "اصدق" -> "أصدق". Only searches use them; matching folds hamza anyway.
+export function hamzaVariants(q) {
+  if (!q || !ARABIC.test(q)) return [];
+  const al = q.replace(/(^|\s)(و?)الا/g, "$1$2الأ");
+  const initial = al.replace(/(^|\s)ا(?!ل)/g, "$1أ");
+  return [...new Set([al, initial])].filter((v) => v !== q);
 }
 
 function creditNames(details, kind) {
@@ -164,6 +198,7 @@ export function titlePlan(title) {
   if (parts.latin) add(parts.latin, "en-US");
   if (parts.arabic) add(parts.arabic, "ar");
   if (pair) for (const p of parts.pair) add(p, "en-US");
+  for (const q of [parts.base, parts.arabic]) for (const v of hamzaVariants(q)) add(v, "ar");
   const hit = (names, wanted) => [...wanted].some((n) => names.has(n));
   // A long Latin title one plural "s" apart ("Alice in Borderlands" vs
   // "Alice in Borderland"): accepted by linkTitle only with the same year.
@@ -175,7 +210,7 @@ export function titlePlan(title) {
     if (plural.size && [...names].some((n) => /^[a-z0-9 ]{12,}$/.test(n) && plural.has(singular(n)))) return "plural";
     return null;
   };
-  return { parts, searches: searches.slice(0, 5), match, empty: !whole.size };
+  return { parts, searches: searches.slice(0, 7), match, empty: !whole.size };
 }
 
 export async function linkTitle(tmdb, facts) {
@@ -193,7 +228,24 @@ export async function linkTitle(tmdb, facts) {
       byId.set(r.id, entry);
     }
   }
-  const titled = [...byId.values()].map((c) => ({ ...c, matched: plan.match(c.names) })).filter((c) => c.matched);
+  let titled = [...byId.values()].map((c) => ({ ...c, matched: plan.match(c.names) })).filter((c) => c.matched);
+  // No TMDB title equals the CinemaBox name: TMDB's alternative titles of the
+  // closest results (romaji anime titles, festival / other-market titles).
+  if (!titled.length && byId.size) {
+    const near = [...byId.values()]
+      .map((c) => ({ c, diff: facts.year && yearOf(c.date) ? Math.abs(yearOf(c.date) - facts.year) : 50 }))
+      .filter(({ diff }) => kind === "tv" || diff <= 1 || diff === 50)
+      .sort((a, b) => a.diff - b.diff || b.c.popularity - a.c.popularity)
+      .slice(0, ENRICH.altTitleCandidates || 3)
+      .map(({ c }) => c);
+    const alts = await Promise.all(near.map((c) => (tmdb.altTitles ? tmdb.altTitles(kind, c.id) : Promise.resolve(null))));
+    titled = near.map((c, i) => {
+      const list = alts[i]?.titles || alts[i]?.results || [];
+      const names = new Set(list.flatMap((t) => titleVariants(t?.title)));
+      const m = plan.match(names);
+      return m === "title" || m === "original" ? { ...c, matched: "alt" } : null;
+    }).filter(Boolean);
+  }
   if (!titled.length) return { none: true, reason: "no_title_match" };
 
   const scored = titled
@@ -204,12 +256,29 @@ export async function linkTitle(tmdb, facts) {
   if (!scored.length) return { none: true, reason: "year_mismatch" };
 
   const latin = isLatinCast(facts.cast);
-  const detailed = await Promise.all(scored.map((c) => (kind === "movie" ? tmdb.movie(c.id) : tmdb.tv(c.id)).catch(() => null)));
+  // Every candidate must be checked: a TMDB failure is an error (the title is
+  // tried again), never a verdict of "no match". Only an entry TMDB no
+  // longer has (HTTP 404) is left out.
+  const gone = Symbol("gone");
+  const detailed = await Promise.all(scored.map((c) => (kind === "movie" ? tmdb.movie(c.id) : tmdb.tv(c.id))
+    .catch((err) => (/tmdb_http_404/.test(String(err?.message)) ? gone : null))));
+  if (detailed.some((d) => !d)) throw new Error("tmdb_candidate_unavailable");
+  for (let i = scored.length - 1; i >= 0; i--) if (detailed[i] === gone) { scored.splice(i, 1); detailed.splice(i, 1); }
+  if (!scored.length) return { none: true, reason: "year_mismatch" };
+  // Native-script credits (Japanese, Korean...) in the Arabic record: the
+  // English credits give the Latin names CinemaBox lists.
+  const overlaps = await Promise.all(scored.map(async (c, i) => {
+    if (!facts.cast.length) return 0;
+    const n = castOverlap(facts.cast, creditNames(detailed[i], kind));
+    if (n || !latin || !tmdb.credits) return n;
+    const en = await tmdb.credits(kind, c.id, "en-US").catch(() => null);
+    const list = Array.isArray(en?.cast) ? en.cast.flatMap((p) => [p?.name, p?.original_name]).filter(Boolean) : [];
+    return castOverlap(facts.cast, list);
+  }));
   const accepted = [];
   scored.forEach((c, i) => {
     const details = detailed[i];
-    if (!details) return;
-    const overlap = facts.cast.length ? castOverlap(facts.cast, creditNames(details, kind)) : 0;
+    const overlap = overlaps[i];
     const strong = overlap >= 2 || (overlap >= 1 && facts.cast.length <= 2);
     const castOk = !latin || overlap >= 1;
     let ok = false;
@@ -222,9 +291,13 @@ export async function linkTitle(tmdb, facts) {
       // is the same film: up to 12% of the longer runtime, at least 15 min.
       const longest = Math.max(facts.runtime || 0, details.runtime || 0);
       const runtimeOk = runtimeGap <= Math.max(15, Math.round(longest * 0.12)) || overlap >= 2;
+      // Same length to within 3 minutes: the runtime is the evidence.
+      const runtimeSame = Boolean(facts.runtime && details.runtime && runtimeGap <= 3);
       if (c.yearDiff === 0 && castOk && runtimeOk) { ok = true; method = "title+year"; }
       else if (c.yearDiff === 1 && strong && runtimeOk) { ok = true; method = "title+year±1+cast"; }
       else if (c.yearDiff === null && strong && runtimeOk) { ok = true; method = "title+cast"; }
+      else if (c.yearDiff === 1 && runtimeSame && castOk) { ok = true; method = "title+year±1+runtime"; }
+      else if (c.yearDiff === null && runtimeSame && castOk) { ok = true; method = "title+runtime"; }
     } else {
       const first = yearOf(details.first_air_date);
       const last = yearOf(details.last_air_date) || first;
@@ -243,15 +316,20 @@ export async function linkTitle(tmdb, facts) {
       // comes from TMDB (2005 - 2017). Two such shows stay ambiguous (below).
       else if (!facts.cast.length && c.matched === "title" && inRun && facts.year > first && Number(details.number_of_seasons) >= 2) { ok = true; method = "title+later-season"; }
     }
-    if (ok) accepted.push({ tmdbId: c.id, details, method: c.matched === "title" ? method : `${c.matched}-${method}`, overlap, yearDiff: c.yearDiff, matched: c.matched });
+    const runtimeGap = kind === "movie" && facts.runtime && details.runtime ? Math.abs(facts.runtime - details.runtime) : null;
+    if (ok) accepted.push({ tmdbId: c.id, details, method: c.matched === "title" ? method : `${c.matched}-${method}`, overlap, yearDiff: c.yearDiff, matched: c.matched, runtimeGap });
   });
 
   if (!accepted.length) return { none: true, reason: latin ? "cast_or_year_mismatch" : "year_mismatch" };
   // The very title wins over a plural "s" apart.
   if (accepted.some((a) => a.matched !== "plural")) accepted.splice(0, accepted.length, ...accepted.filter((a) => a.matched !== "plural"));
   accepted.sort((a, b) => b.overlap - a.overlap);
-  if (accepted.length > 1 && accepted[0].overlap === accepted[1].overlap) return { none: true, reason: "ambiguous" };
-  const best = accepted[0];
+  let best = accepted[0];
+  if (accepted.length > 1 && accepted[0].overlap === accepted[1].overlap) {
+    const tied = accepted.filter((a) => a.overlap === accepted[0].overlap);
+    best = settleTie(tied, kind);
+    if (!best) return { none: true, reason: "ambiguous" };
+  }
   return {
     tmdbId: best.tmdbId,
     kind,
@@ -259,6 +337,22 @@ export async function linkTitle(tmdb, facts) {
     method: best.method,
     evidence: { castOverlap: best.overlap, yearDiff: best.yearDiff, cbxCast: facts.cast.length, candidates: titled.length, matched: best.matched, linker: LINKER_VERSION },
   };
+}
+
+// A tie is settled only by hard evidence (see the header, rule 6).
+function settleTie(tied, kind) {
+  if (kind === "movie") {
+    const close = tied.filter((a) => a.runtimeGap !== null && a.runtimeGap <= 3);
+    const far = tied.filter((a) => a.runtimeGap !== null && a.runtimeGap > 10);
+    if (close.length === 1 && close.length + far.length === tied.length) return { ...close[0], method: `${close[0].method}+runtime-tie` };
+    return null;
+  }
+  const orig = (a) => normalizeName(a.details?.original_name);
+  const first = (a) => yearOf(a.details?.first_air_date);
+  const same = tied.every((a) => orig(a) && orig(a) === orig(tied[0]) && first(a) === first(tied[0]));
+  if (!same) return null;
+  const withImdb = tied.filter((a) => /^tt\d+$/.test(String(a.details?.external_ids?.imdb_id || "")));
+  return withImdb.length === 1 ? { ...withImdb[0], method: `${withImdb[0].method}+duplicate-imdb` } : null;
 }
 
 // ---- OMDb (second enrichment source) -----------------------------------------
