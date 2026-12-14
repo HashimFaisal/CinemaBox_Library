@@ -1,0 +1,30 @@
+name: Registry audit
+
+# Read-only report of the identity registry: unlinked titles by reason and
+# linker version, with samples, so failures are fixed by rule, never by title.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "55 4 * * 1"
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci || npm install
+      - name: Report
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          q() { npx wrangler d1 execute cinemabox-library-ids --remote --json --command "$1" > /tmp/out.json; node -e 'const r=JSON.parse(require("fs").readFileSync("/tmp/out.json"))[0].results;console.log(JSON.stringify(r))'; }
+          echo "== by reason"; q "SELECT type, reason, linker, COUNT(*) n FROM titles WHERE status='none' GROUP BY type, reason, linker ORDER BY n DESC"
+          echo "== linked by method"; q "SELECT type, method, COUNT(*) n FROM titles WHERE status='linked' GROUP BY type, method ORDER BY n DESC"
+          echo "== linked without imdb"; q "SELECT type, COUNT(*) n FROM titles WHERE status='linked' AND imdb IS NULL GROUP BY type"
+          echo "== samples"; q "SELECT type, cbx, reason, substr(evidence,1,300) ev FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY type, reason ORDER BY random()) rn FROM titles WHERE status='none') WHERE rn <= 15"
