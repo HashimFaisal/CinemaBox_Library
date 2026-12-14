@@ -708,7 +708,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     }
 
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "manifest.json")) {
-      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }), 200, CACHE.manifest);
+      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }), 200, CACHE.manifest, CACHE.manifestClient);
     }
     // Settings page (Nuvio opens {addon}/configure).
     if (parts.length === 1 && parts[0] === "configure") {
@@ -889,7 +889,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // Home rows for the settings page (public/setup.html).
     if (parts.length === 2 && parts[0] === "_cbx" && parts[1] === "homerows.json") {
       const rows = HOME_CATALOGS.map((c) => ({ id: c.id.replace(/^cbx-/, ""), name: c.name, nameEn: catalogNameEn(c), type: c.type, kind: c.kind, genreFilter: rowHasGenreFilter(c) }));
-      return json({ version: ADDON_VERSION, rows }, 200, CACHE.manifest);
+      return json({ version: ADDON_VERSION, rows }, 200, CACHE.manifest, CACHE.manifestClient);
     }
 
     if (parts[0] === "_cbx") {

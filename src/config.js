@@ -646,6 +646,9 @@ export const SECTION_SEARCH = {
 
 export const CACHE = {
   manifest: 3600,
+  // Apps keep the manifest only briefly, so a new version (and new rows)
+  // shows up within minutes instead of an hour.
+  manifestClient: 300,
   catalog: 1800,
   // Complete search answers: the same words are searched again and again.
   search: 1800,

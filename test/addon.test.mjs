@@ -128,7 +128,7 @@ test("every response has CORS and correct caching; OPTIONS works", async () => {
   const addon = createAddon(fakeUpstream());
   const { res } = await get(addon, "/manifest.json");
   assert.equal(res.headers.get("access-control-allow-origin"), "*");
-  assert.match(res.headers.get("cache-control"), /max-age=3600/);
+  assert.match(res.headers.get("cache-control"), /^public, max-age=300, s-maxage=3600$/);
   const opt = await addon.handle(new Request("https://x.dev/manifest.json", { method: "OPTIONS" }));
   assert.equal(opt.status, 204);
   assert.equal(opt.headers.get("access-control-allow-origin"), "*");
