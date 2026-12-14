@@ -5,7 +5,7 @@ import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
 import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
 import { applyFranchise, FRANCHISE, franchiseOf, presentMeta } from "./extras.js";
-import { addUpcomingEpisodes, applySeasons } from "./enrich-meta.js";
+import { addTmdbSeasons, addUpcomingEpisodes, applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
 import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
 import { useProviderAssets } from "./providers.js";
@@ -822,11 +822,21 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           const ex = meta?.app_extras || {};
           const needSeasons = !Array.isArray(ex.seasonsInfo);
           const needUpcoming = ex.upcomingEpisodes === undefined && (needSeasons || ex.nextSeason || ex.nextEpisode);
-          if (type === "series" && cbx && (needSeasons || needUpcoming)) {
+          // Page stored before 3.37.0: the TMDB seasons CinemaBox does not name
+          // outside Iraq are added from the stored TMDB record at once (no
+          // CinemaBox request), not only after the rebuild that follows.
+          const needTmdbSeasons = ex.tmdbSeasonEpisodes === undefined;
+          if (type === "series" && cbx && (needSeasons || needUpcoming || needTmdbSeasons)) {
             const enriched = await store.get(enrichKey("series", cbx)).catch(() => null);
             if (enriched) {
+              if (needTmdbSeasons && Array.isArray(meta.videos)) {
+                meta.videos = meta.videos.filter((v) => !v?.upcoming).map((v) => ({ ...v }));
+                addTmdbSeasons(meta, enriched, { cbxName: meta.name || "" });
+                meta.app_extras = { ...(meta.app_extras || {}), upcomingEpisodes: undefined };
+                addUpcomingEpisodes(meta, enriched);
+              }
               if (needSeasons) applySeasons(meta, enriched);
-              if (needUpcoming) {
+              if (needUpcoming && !needTmdbSeasons) {
                 meta.videos = Array.isArray(meta.videos) ? meta.videos.map((v) => ({ ...v })) : meta.videos;
                 if (!addUpcomingEpisodes(meta, enriched)) meta.app_extras = { ...(meta.app_extras || {}), upcomingEpisodes: 0 };
               }

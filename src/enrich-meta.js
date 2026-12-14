@@ -306,9 +306,9 @@ export function addTmdbSeasons(meta, record, { cbxName = "", now = Date.now() } 
       added.push(video);
     }
   }
+  meta.app_extras = { ...(meta.app_extras || {}), tmdbSeasonEpisodes: added.length };
   if (!added.length) return 0;
   meta.videos = [...meta.videos, ...added].sort((a, b) => (Number(a.season) || 0) - (Number(b.season) || 0) || (Number(a.episode) || 0) - (Number(b.episode) || 0));
-  meta.app_extras = { ...(meta.app_extras || {}), tmdbSeasonEpisodes: added.length };
   return added.length;
 }
 
