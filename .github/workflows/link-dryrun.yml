@@ -22,4 +22,4 @@ jobs:
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           IDS: ${{ inputs.ids }}
-        run: node scripts/link-dryrun.mjs $IDS
+        run: if [ "$IDS" = "debug" ]; then node scripts/link-debug.mjs; else node scripts/link-dryrun.mjs $IDS; fi
