@@ -188,7 +188,12 @@ test("5. series with several seasons: seasons and episodes from the enrichment, 
   const { body } = await get("/meta/series/cbx_21315.json");
   assert.deepEqual(validateMetaResponse(body, "series", "cbx_21315"), []);
   const m = body.meta;
-  assert.equal(m.videos.length, 17, "only the episodes CinemaBox has (7 + 10)");
+  // CinemaBox names seasons 1 and 2 outside Iraq; TMDB lists 5 aired seasons:
+  // seasons 3-5 come from TMDB (the plugin opens them by number on CinemaBox).
+  assert.equal(m.videos.filter((v) => v.season <= 2).length, 17, "the episodes CinemaBox has (7 + 10)");
+  assert.deepEqual([...new Set(m.videos.map((v) => v.season))], [1, 2, 3, 4, 5]);
+  assert.equal(m.app_extras.tmdbSeasonEpisodes, m.videos.length - 17);
+  assert.equal(m.videos.find((v) => v.season === 5 && v.episode === 1).id, "cbx_21315:5:1");
   const s1e1 = m.videos.find((v) => v.season === 1 && v.episode === 1);
   assert.equal(s1e1.id, "cbx_21315:1:1");
   assert.equal(s1e1.title, "S1 Title 1");

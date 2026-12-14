@@ -13,7 +13,7 @@ export const DATA_VERSION = "3.12.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
 // bumping it rebuilds series pages as they are opened, catalogs and movie
 // pages keep their cached copies.
-export const SERIES_META_VERSION = "3.34.0";
+export const SERIES_META_VERSION = "3.37.0";
 // Film pages built before 3.22.0 have no franchise: rebuilt after the answer.
 export const MOVIE_META_VERSION = "3.22.4";
 export const metaVersion = (type) => (type === "series" ? `${DATA_VERSION}+s${SERIES_META_VERSION}` : `${DATA_VERSION}+m${MOVIE_META_VERSION}`);
