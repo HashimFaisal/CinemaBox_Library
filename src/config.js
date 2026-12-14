@@ -4,7 +4,7 @@
 
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 
-export const ADDON_VERSION = "3.39.0";
+export const ADDON_VERSION = "3.39.1";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
