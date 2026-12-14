@@ -1,0 +1,32 @@
+name: Iraqi season sync
+
+# CinemaBox lists the seasons of a series only to Iraqi networks, so this job
+# runs on a self-hosted runner in Iraq (label "iraq"), e.g. a home computer.
+# It is skipped unless the repository variable IRAQ_RUNNER is "true".
+# README: "مزامنة المواسم من العراق".
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "all = every series, wanted = only series waiting for a list"
+        default: all
+        type: choice
+        options: [all, wanted]
+
+concurrency:
+  group: iraq-season-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: vars.IRAQ_RUNNER == 'true'
+    runs-on: [self-hosted, iraq]
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Sync season lists
+        run: node scripts/iraq-season-sync.mjs ${{ github.event.inputs.mode == 'wanted' && '--wanted' || '' }}

@@ -31,7 +31,8 @@ import { createOmdb } from "./omdb.js";
 import { cinemetaRating } from "./imdbrating.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
-import { episodesBatch, nextSyncBatch, probeDirection, reportSeasons, seasonsKey } from "./seasons.js";
+import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
+import { createSeasonLedger, KNOWN_MAX } from "./seasonledger.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
 import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 import { isRecordKey, recordStore } from "./records.js";
@@ -129,6 +130,8 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
 const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 
 // Edge copy of a title page (meta route, metastore.js).
+// Movies, and series with at least one episode CinemaBox has (not a coming one).
+export const hasPlayable = (meta) => meta?.type !== "series" || (Array.isArray(meta.videos) && meta.videos.some((v) => !v?.upcoming && v?.available !== false));
 export const metaKeepKey = (type, id) => `mk:${type}:${id}`;
 
 
@@ -172,7 +175,11 @@ function stripJson(segment) {
 // Internal endpoints used to split series loading over several invocations:
 //   /_cbx/probe/{showId}/{startSeasonId}/{dir}.json   (dir = 1 | -1)
 //   /_cbx/episodes/{seasonId,seasonId,...}.json
-//   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (from the CinemaBox plugin)
+//   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (CinemaBox's season list
+//                                    read in Iraq: CinemaBox plugin, iraq-season-sync)
+//   /_cbx/seasons/known/{showId,...}.json  known season ids of up to 500 series
+//   /_cbx/seasons/status.json        season ledger summary (seasonledger.js)
+//   /_cbx/seasons/wanted.json?limit=N  series opened whose list is not confirmed from Iraq
 //   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
 //   /_cbx/sync/next.json?total=N  (which series the plugin should read next)
 //   /_cbx/index/{type}/{key}.json?seg=0,1&force=1  catalog index (catindex.js)
@@ -245,10 +252,10 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // The plugin uses them to open seasons CinemaBox hides outside Iraq
       // (title opened from a global catalog by IMDb/TMDB id), and sends a new
       // report only when CinemaBox lists a season missing here.
-      const stored = await store.get(seasonsKey(ref.cbx)).catch(() => null);
-      if (Array.isArray(stored?.seasons) && stored.seasons.length) {
-        body.seasons = stored.seasons.map((s) => Number(s.id)).filter((n) => Number.isInteger(n) && n > 0);
-        if (stored.reported) body.reported = true;
+      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb));
+      if (known.ids.length) {
+        body.seasons = known.ids;
+        if (known.reported) body.reported = true;
       }
     }
     return json(body, 200, 0);
@@ -383,7 +390,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const result = await reportSeasons(client, store, showId, ids);
+    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb) });
     if (result.added > 0) {
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
@@ -400,6 +407,21 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       }
     }
     return json(result, 200, 0);
+  }
+  if (parts[1] === "seasons" && parts.length === 4 && parts[2] === "known") {
+    const ids = stripJson(parts[3]).split(",").map(Number);
+    if (!ids.length || ids.length > KNOWN_MAX || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+    const ledger = createSeasonLedger(store.indexDb);
+    if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
+    return json({ shows: await ledger.knownMany(ids) }, 200, 0);
+  }
+  if (parts[1] === "seasons" && parts.length === 3) {
+    const what = stripJson(parts[2]);
+    const ledger = createSeasonLedger(store.indexDb);
+    if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
+    if (what === "status") return json({ version: ADDON_VERSION, ledger: await ledger.status() }, 200, 0);
+    if (what === "wanted") return json({ ids: await ledger.wanted(Number(searchParams.get("limit")) || 200) }, 200, 0);
+    return null;
   }
   if (parts[1] === "sync" && parts.length === 3 && stripJson(parts[2]) === "next") {
     const total = Number(searchParams.get("total"));
@@ -749,7 +771,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         edgeGet: (type, id) => edge.get(metaKeepKey(type, id)).catch(() => null),
         edgePut: (type, id, record, cbx) => edge.put(metaKeepKey(type, id), { ...record, cbx }, META_STORE.edge).catch(() => {}),
         storeGet: (type, cbx) => (metaStore ? metaStore.get(type, cbx, Date.now(), background) : null),
-        usable: (r) => Boolean(r?.meta) && r.s === metaSources && Date.now() < keepUntil(r),
+        // A stored series page without a playable episode is not answered once
+        // it is due for a refresh: it is built again now (3.34.0), so a series
+        // listed before its episodes were uploaded does not stay empty.
+        usable: (r) => Boolean(r?.meta) && r.s === metaSources && Date.now() < keepUntil(r) && (hasPlayable(r.meta) || (r.v === metaVersion(r.meta.type) && Date.now() < freshUntil(r))),
         async showOf(type, parsed) {
           if (parsed.kind === "cbx") return { id: parsed.value };
           // Universal id (from this library's catalogs, or from another source
