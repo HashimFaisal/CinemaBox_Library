@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { API_BASES, UPSTREAM_HEADERS } from "../src/config.js";
+import { API_BASES, GENRE_GAP, UPSTREAM_HEADERS, cardHasGenre } from "../src/config.js";
 import { upstreamType } from "../src/mappers.js";
 import { WORLD_CATEGORY, WORLD_SECTIONS, assignWorld, worldGenres } from "../src/worldsections.js";
 
@@ -21,12 +21,12 @@ const PAGE = 100;
 const MAX_PAGES = Number(process.env.CBX_WORLD_MAX_PAGES || 400);
 const PARALLEL = 6;
 
-async function get(query, tries = 4) {
+async function get(query, tries = 4, pathname = "search") {
   let last = "";
   for (let i = 0; i < tries; i++) {
     for (const base of API_BASES) {
       try {
-        const res = await fetch(`${base}/search?${new URLSearchParams(query)}`, { headers: UPSTREAM_HEADERS, signal: AbortSignal.timeout(20000) });
+        const res = await fetch(`${base}/${pathname}${query ? `?${new URLSearchParams(query)}` : ""}`, { headers: UPSTREAM_HEADERS, signal: AbortSignal.timeout(20000) });
         if (res.ok) return await res.json();
         last = `HTTP ${res.status}`;
       } catch (e) {
@@ -35,7 +35,38 @@ async function get(query, tries = 4) {
     }
     await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
   }
-  throw new Error(`CinemaBox search ${JSON.stringify(query)}: ${last}`);
+  throw new Error(`CinemaBox ${pathname} ${JSON.stringify(query)}: ${last}`);
+}
+
+// CinemaBox's genre filter misses the titles added after about id 39430
+// (config.js GENRE_GAP): a new title is in no genre list, but its details
+// carry its genres ("ترقب", "رعب"). Those titles (and every title found in
+// no genre list) are placed from their details, so a new movie or series
+// goes to its own section on the next daily build, not to "more".
+export function detailGenres(type, post) {
+  const card = { genres: Array.isArray(post?.genres) ? post.genres : [] };
+  return worldGenres(type).filter((g) => cardHasGenre(card, g));
+}
+
+async function addDetailGenres(type, order, genreIds) {
+  const listed = new Set();
+  for (const ids of Object.values(genreIds)) for (const id of ids) listed.add(id);
+  const todo = order.filter((id) => !listed.has(id) || id > GENRE_GAP.fromId);
+  let placed = 0;
+  let failed = 0;
+  for (let i = 0; i < todo.length; i += PARALLEL * 2) {
+    await Promise.all(todo.slice(i, i + PARALLEL * 2).map(async (id) => {
+      const body = await get(null, 3, `shows/shows/dynamic/${id}`).catch(() => null);
+      if (!body?.post_info) { failed++; return; }
+      const genres = detailGenres(type, body.post_info);
+      for (const g of genres) {
+        if (!genreIds[g]) genreIds[g] = new Set();
+        genreIds[g].add(id);
+      }
+      if (genres.length) placed++;
+    }));
+  }
+  console.log(`  details read for ${todo.length} titles (new or in no genre list): ${placed} with a section genre, ${failed} unread`);
 }
 
 // Every id of one list, in CinemaBox's order. Pages are read in waves; the
@@ -77,6 +108,7 @@ async function main() {
       genreIds[g] = new Set(await readList(type, cat, g));
       console.log(`  ${g}: ${genreIds[g].size}`);
     }
+    await addDetailGenres(type, order, genreIds);
     const sections = assignWorld(type, order, genreIds);
     const t = type === "series" ? "s" : "m";
     for (const s of WORLD_SECTIONS[type]) {

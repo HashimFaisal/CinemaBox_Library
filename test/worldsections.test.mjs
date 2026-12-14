@@ -36,3 +36,11 @@ test("world sections: one home row and one Discover option per section", () => {
     assert.ok(!HOME_CATALOGS.some((c) => c.id === old), `${old} removed`);
   }
 });
+
+test("world sections: new titles (in no CinemaBox genre list) are placed from their details", async () => {
+  const { detailGenres } = await import("../scripts/build-world.mjs");
+  assert.deepEqual(detailGenres("movie", { genres: ["ترقب", "رعب"] }), ["Thriller", "Horror"]);
+  assert.equal(worldSectionOf("movie", detailGenres("movie", { genres: ["ترقب", "رعب"] })), "horror");
+  assert.equal(worldSectionOf("series", detailGenres("series", { genres: ["جريمة", "دراما"] })), "crime");
+  assert.equal(worldSectionOf("movie", detailGenres("movie", { genres: [] })), "more");
+});
