@@ -31,7 +31,7 @@ test("manifest: list rows only with TMDB; the catalog id is found as a list", ()
   const config = parseConfigSegment(configSegment({ lists: [{ id: 9, name: "قائمتي" }] }));
   const withTmdb = buildManifest("", { imdb: true, config });
   const row = withTmdb.catalogs.find((c) => c.id === "cbx-tl-9");
-  assert.deepEqual(row, { type: "movie", id: "cbx-tl-9", name: "قائمتي", extra: [{ name: "skip", isRequired: false }] });
+  assert.deepEqual(row, { type: "movie", id: "cbx-tl-9", name: "قائمتي", extra: [{ name: "skip", isRequired: false }], pageSize: 50 });
   assert.equal(buildManifest("", { imdb: false, config }).catalogs.some((c) => c.id === "cbx-tl-9"), false);
   assert.deepEqual(findCatalog("movie", "cbx-tl-9"), { kind: "tmdblist", def: { id: "cbx-tl-9", type: "movie", listId: 9 } });
   assert.equal(findCatalog("series", "cbx-tl-9"), null);

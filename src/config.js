@@ -2,7 +2,7 @@
 // Every section / category / genre / collection id below was verified against the
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
-export const ADDON_VERSION = "3.37.0";
+export const ADDON_VERSION = "3.38.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -69,6 +69,10 @@ export const MAX_COLLECTION_PAGES = 6;
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
+// Global card store (cardstore.js, D1). A card younger than freshS is answered
+// as it is; an older one is answered too and read again after the answer.
+// A removed title is checked again after goneFreshS.
+export const CARD_STORE = { freshS: 3 * 24 * 3600, goneFreshS: 24 * 3600 };
 // Format of the card records (edge cache of /_cbx/cards, see edgeCacheKey).
 export const CARD_FORMAT = 1;
 // Search waits at most this long for the cards (details) of its results; after
@@ -683,6 +687,8 @@ export const CACHE = {
   // Card batches (details of up to CARD_BATCH titles). Release dates, genres
   // and images rarely change, and index builds read thousands of them: 3 days.
   cards: 3 * 24 * 3600,
+  // Card batch answered partly from old stored cards (being read again).
+  cardsStale: 3600,
   // Movie details read by a card batch, kept at the edge (same data center) so a
   // movie opened from a row is answered without waiting for CinemaBox. Same
   // lifetime as the card batch that read them.

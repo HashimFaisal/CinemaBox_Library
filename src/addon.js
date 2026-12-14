@@ -11,7 +11,7 @@ import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
 import { useProviderAssets } from "./providers.js";
 import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
-import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { CALENDAR_ROWS, calendarDays, calendarEntry } from "./calendar.js";
 import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer, withoutHidden } from "./tonight.js";
@@ -34,6 +34,7 @@ import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { createSeasonLedger, KNOWN_MAX } from "./seasonledger.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
+import { createCardStore } from "./cardstore.js";
 import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 import { isRecordKey, recordStore } from "./records.js";
 import { backfillStep } from "./backfill.js";
@@ -108,6 +109,10 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
   // Row names in English (settings "ln": "en", i18n.js); custom lists keep
   // the name the user gave them.
   if (config.lang === "en") for (const c of catalogs) c.name = catalogNameEn(c) || c.name;
+  // Nuvio extension: titles per page. Apps that step skip by a fixed amount
+  // (100 by default in some Nuvio TV builds) would otherwise jump over half of
+  // every 50-title page.
+  for (const c of catalogs) if (c.extra?.some((e) => e.name === "skip")) c.pageSize = PAGE_SIZE;
 
   const manifest = {
     id: "tv.hashimfaisal.cinemabox.library",
@@ -445,12 +450,27 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const keep = edge.kind === "kv" ? null : (id, details) => {
       if (addonType(details?.post_info?.type) === "movie") kept.push(edge.put(movieDetailsKey(id), details, CACHE.movieDetails));
     };
-    const result = await cardsBatch(client, ids, { keep });
+    // Global card store (cardstore.js): stored cards are answered at once,
+    // only titles never read wait for CinemaBox; old cards are read again
+    // after the answer.
+    const cardStore = createCardStore(store.indexDb);
+    const stored = cardStore ? await cardStore.getMany(ids).catch(() => new Map()) : new Map();
+    const missing = ids.filter((id) => !stored.has(id));
+    const stale = ids.filter((id) => stored.has(id) && !stored.get(id).fresh);
+    const result = missing.length ? await cardsBatch(client, missing, { keep }) : { cards: {}, complete: true };
+    const fetched = { ...result.cards };
+    for (const [id, entry] of stored) if (!(id in result.cards)) result.cards[id] = entry.card;
+    const saves = [Promise.all(kept)];
+    if (cardStore && Object.keys(fetched).length) saves.push(cardStore.putMany(fetched));
+    if (cardStore && stale.length) {
+      saves.push(cardsBatch(client, stale, { keep: null }).then((again) => (Object.keys(again.cards).length ? cardStore.putMany(again.cards) : 0)));
+    }
     // Saved after the answer when possible (the batch does not wait for it).
-    const saving = Promise.all(kept).catch(() => {});
+    const saving = Promise.all(saves).catch(() => {});
     if (background) background(saving);
     else await saving;
-    return json(result, 200, result.complete ? CACHE.cards : 0);
+    result.complete = ids.every((id) => id in result.cards);
+    return json(result, 200, result.complete ? (stale.length ? CACHE.cardsStale : CACHE.cards) : 0);
   }
   if (parts[1] === "episodes" && parts.length === 3) {
     const ids = stripJson(parts[2]).split(",").map(Number);
@@ -733,7 +753,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const excludeNow = () => {
       if (!hidingDefs.length) return Promise.resolve(null);
       // Never a page with the hidden titles in it: a failure is an error.
-      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background }).catch(() => { throw new HiddenUnavailable(); });
+      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb) }).catch(() => { throw new HiddenUnavailable(); });
       return excluded;
     };
 
@@ -933,7 +953,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       // Release calendar (public/calendar.html, calendar.js).
       if (p[1] === "calendar.json" && p.length === 2) {
         const exclude = await excludeNow();
-        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
+        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
         const metas = [];
         const seen = new Set();
         for (const r of rows) for (const m of r?.metas || []) if (m?.type === "series" && !seen.has(m.id)) { seen.add(m.id); metas.push(m); }
@@ -1017,7 +1037,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const exclude = await excludeNow();
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
