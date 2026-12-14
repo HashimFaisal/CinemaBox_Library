@@ -9,6 +9,11 @@ name: Link titles in the identity registry
 on:
   schedule:
     - cron: "17 */2 * * *"
+    # Daily bulk pass over the whole library (list "all"), bounded by the
+    # Cloudflare free-plan D1 write limit (100,000 rows a day): about 10,000
+    # titles a day until every CinemaBox title has been checked, then it keeps
+    # re-checking unlinked titles (BACKFILL.noneDays) and new linker rules.
+    - cron: "35 0 * * *"
   workflow_dispatch:
     inputs:
       base:
@@ -45,7 +50,7 @@ jobs:
         env:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
-          CBX_BACKFILL_BUDGET: ${{ inputs.budget || '600' }}
-          CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,home,popular,full' }}
-          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || '20' }}
+          CBX_BACKFILL_BUDGET: ${{ inputs.budget || (github.event.schedule == '35 0 * * *' && '10000') || '600' }}
+          CBX_BACKFILL_MODES: ${{ inputs.modes || (github.event.schedule == '35 0 * * *' && 'recent,full') || 'recent,home,popular,full' }}
+          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || (github.event.schedule == '35 0 * * *' && '300') || '20' }}
         run: node scripts/registry-backfill.mjs
