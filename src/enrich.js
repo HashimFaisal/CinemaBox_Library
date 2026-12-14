@@ -485,7 +485,7 @@ export async function publishLink(registry, type, cbxId, record, title = "") {
   return registry.publish(type, cbxId, linkOf(record), { rank: copyRank(title, record?.none ? null : record?.originalLanguageCode) });
 }
 
-function castFromDetails(details) {
+export function castFromDetails(details) {
   const out = [];
   for (const section of Array.isArray(details?.sections) ? details.sections : []) {
     for (const card of Array.isArray(section?.data) ? section.data : []) {
