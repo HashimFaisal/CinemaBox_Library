@@ -23,6 +23,10 @@ on:
         description: recent,home,popular,full (any of them, in order)
         default: recent,home,popular,full
         required: true
+      minutes:
+        description: Minutes of linking in this run (at most 340)
+        default: "20"
+        required: true
 
 concurrency:
   group: registry-backfill
@@ -31,7 +35,7 @@ concurrency:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,4 +47,5 @@ jobs:
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
           CBX_BACKFILL_BUDGET: ${{ inputs.budget || '600' }}
           CBX_BACKFILL_MODES: ${{ inputs.modes || 'recent,home,popular,full' }}
+          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || '20' }}
         run: node scripts/registry-backfill.mjs
