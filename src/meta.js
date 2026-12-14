@@ -2,6 +2,7 @@ import { CACHE } from "./config.js";
 import { NotFoundError } from "./cinemabox.js";
 import { applyImdbPoster, buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
 import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
+import { createSeasonLedger } from "./seasonledger.js";
 import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
 import { withDatasetRating } from "./imdbdata.js";
@@ -154,10 +155,16 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   if (!toMeta(details, "series", [])) throw new NotFoundError("type_mismatch");
 
   const extra = enrichment ? enrichment(showId, "series", details) : null;
-  const discovery = await discoverSeasons(client, store, showId, details, { fanout });
-  // Seasons found only by probing may miss seasons added years later: ask the
-  // plugin (next time it runs on the user's device) to read this series first.
-  if (discovery.source === "probed" && client.remaining() > 4) await markWanted(store, showId);
+  const ledger = createSeasonLedger(store?.indexDb);
+  const discovery = await discoverSeasons(client, store, showId, details, { fanout, ledger });
+  // Seasons found only by probing may miss seasons added years later (their
+  // ids are far from the first season's): the Iraqi sync
+  // (scripts/iraq-season-sync.mjs, /_cbx/seasons/wanted.json) reads this
+  // series first.
+  if (!discovery.confirmed) {
+    if (ledger) await ledger.opened(showId).catch(() => {});
+    else if (client.remaining() > 4) await markWanted(store, showId);
+  }
   const { seasonEpisodes, complete: episodesComplete, firstError } = await loadEpisodes(client, discovery.seasons, { fanout });
   // If every season request failed the episode list is unknown: report an error
   // instead of returning a series with no episodes.
@@ -180,5 +187,12 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   const imdbId = meta.imdb_id || (/^tt[0-9]{5,}$/.test(publicId) ? publicId : "");
   const [posterKnown] = await Promise.all([imdbPoster(meta, imdbId, posterCheck), imdbRatingFallback(meta, record, "series", imdbId, ratingCheck)]);
   if (hasScheduledVideos(meta, record)) meta.behaviorHints = { ...(meta.behaviorHints || {}), hasScheduledVideos: true };
-  return { meta, complete: discovery.complete && episodesComplete && !pending && posterKnown, hints: storeHints(record) };
+  // A series page without one episode CinemaBox already has (the series was
+  // listed before its episodes were uploaded, or every season answered empty)
+  // is never a finished page: it is built again on the next open instead of
+  // being kept for days (3.34.0: 25 of 400 series pages checked were empty
+  // while CinemaBox had their episodes).
+  const playable = (meta.videos || []).some((v) => !v?.upcoming && v?.available !== false);
+  const hints = { ...(storeHints(record) || {}), seasonsConfirmed: Boolean(discovery.confirmed) };
+  return { meta, complete: playable && discovery.complete && episodesComplete && !pending && posterKnown, hints };
 }

@@ -710,8 +710,14 @@ test("a reported season list (from Iraq) is verified, kept long and stops probin
   assert.equal(r.body.added, 3); // 25465 (current), 5000, 900
   assert.equal(r.body.rejected, 1); // 777 belongs to another show
   assert.equal(r.body.pending, 0);
+  // 3.34.0: a list with a foreign id is not CinemaBox's own list: its
+  // verified seasons are kept, but it does not count as confirmed.
+  assert.equal(r.body.complete, false);
+  const again = await get(addon, "/_cbx/report/43292/25465,5000,900.json");
+  assert.equal(again.body.complete, true);
   const entry = store.map.get("seasons2:43292");
   assert.ok(entry.expires - Date.now() > 20 * 24 * 3600 * 1000, "reported seasons are kept ~30 days");
+  assert.equal(JSON.parse(entry.value).reported, true);
   up.calls.length = 0;
   const { body } = await get(addon, "/meta/series/cbx_43292.json");
   assert.deepEqual([...new Set(body.meta.videos.map((v) => v.season))], [1, 2, 3]);

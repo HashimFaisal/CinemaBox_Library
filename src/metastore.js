@@ -38,6 +38,8 @@ export const META_STORE = {
   staleStatus: 6 * 3600,
   staleStatusDays: 30,
   incomplete: 10 * 60,
+  // Series whose season list was not confirmed from Iraq (seasons.js).
+  unconfirmedSeasons: 24 * 3600,
   settleMovieDays: 180,
   settleSeriesDays: 90,
   frozenAgeDays: 730,
@@ -101,6 +103,9 @@ export function freshFor(type, meta, complete, now = Date.now(), hints = null, r
       ttl = Math.min(ttl, Math.max(META_STORE.minTtl, until));
     }
   }
+  // Seasons found by probing only (not CinemaBox's list read in Iraq): a
+  // season uploaded later may be missing, so the page is checked daily.
+  if (type === "series" && hints?.seasonsConfirmed === false) ttl = Math.min(ttl, META_STORE.unconfirmedSeasons);
   const status = String(hints?.status || "").trim().toLowerCase();
   const first = firstRelease(type, meta, hints);
   if (PRE_RELEASE.has(status) && first != null && first <= now && now - first <= META_STORE.staleStatusDays * DAY) {
