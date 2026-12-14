@@ -707,6 +707,8 @@ export const ENRICH = {
   omdbMaxSeasons: 6,
   // TMDB search candidates whose details/credits are compared.
   maxCandidates: 3,
+  // TMDB results whose alternative titles are compared (linker.js).
+  altTitleCandidates: 3,
   // Season pages (episode names / air dates) fetched per enrichment.
   maxSeasons: 15,
   castLimit: 30,
