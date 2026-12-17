@@ -14,6 +14,11 @@ const SERIES_GENRES = [
   ["News", 10763], ["Reality", 10764], ["Sci-Fi & Fantasy", 10765], ["Soap", 10766],
   ["Talk", 10767], ["War & Politics", 10768], ["Western", 37],
 ];
+export const NUVIO_REGIONS = [
+  ["Iraq", "IQ"], ["United States", "US"], ["United Kingdom", "GB"],
+  ["Saudi Arabia", "SA"], ["United Arab Emirates", "AE"], ["Turkey", "TR"],
+];
+export const DEFAULT_NUVIO_REGION = "IQ";
 const LANGUAGES = [
   ["English", "en"], ["Spanish", "es"], ["French", "fr"], ["German", "de"],
   ["Italian", "it"], ["Portuguese", "pt"], ["Korean", "ko"], ["Japanese", "ja"],
