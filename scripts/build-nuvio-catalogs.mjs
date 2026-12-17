@@ -247,7 +247,6 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
   // Ordinary shelves start with released titles; future releases stay in the
   // dedicated upcoming / returning shelves.
   if (!["new-and-upcoming-movies", "new-and-returning-series"].includes(id)) {
-    const today = dateOnly(now);
     hits = hits.filter((hit) => !hit.releaseDate || hit.releaseDate <= today);
   }
   return rankNuvioHits(hits);
