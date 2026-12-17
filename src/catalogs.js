@@ -654,8 +654,10 @@ async function orderedRow(store, def, kind, extra, ctx) {
   } else if (kind === "discover") {
     const options = discoverOptions(def.id);
     const option = extra.genre ? options.find((o) => o.label === extra.genre) : (def.nuvio ? null : options[0]);
-    if (def.nuvio) src = { key: def.key, filter: option?.filter || {} };
-    else if (option?.kind === "provider") src = { key: option.key, filter: option.filter || {} };
+    if (def.nuvio) {
+      if (extra.search || (extra.genre && !option)) return null;
+      src = { key: def.key, filter: option?.filter || {} };
+    } else if (option?.kind === "provider") src = { key: option.key, filter: option.filter || {} };
     else if (option?.kind === "list" && !option.params?.strict) src = { type: def.type, params: option.params };
   }
   if (!src) return null;
