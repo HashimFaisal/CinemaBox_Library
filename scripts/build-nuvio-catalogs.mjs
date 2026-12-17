@@ -93,9 +93,21 @@ async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) 
   for (let page = 1; page <= limit; page++) {
     const body = await tmdb.get(endpoint, { ...params, page });
     const results = Array.isArray(body?.results) ? body.results : [];
+    let pageMapped = 0;
     for (const result of results) {
       const hit = asHit(result, kind, map);
-      if (hit) hits.push(hit);
+      if (hit) {
+        hits.push(hit);
+        pageMapped++;
+      }
+    }
+    // Diagnostic-only visibility for the upcoming-movies discovery window.
+    // This does not change filtering, ranking, pagination, or catalog output.
+    if (kind === "movie" && endpoint === "discover/movie" && params["release_date.gte"] && params["release_date.lte"]) {
+      const rawIds = results.map((result) => Number(result?.id)).filter((id) => Number.isInteger(id) && id > 0);
+      console.log(
+        `[nuvio-diagnostic] upcoming-movies page=${page} raw_results=${results.length} raw_ids=${rawIds.length} mapped=${pageMapped} unmatched=${rawIds.length - pageMapped} total_results=${Number(body?.total_results) || 0} total_pages=${Number(body?.total_pages) || 0}`,
+      );
     }
     const total = Number(body?.total_pages) || 0;
     if (!results.length || (total && page >= total)) break;
