@@ -58,7 +58,7 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   const trending = rows.find((c) => c.id === "trending-movies");
   assert.deepEqual(trending.extra.map((e) => e.name), ["skip"]);
   const popular = rows.find((c) => c.id === "popular-movies");
-  assert.deepEqual(popular.extra.map((e) => e.name), ["search", "genre", "skip"]);
+  assert.deepEqual(popular.extra.map((e) => e.name), ["search", "skip", "genre"]);
   assert.equal(popular.extra.find((e) => e.name === "genre").isRequired, false);
   const year = rows.find((c) => c.id === "movies-by-year");
   assert.ok(year.extra.find((e) => e.name === "genre").options.includes("1990"));
