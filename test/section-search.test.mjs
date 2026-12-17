@@ -78,6 +78,13 @@ test("manifest: the search screen is one flat list (no search extra on home rows
   for (const def of HOME_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id && x.type === def.type);
     assert.ok(c, def.id);
+    if (def.nuvio) {
+      const options = discoverOptions(def.id);
+      assert.deepEqual(c.extra.map((e) => e.name), [...(def.search ? ["search"] : []), "skip", ...(options.length ? ["genre"] : [])], def.id);
+      assert.ok(c.extra.every((e) => e.isRequired === false), def.id);
+      if (options.length) assert.deepEqual(c.extra.find((e) => e.name === "genre").options, options.map((o) => o.label), def.id);
+      continue;
+    }
     assert.equal(c.extra.some((e) => e.name === "search"), false, def.id);
     const tail = [{ name: "skip", isRequired: false }];
     if (def.kind === "tonight") {
