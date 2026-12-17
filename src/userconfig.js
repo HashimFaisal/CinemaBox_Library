@@ -18,13 +18,14 @@
 //   my  "قائمتي": the website watchlist as a home row, "m123-s456" (mylist.js)
 
 import { HOME_CATALOGS } from "./config.js";
+import { DEFAULT_NUVIO_REGION, NUVIO_REGIONS } from "./nuvio-catalogs.js";
 import { normalizeLists } from "./tmdblists.js";
 import { myListToken, normalizeMyList } from "./mylist.js";
 
 const SHORT = (id) => String(id).replace(/^cbx-/, "");
 const known = new Set(HOME_CATALOGS.map((c) => SHORT(c.id)));
 export const CONFIG_PREFIX = "cfg_";
-export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] });
+export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [], region: DEFAULT_NUVIO_REGION });
 
 function b64urlDecode(s) {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
@@ -41,6 +42,12 @@ function b64urlEncode(text) {
 
 const ids = (list) => [...new Set((Array.isArray(list) ? list : []).map(SHORT).filter((id) => known.has(id)))];
 
+const regionCodes = new Set(NUVIO_REGIONS.map(([, code]) => code));
+const normalizeRegion = (value) => {
+  const code = String(value || DEFAULT_NUVIO_REGION).trim().toUpperCase();
+  return regionCodes.has(code) ? code : DEFAULT_NUVIO_REGION;
+};
+
 export function normalizeConfig(raw = {}) {
   const order = ids(raw.o);
   return {
@@ -51,6 +58,7 @@ export function normalizeConfig(raw = {}) {
     lists: normalizeLists(raw.tl),
     lang: raw.ln === "en" ? "en" : "ar",
     myList: normalizeMyList(raw.my),
+    region: normalizeRegion(raw.rg),
   };
 }
 
@@ -79,6 +87,7 @@ export function configSegment(config) {
   if (c.lang === "en") raw.ln = "en";
   const my = myListToken(normalizeMyList((c.myList || []).map((x) => (typeof x === "string" ? x : `${x?.type === "movie" ? "m" : "s"}${x?.id}`))));
   if (my) raw.my = my;
+  if (normalizeRegion(c.region) !== DEFAULT_NUVIO_REGION) raw.rg = normalizeRegion(c.region);
   return `${CONFIG_PREFIX}${b64urlEncode(JSON.stringify(raw))}`;
 }
 

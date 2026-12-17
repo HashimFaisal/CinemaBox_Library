@@ -78,6 +78,13 @@ test("manifest: the search screen is one flat list (no search extra on home rows
   for (const def of HOME_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id && x.type === def.type);
     assert.ok(c, def.id);
+    if (def.nuvio) {
+      const options = discoverOptions(def.id);
+      assert.deepEqual(c.extra.map((e) => e.name), [...(def.search ? ["search"] : []), "skip", ...(options.length ? ["genre"] : [])], def.id);
+      assert.ok(c.extra.every((e) => e.isRequired === false), def.id);
+      if (options.length) assert.deepEqual(c.extra.find((e) => e.name === "genre").options, options.map((o) => o.label), def.id);
+      continue;
+    }
     assert.equal(c.extra.some((e) => e.name === "search"), false, def.id);
     const tail = [{ name: "skip", isRequired: false }];
     if (def.kind === "tonight") {
@@ -190,7 +197,9 @@ test("every home row answers a search (only its own type, cached like a search)"
   const details = { 1: { type: "MOVIE", year: 2025, genres: ["رعب"] }, 2: { type: "SERIES", year: 2025, genres: ["رعب"] } };
   const anyList = new Proxy({}, { get: (_, key) => (String(key).startsWith("MOVIE") ? [item(1, "MOVIE", "Zeta", 2025)] : [item(2, "SERIES", "Zeta", 2025)]) });
   const addon = addonFor(upstream(anyList, details, { 6: [item(1, "MOVIE", "Zeta", 2025)], 19: [item(1, "MOVIE", "Zeta", 2025)] }));
-  for (const def of HOME_CATALOGS) {
+  // Nuvio's own manifest only enables search on Popular Movies and Popular Series;
+  // legacy CinemaBox home-row search is covered by the tests above.
+  for (const def of HOME_CATALOGS.filter((row) => !row.nuvio)) {
     const res = await addon.handle(new Request(`https://x.dev/catalog/${def.type}/${def.id}/search=zeta.json`));
     assert.equal(res.status, 200, def.id);
     const { metas } = await res.json();

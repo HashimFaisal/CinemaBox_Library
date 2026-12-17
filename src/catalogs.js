@@ -367,7 +367,8 @@ async function rowGenreSlice(client, store, def, genre, skip, ctx) {
   return provisional(await liveSlice(client, def.type, params, skip), ctx);
 }
 
-function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
+function homeCatalog(client, store, def, skip, ctx, genreLabel = null, query = "") {
+  if (def.nuvio) return discoverCatalog(client, store, def, genreLabel, skip, ctx, query);
   const genre = rowHasGenreFilter(def) ? rowGenre(def.type, genreLabel) : null;
   if (genre) return rowGenreSlice(client, store, def, genre, skip, ctx);
   if (def.kind === "list") return listSlice(client, store, def.type, def.params, skip, ctx);
@@ -397,7 +398,9 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
       if (found.partial) page.provisional = true;
       return page;
     }
-    return providerSlice(option || def, skip);
+    const source = option || def;
+    const regional = def.regionScoped ? { ...source, key: `pv/nuvio/regions/${ctx.region || "IQ"}/${def.id}` } : source;
+    return providerSlice(regional, skip);
   }
   // Existing CinemaBox browse catalogs default to their first option.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
@@ -653,15 +656,21 @@ export function clearHiddenCache() {
 async function orderedRow(store, def, kind, extra, ctx) {
   let src = null;
   if (kind === "home") {
-    if (rowHasGenreFilter(def) && rowGenre(def.type, extra.genre)) return null;
-    if (def.kind === "provider") src = { key: def.key };
+    if (def.nuvio) {
+      if (extra.search) return null;
+      const options = discoverOptions(def.id);
+      const option = extra.genre ? options.find((o) => o.label === extra.genre) : null;
+      if (extra.genre && !option) return [];
+      src = { key: def.regionScoped ? `pv/nuvio/regions/${ctx.region || "IQ"}/${def.id}` : def.key, filter: option?.filter || {} };
+    } else if (rowHasGenreFilter(def) && rowGenre(def.type, extra.genre)) return null;
+    else if (def.kind === "provider") src = { key: def.key };
     else if (def.kind === "list" && !def.params?.strict) src = { type: def.type, params: def.params };
   } else if (kind === "discover") {
     const options = discoverOptions(def.id);
     const option = extra.genre ? options.find((o) => o.label === extra.genre) : (def.nuvio ? null : options[0]);
     if (def.nuvio) {
       if (extra.search || (extra.genre && !option)) return null;
-      src = { key: def.key, filter: option?.filter || {} };
+      src = { key: def.regionScoped ? `pv/nuvio/regions/${ctx.region || "IQ"}/${def.id}` : def.key, filter: option?.filter || {} };
     } else if (option?.kind === "provider") src = { key: option.key, filter: option.filter || {} };
     else if (option?.kind === "list" && !option.params?.strict) src = { type: def.type, params: option.params };
   }
@@ -823,7 +832,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
-  const rowSearch = found.kind === "home" && String(extra.search || "").trim() !== "";
+  const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
   const kind = rowSearch ? "search" : found.kind;
   let result;
   let searchComplete = true;
@@ -840,7 +849,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
       const got = await sectionSearch(client, store, def, extra.search, at, ctx);
       return { result: got.raw, searchComplete: got.complete };
     }
-    if (kind === "home") return { result: await homeCatalog(client, store, def, at, ctx, extra.genre) };
+    if (kind === "home") return { result: await homeCatalog(client, store, def, at, ctx, extra.genre, extra.search) };
     if (kind === "discover") return { result: await discoverCatalog(client, store, def, extra.genre, at, ctx, extra.search) };
     const got = await searchCatalog(client, store, def, extra.search, at, ctx);
     // Partial or empty search (a source failed): cached seconds, not minutes.

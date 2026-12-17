@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildManifest } from "../src/addon.js";
 import { ADDON_VERSION, DATA_VERSION, DISCOVER_CATALOGS, discoverOptions } from "../src/config.js";
 import { toCatalogItems } from "../src/mappers.js";
-import { NUVIO_CATALOGS, filterNuvioItems } from "../src/nuvio-catalogs.js";
+import { DEFAULT_NUVIO_REGION, NUVIO_CATALOGS, NUVIO_REGIONS, filterNuvioItems } from "../src/nuvio-catalogs.js";
 import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
 import { rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
 
@@ -38,7 +38,15 @@ test("Nuvio catalog options mirror the official genre, year, and language dimens
     "English", "Spanish", "French", "German", "Italian", "Portuguese", "Korean", "Japanese",
     "Chinese", "Hindi", "Arabic", "Turkish", "Russian", "Polish", "Dutch",
   ]);
-  assert.deepEqual(discoverOptions("trending-movies"), []);
+  assert.equal(discoverOptions("trending-movies").length, 19);
+});
+
+test("streaming catalog assets are region-scoped with Iraq as the default", () => {
+  assert.equal(DEFAULT_NUVIO_REGION, "IQ");
+  assert.deepEqual(NUVIO_REGIONS.map(([, code]) => code), ["IQ", "US", "GB", "SA", "AE", "TR"]);
+  for (const id of ["netflix-movies", "netflix-series", "disney-plus-movies", "disney-plus-series", "prime-video-movies", "prime-video-series"]) {
+    assert.equal(NUVIO_CATALOGS.find((c) => c.id === id).regionScoped, true, id);
+  }
 });
 
 test("static catalog filters select only the requested TMDB genre, year, or language", () => {
@@ -57,7 +65,8 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
   assert.equal(rows.length, expectedIds.length);
   const trending = rows.find((c) => c.id === "trending-movies");
-  assert.deepEqual(trending.extra.map((e) => e.name), ["skip"]);
+  assert.deepEqual(trending.extra.map((e) => e.name), ["skip", "genre"]);
+  assert.equal(trending.extra.find((e) => e.name === "genre").isRequired, false);
   const popular = rows.find((c) => c.id === "popular-movies");
   assert.deepEqual(popular.extra.map((e) => e.name), ["search", "skip", "genre"]);
   assert.equal(popular.extra.find((e) => e.name === "genre").isRequired, false);
@@ -69,15 +78,43 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   for (const row of rows) assert.equal(row.pageSize, 50);
 });
 
+test("Nuvio Home row order follows user configuration", () => {
+  const config = { order: ["popular-series", "trending-movies"], hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
+  const manifest = buildManifest("https://example.test", { imdb: true, config });
+  const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
+  assert.deepEqual(rows.slice(0, 2).map((c) => c.id), ["popular-series", "trending-movies"]);
+  const hidden = rows.find((c) => c.id === "popular-movies");
+  assert.equal(hidden.showInHome, false);
+});
+
+test("Nuvio shelves can be hidden from Home without losing their Discover catalog", () => {
+  const config = { order: null, hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
+  const manifest = buildManifest("https://example.test", { imdb: true, config });
+  const popular = manifest.catalogs.filter((c) => c.id === "popular-movies");
+  assert.equal(popular.length, 1);
+  assert.equal(popular[0].showInHome, false);
+  assert.ok(popular[0].extra.some((e) => e.name === "search"));
+  assert.ok(popular[0].extra.some((e) => e.name === "genre"));
+});
+
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.41.1");
-  assert.equal(DATA_VERSION, "3.14.0");
+  assert.equal(ADDON_VERSION, "3.42.1");
+  assert.equal(DATA_VERSION, "3.16.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.equal(row.extra.some((extra) => extra.isRequired === true), false, row.id);
     assert.notEqual(row.showInHome, false, row.id);
   }
+});
+
+
+test("Nuvio shelves are configurable Home rows in official order without duplicate manifest entries", () => {
+  const manifest = buildManifest("https://example.test", { imdb: true });
+  const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
+  assert.deepEqual(rows.map((c) => c.id), expectedIds);
+  assert.equal(new Set(rows.map((c) => c.id)).size, expectedIds.length);
+  for (const row of rows) assert.equal(row.showInHome, undefined, row.id);
 });
 
 test("TMDB backdrop from a static Nuvio row becomes Nuvio background artwork", () => {

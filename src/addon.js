@@ -57,6 +57,15 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
   const homeCatalog = ({ def: c }) => {
     const extra = [];
     const en = config.lang === "en";
+    // Nuvio-native shelves are configurable Home rows and Discover catalogs.
+    // Their optional extras stay identical whichever surface requested them.
+    if (c.nuvio) {
+      if (c.search) extra.push({ name: "search", isRequired: false });
+      extra.push({ name: "skip", isRequired: false });
+      const options = discoverOptions(c.id).map((o) => o.label);
+      if (options.length) extra.push({ name: "genre", isRequired: false, options, optionsLimit: 1 });
+      return { type: c.type, id: c.id, name: c.name, extra };
+    }
     // "ماذا أشاهد الليلة؟": the filter is the user's mood, time and company.
     if (c.kind === "tonight") {
       const options = en ? TONIGHT_OPTIONS_EN : TONIGHT_OPTIONS;
@@ -80,11 +89,13 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     const my = { type: "movie", id: myCatalogId(config.myList), name: config.lang === "en" ? MY_NAME_EN : MY_NAME, extra: [{ name: "skip", isRequired: false }] };
     rows.splice(rows[0]?.id === "cbx-tonight" ? 1 : 0, 0, my);
   }
+  const visibleNuvioHomeIds = new Set(rows.filter((r) => NUVIO_HOME_IDS.has(r.id)).map((r) => r.id));
+  const hiddenNuvioHomeIds = new Set(configuredRows(config).filter((r) => r.hidden && r.def.nuvio).map((r) => r.def.id));
   const catalogs = [
     ...rows,
     // Custom TMDB lists (tmdblists.js), only with TMDB enabled.
     ...(imdb ? (config.lists || []).map((l) => ({ type: "movie", id: listCatalogId(l.id), name: l.name, extra: [{ name: "skip", isRequired: false }] })) : []),
-    ...DISCOVER_CATALOGS.map((c) => {
+    ...DISCOVER_CATALOGS.filter((c) => !visibleNuvioHomeIds.has(c.id)).map((c) => {
       const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label);
       const extra = [];
       if (c.search) extra.push({ name: "search", isRequired: false });
@@ -95,7 +106,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
         if (options.length) extra.push({ name: "genre", isRequired: true, options });
         extra.push({ name: "skip", isRequired: false });
       }
-      return { type: c.type, id: c.id, name: c.name, extra };
+      return { type: c.type, id: c.id, name: c.name, extra, ...(hiddenNuvioHomeIds.has(c.id) ? { showInHome: false } : {}) };
     }).filter((c) => {
       const genre = c.extra.find((e) => e.name === "genre");
       return !genre || genre.options.length > 0;
@@ -139,6 +150,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
   return manifest;
 }
 
+const NUVIO_HOME_IDS = new Set(HOME_CATALOGS.filter((c) => c.nuvio).map((c) => c.id));
 const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 
 // Edge copy of a title page (meta route, metastore.js).
@@ -1044,7 +1056,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const exclude = await excludeNow();
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {

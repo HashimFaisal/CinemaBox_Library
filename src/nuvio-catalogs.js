@@ -14,6 +14,11 @@ const SERIES_GENRES = [
   ["News", 10763], ["Reality", 10764], ["Sci-Fi & Fantasy", 10765], ["Soap", 10766],
   ["Talk", 10767], ["War & Politics", 10768], ["Western", 37],
 ];
+export const NUVIO_REGIONS = [
+  ["Iraq", "IQ"], ["United States", "US"], ["United Kingdom", "GB"],
+  ["Saudi Arabia", "SA"], ["United Arab Emirates", "AE"], ["Turkey", "TR"],
+];
+export const DEFAULT_NUVIO_REGION = "IQ";
 const LANGUAGES = [
   ["English", "en"], ["Spanish", "es"], ["French", "fr"], ["German", "de"],
   ["Italian", "it"], ["Portuguese", "pt"], ["Korean", "ko"], ["Japanese", "ja"],
@@ -22,14 +27,14 @@ const LANGUAGES = [
 ];
 
 const catalog = (id, type, name, options = null, extra = {}) => ({
-  id, type, name, key: `pv/nuvio/${id}`, nuvio: true, options, ...extra,
+  id, type, name, key: `pv/nuvio/${id}`, nuvio: true, paged: true, options, ...extra,
 });
 
 export const NUVIO_CATALOGS = [
   catalog("christmas-is-here-movies", "movie", "Christmas Is Here"),
   catalog("christmas-is-here-series", "series", "Christmas Is Here"),
-  catalog("trending-movies", "movie", "Trending Movies"),
-  catalog("trending-series", "series", "Trending Series"),
+  catalog("trending-movies", "movie", "Trending Movies", "movieGenres"),
+  catalog("trending-series", "series", "Trending Series", "seriesGenres"),
   catalog("popular-movies", "movie", "Popular Movies", "movieGenres", { search: true }),
   catalog("popular-series", "series", "Popular Series", "seriesGenres", { search: true }),
   catalog("airing-today-series", "series", "Airing Today"),
@@ -41,20 +46,20 @@ export const NUVIO_CATALOGS = [
   catalog("series-by-year", "series", "Series by Year", "years"),
   catalog("movies-by-language", "movie", "Movies by Language", "languages"),
   catalog("series-by-language", "series", "Series by Language", "languages"),
-  catalog("netflix-movies", "movie", "Netflix Movies", "movieGenres"),
-  catalog("netflix-series", "series", "Netflix Series", "seriesGenres"),
-  catalog("disney-plus-movies", "movie", "Disney+ Movies", "movieGenres"),
-  catalog("disney-plus-series", "series", "Disney+ Series", "seriesGenres"),
-  catalog("prime-video-movies", "movie", "Prime Video Movies", "movieGenres"),
-  catalog("prime-video-series", "series", "Prime Video Series", "seriesGenres"),
-  catalog("international-cinema", "movie", "International Cinema"),
-  catalog("international-series", "series", "International Series"),
-  catalog("independent-and-festival-picks", "movie", "Independent & Festival Picks"),
-  catalog("limited-series", "series", "Limited Series"),
-  catalog("documentaries", "movie", "Documentaries"),
-  catalog("documentary-series", "series", "Documentary Series"),
-  catalog("family-movies", "movie", "Family Movies"),
-  catalog("family-series", "series", "Family Series"),
+  catalog("netflix-movies", "movie", "Netflix Movies", "movieGenres", { regionScoped: true }),
+  catalog("netflix-series", "series", "Netflix Series", "seriesGenres", { regionScoped: true }),
+  catalog("disney-plus-movies", "movie", "Disney+ Movies", "movieGenres", { regionScoped: true }),
+  catalog("disney-plus-series", "series", "Disney+ Series", "seriesGenres", { regionScoped: true }),
+  catalog("prime-video-movies", "movie", "Prime Video Movies", "movieGenres", { regionScoped: true }),
+  catalog("prime-video-series", "series", "Prime Video Series", "seriesGenres", { regionScoped: true }),
+  catalog("international-cinema", "movie", "International Cinema", "movieGenres"),
+  catalog("international-series", "series", "International Series", "seriesGenres"),
+  catalog("independent-and-festival-picks", "movie", "Independent & Festival Picks", "movieGenres"),
+  catalog("limited-series", "series", "Limited Series", "seriesGenres"),
+  catalog("documentaries", "movie", "Documentaries", "movieGenres"),
+  catalog("documentary-series", "series", "Documentary Series", "seriesGenres"),
+  catalog("family-movies", "movie", "Family Movies", "movieGenres"),
+  catalog("family-series", "series", "Family Series", "seriesGenres"),
 ];
 
 const byId = new Map(NUVIO_CATALOGS.map((c) => [c.id, c]));

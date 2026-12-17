@@ -7,13 +7,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
-import { NUVIO_CATALOGS, NUVIO_LANGUAGES } from "../src/nuvio-catalogs.js";
+import { DEFAULT_NUVIO_REGION, NUVIO_CATALOGS, NUVIO_LANGUAGES, NUVIO_REGIONS } from "../src/nuvio-catalogs.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "pv", "nuvio");
 const TMP = path.join(ROOT, "public", "pv", ".nuvio-new");
 const DB_NAME = "cinemabox-library-ids";
-const REGION = "US";
+const REGION = DEFAULT_NUVIO_REGION;
 const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 8);
 const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 5);
 const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 5);
@@ -110,14 +110,14 @@ async function keywordId(tmdb, query) {
   return Number(exact?.id || rows[0]?.id) || null;
 }
 
-async function providerId(tmdb, kind, names) {
-  const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: REGION });
+async function providerId(tmdb, kind, names, region = REGION) {
+  const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: region });
   const wanted = new Set(names.map((x) => x.toLowerCase()));
   const hit = (body?.results || []).find((p) => wanted.has(String(p.provider_name || "").toLowerCase()));
   return Number(hit?.provider_id) || null;
 }
 
-async function buildOne(tmdb, maps, id, now) {
+async function buildOne(tmdb, maps, id, now, region = REGION) {
   const def = NUVIO_CATALOGS.find((x) => x.id === id);
   const kind = kindOf(def.type);
   const map = maps[kind];
@@ -190,9 +190,9 @@ async function buildOne(tmdb, maps, id, now) {
     case "prime-video-movies":
     case "prime-video-series": {
       const service = id.startsWith("netflix") ? ["Netflix"] : id.startsWith("disney") ? ["Disney Plus", "Disney+"] : ["Amazon Prime Video", "Prime Video"];
-      const provider = await providerId(tmdb, kind, service);
+      const provider = await providerId(tmdb, kind, service, region);
       if (provider) hits = await pages(tmdb, map, kind, `discover/${kind}`, {
-        with_watch_providers: provider, watch_region: REGION, with_watch_monetization_types: "flatrate",
+        with_watch_providers: provider, watch_region: region, with_watch_monetization_types: "flatrate",
         sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
@@ -243,16 +243,28 @@ async function main() {
   const now = new Date();
   fs.rmSync(TMP, { recursive: true, force: true });
   fs.mkdirSync(TMP, { recursive: true });
-  const info = { built: now.toISOString(), region: REGION, catalogs: {} };
+  const info = { built: now.toISOString(), defaultRegion: REGION, regions: NUVIO_REGIONS.map(([, code]) => code), catalogs: {}, regionalCatalogs: {} };
+  const regionalIds = new Set(NUVIO_CATALOGS.filter((def) => def.regionScoped).map((def) => def.id));
 
-  for (const def of NUVIO_CATALOGS) {
-    const items = await buildOne(tmdb, maps, def.id, now);
+  for (const def of NUVIO_CATALOGS.filter((item) => !item.regionScoped)) {
+    const items = await buildOne(tmdb, maps, def.id, now, REGION);
     fs.writeFileSync(path.join(TMP, `${def.id}.json`), JSON.stringify({ built: info.built, id: def.id, type: def.type, items }));
     info.catalogs[def.id] = items.length;
     console.log(`${def.id}: ${items.length} CinemaBox titles`);
   }
+  for (const [, region] of NUVIO_REGIONS) {
+    const dir = path.join(TMP, "regions", region);
+    fs.mkdirSync(dir, { recursive: true });
+    info.regionalCatalogs[region] = {};
+    for (const def of NUVIO_CATALOGS.filter((item) => regionalIds.has(item.id))) {
+      const items = await buildOne(tmdb, maps, def.id, now, region);
+      fs.writeFileSync(path.join(dir, `${def.id}.json`), JSON.stringify({ built: info.built, id: def.id, type: def.type, region, items }));
+      info.regionalCatalogs[region][def.id] = items.length;
+      console.log(`${region}/${def.id}: ${items.length} CinemaBox titles`);
+    }
+  }
   fs.writeFileSync(path.join(TMP, "info.json"), JSON.stringify(info));
-  if (Object.values(info.catalogs).every((n) => n === 0)) throw new Error("All Nuvio catalogs are empty; keeping previous files");
+  if (Object.values(info.catalogs).every((n) => n === 0) && Object.values(info.regionalCatalogs).every((region) => Object.values(region).every((n) => n === 0))) throw new Error("All Nuvio catalogs are empty; keeping previous files");
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   const OLD = `${OUT}.old`;
