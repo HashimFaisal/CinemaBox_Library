@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildManifest } from "../src/addon.js";
 import { ADDON_VERSION, DATA_VERSION, DISCOVER_CATALOGS, discoverOptions } from "../src/config.js";
 import { toCatalogItems } from "../src/mappers.js";
-import { NUVIO_CATALOGS, filterNuvioItems } from "../src/nuvio-catalogs.js";
+import { DEFAULT_NUVIO_REGION, NUVIO_CATALOGS, NUVIO_REGIONS, filterNuvioItems } from "../src/nuvio-catalogs.js";
 import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
 import { rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
 
@@ -39,6 +39,14 @@ test("Nuvio catalog options mirror the official genre, year, and language dimens
     "Chinese", "Hindi", "Arabic", "Turkish", "Russian", "Polish", "Dutch",
   ]);
   assert.equal(discoverOptions("trending-movies").length, 19);
+});
+
+test("streaming catalog assets are region-scoped with Iraq as the default", () => {
+  assert.equal(DEFAULT_NUVIO_REGION, "IQ");
+  assert.deepEqual(NUVIO_REGIONS.map(([, code]) => code), ["IQ", "US", "GB", "SA", "AE", "TR"]);
+  for (const id of ["netflix-movies", "netflix-series", "disney-plus-movies", "disney-plus-series", "prime-video-movies", "prime-video-series"]) {
+    assert.equal(NUVIO_CATALOGS.find((c) => c.id === id).regionScoped, true, id);
+  }
 });
 
 test("static catalog filters select only the requested TMDB genre, year, or language", () => {
@@ -91,8 +99,8 @@ test("Nuvio shelves can be hidden from Home without losing their Discover catalo
 
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.42.0");
-  assert.equal(DATA_VERSION, "3.15.0");
+  assert.equal(ADDON_VERSION, "3.42.1");
+  assert.equal(DATA_VERSION, "3.16.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.equal(row.extra.some((extra) => extra.isRequired === true), false, row.id);
