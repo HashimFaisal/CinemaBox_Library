@@ -110,8 +110,8 @@ async function keywordId(tmdb, query) {
   return Number(exact?.id || rows[0]?.id) || null;
 }
 
-async function providerId(tmdb, kind, names) {
-  const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: REGION });
+async function providerId(tmdb, kind, names, region = REGION) {
+  const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: region });
   const wanted = new Set(names.map((x) => x.toLowerCase()));
   const hit = (body?.results || []).find((p) => wanted.has(String(p.provider_name || "").toLowerCase()));
   return Number(hit?.provider_id) || null;
