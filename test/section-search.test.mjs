@@ -197,7 +197,9 @@ test("every home row answers a search (only its own type, cached like a search)"
   const details = { 1: { type: "MOVIE", year: 2025, genres: ["رعب"] }, 2: { type: "SERIES", year: 2025, genres: ["رعب"] } };
   const anyList = new Proxy({}, { get: (_, key) => (String(key).startsWith("MOVIE") ? [item(1, "MOVIE", "Zeta", 2025)] : [item(2, "SERIES", "Zeta", 2025)]) });
   const addon = addonFor(upstream(anyList, details, { 6: [item(1, "MOVIE", "Zeta", 2025)], 19: [item(1, "MOVIE", "Zeta", 2025)] }));
-  for (const def of HOME_CATALOGS) {
+  // Nuvio's own manifest only enables search on Popular Movies and Popular Series;
+  // legacy CinemaBox home-row search is covered by the tests above.
+  for (const def of HOME_CATALOGS.filter((row) => !row.nuvio)) {
     const res = await addon.handle(new Request(`https://x.dev/catalog/${def.type}/${def.id}/search=zeta.json`));
     assert.equal(res.status, 200, def.id);
     const { metas } = await res.json();
