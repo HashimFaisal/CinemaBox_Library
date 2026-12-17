@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildManifest } from "../src/addon.js";
-import { DISCOVER_CATALOGS, discoverOptions } from "../src/config.js";
+import { ADDON_VERSION, DATA_VERSION, DISCOVER_CATALOGS, discoverOptions } from "../src/config.js";
+import { toCatalogItems } from "../src/mappers.js";
 import { NUVIO_CATALOGS, filterNuvioItems } from "../src/nuvio-catalogs.js";
 import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
 import { rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
@@ -66,6 +67,26 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   const year = rows.find((c) => c.id === "movies-by-year");
   assert.ok(year.extra.find((e) => e.name === "genre").options.includes("1990"));
   for (const row of rows) assert.equal(row.pageSize, 50);
+});
+
+test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
+  const manifest = buildManifest("https://example.test", { imdb: true });
+  assert.equal(ADDON_VERSION, "3.41.1");
+  assert.equal(DATA_VERSION, "3.14.0");
+  assert.equal(manifest.version, ADDON_VERSION);
+  for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
+    assert.equal(row.extra.some((extra) => extra.isRequired === true), false, row.id);
+    assert.notEqual(row.showInHome, false, row.id);
+  }
+});
+
+test("TMDB backdrop from a static Nuvio row becomes Nuvio background artwork", () => {
+  const metas = toCatalogItems([
+    { id: 10, type: "MOVIE", style: { background_image: "https://image.tmdb.org/t/p/w1280/movie.jpg" } },
+  ], new Map([[10, { title: "Example Movie" }]]));
+  assert.equal(metas.length, 1);
+  assert.ok(metas[0].background);
+  assert.equal(metas[0].landscapePoster, metas[0].background);
 });
 
 test("TMDB discovery results keep upstream ranking while deduplicating and enriching artwork", () => {
