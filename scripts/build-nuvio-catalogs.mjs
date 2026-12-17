@@ -1,6 +1,6 @@
-// Builds the official Nuvio catalog sections as static CinemaBox-backed lists.
-// TMDB supplies discovery/ranking/filter metadata; the identity registry maps
-// TMDB IDs to CinemaBox IDs. Unmatched TMDB titles are never inserted.
+// Builds Nuvio catalog sections from the same TMDB discovery/ranking endpoints.
+// Registry-linked titles keep their CinemaBox IDs; unmatched results retain
+// their TMDB IDs and metadata so the catalog does not silently lose titles.
 // Output: public/pv/nuvio/{catalog-id}.json, refreshed once a day.
 
 import fs from "node:fs";
@@ -50,19 +50,27 @@ const kindOf = (type) => type === "movie" ? "movie" : "tv";
 
 function asHit(result, kind, map) {
   const tmdbId = Number(result?.id);
+  if (!Number.isInteger(tmdbId) || tmdbId <= 0) return null;
   const cbx = map.get(tmdbId);
-  if (!Number.isInteger(cbx) || cbx <= 0) return null;
+  const linked = Number.isInteger(cbx) && cbx > 0;
   const date = String(result.release_date || result.first_air_date || "");
   const releaseDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+  const title = String(result.title || result.name || "").trim();
+  if (!linked && !title) return null;
   return {
     t: kind === "movie" ? "m" : "s",
-    cbx,
+    id: linked ? cbx : `tmdb:${tmdbId}`,
+    tmdbId,
     pop: Number(result.popularity) || 0,
     genres: [...new Set((Array.isArray(result.genre_ids) ? result.genre_ids : []).map(Number).filter(Number.isInteger))],
     year: /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : 0,
     releaseDate,
     language: typeof result.original_language === "string" ? result.original_language : "",
     backdrop: typeof result.backdrop_path === "string" && result.backdrop_path.startsWith("/") ? result.backdrop_path : "",
+    poster: !linked && typeof result.poster_path === "string" && result.poster_path.startsWith("/") ? result.poster_path : "",
+    title: linked ? "" : title,
+    overview: !linked && typeof result.overview === "string" ? result.overview : "",
+    rating: linked ? 0 : Number(result.vote_average) || 0,
   };
 }
 
@@ -70,8 +78,8 @@ export function rankNuvioHits(hits) {
   const best = new Map();
   const ordered = [];
   for (const hit of hits) {
-    if (!hit || !hit.cbx || !["m", "s"].includes(hit.t)) continue;
-    const key = `${hit.t}${hit.cbx}`;
+    if (!hit || !hit.id || !["m", "s"].includes(hit.t)) continue;
+    const key = `${hit.t}${hit.id}`;
     const old = best.get(key);
     if (!old) {
       const item = { ...hit, genres: [...new Set(hit.genres || [])] };
@@ -84,11 +92,17 @@ export function rankNuvioHits(hits) {
     if (!old.releaseDate && hit.releaseDate) old.releaseDate = hit.releaseDate;
     if (!old.language && hit.language) old.language = hit.language;
     if (!old.backdrop && hit.backdrop) old.backdrop = hit.backdrop;
+    if (!old.poster && hit.poster) old.poster = hit.poster;
+    if (!old.title && hit.title) old.title = hit.title;
+    if (!old.overview && hit.overview) old.overview = hit.overview;
+    if (!old.rating && hit.rating) old.rating = hit.rating;
   }
   // Preserve the ranking of the upstream endpoint. Trending, popularity,
   // vote-average and release-date endpoints each define their own order.
-  // Sorting every shelf by release date destroys those distinct rankings.
-  return ordered.map((item) => [item.t, item.cbx, item.genres, item.year, item.language, item.backdrop || ""]);
+  return ordered.map((item) => [
+    item.t, item.id, item.genres, item.year, item.language, item.backdrop || "",
+    item.poster || "", item.title || "", item.overview || "", item.rating || 0, item.tmdbId || 0,
+  ]);
 }
 
 async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES, stats = null) {
@@ -102,7 +116,10 @@ async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES, 
       const hit = asHit(result, kind, map);
       if (hit) {
         hits.push(hit);
-        if (stats) stats.linked++;
+        if (stats) {
+          if (typeof hit.id === "string" && hit.id.startsWith("tmdb:")) stats.tmdbOnly++;
+          else stats.linked++;
+        }
       } else if (stats) {
         stats.unmatched++;
       }
@@ -136,7 +153,7 @@ export async function buildOne(tmdb, maps, id, now, region = REGION) {
   const future = dateOnly(addDays(now, 365));
   const oldDate = dateOnly(addDays(now, -180));
   let hits = [];
-  const stats = { candidates: 0, linked: 0, unmatched: 0 };
+  const stats = { candidates: 0, linked: 0, tmdbOnly: 0, unmatched: 0 };
   const fetchPages = (targetKind, endpoint, params = {}, limit = MAX_PAGES) =>
     pages(tmdb, map, targetKind, endpoint, params, limit, stats);
 
@@ -246,7 +263,7 @@ export async function buildOne(tmdb, maps, id, now, region = REGION) {
   }
   // Keep all upstream results, including future-dated entries where TMDB's
   // own trending/popularity/rating ranking includes them.
-  console.log(id + ': ' + stats.linked + '/' + stats.candidates + ' TMDB candidates matched the registry; ' + stats.unmatched + ' unmatched');
+  console.log(id + ': ' + stats.linked + ' registry-linked, ' + stats.tmdbOnly + ' TMDB-only, ' + stats.unmatched + ' invalid of ' + stats.candidates + ' TMDB candidates');
   return rankNuvioHits(hits);
 }
 

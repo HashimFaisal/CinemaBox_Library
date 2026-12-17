@@ -203,7 +203,8 @@ export function applyImdbPoster(meta, imdbId) {
 export function toCatalogItem(item, card = null) {
   if (!item || typeof item !== "object") return null;
   const type = addonType(item.type);
-  const id = positiveInt(item.id);
+  const tmdbOnlyId = typeof item.id === "string" && /^tmdb:\d+$/.test(item.id) ? item.id : "";
+  const id = tmdbOnlyId || positiveInt(item.id);
   // Titles CinemaBox reports as gone open to nothing: not listed.
   if (card?.gone) return null;
   const extra = card && typeof card === "object" && (!card.type || card.type === type) ? card : {};
@@ -213,7 +214,7 @@ export function toCatalogItem(item, card = null) {
   const listYearEarly = positiveInt(item.year);
   const name = displayTitle(rawName, listYearEarly && listYearEarly > 1900 && listYearEarly !== 1970 ? listYearEarly : extra.year);
   const style = item.style && typeof item.style === "object" ? item.style : {};
-  const meta = { id: contentId(id), type, name };
+  const meta = { id: tmdbOnlyId || contentId(id), type, name };
 
   const listImage = cleanUrl(style.image || item.image);
   const listBackground = cleanUrl(style.background_image || item.background_image);

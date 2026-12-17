@@ -12,7 +12,7 @@ export const ADDON_VERSION = "3.44.0";
 // status page keeps every cached page, so a deploy no longer rebuilds the
 // whole library (each rebuild costs Worker requests from the daily quota).
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
-export const DATA_VERSION = "3.20.0";
+export const DATA_VERSION = "3.21.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
 // bumping it rebuilds series pages as they are opened, catalogs and movie
 // pages keep their cached copies.
