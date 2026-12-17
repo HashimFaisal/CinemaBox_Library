@@ -198,13 +198,24 @@ jobs:
       # Official Nuvio catalog sections (TMDB discovery matched to verified CinemaBox IDs).
       - name: Restore Nuvio catalog data
         id: nvcache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: public/pv/nuvio
-          key: nuvio-catalogs-v2-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-${{ github.event_name == 'push' && 'prebackfill' || 'postbackfill' }}
-          restore-keys: nuvio-catalogs-v2-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-
+          key: nuvio-catalogs-v3-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-${{ github.run_id }}
+          restore-keys: nuvio-catalogs-v3-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-
+      - name: Check Nuvio catalog cache freshness
+        id: nvcachefresh
+        env:
+          BUILD_DAY: ${{ steps.day.outputs.day }}
+        run: |
+          cached_day="$(node -e "const fs=require('node:fs');const p='public/pv/nuvio/info.json';if(!fs.existsSync(p))process.exit(0);const v=JSON.parse(fs.readFileSync(p,'utf8'));process.stdout.write(String(v.built||'').slice(0,10));")"
+          if [ "$cached_day" = "$BUILD_DAY" ]; then
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build Nuvio catalog sections (once a day, or after registry backfill)
-        if: steps.nvcache.outputs.cache-hit != 'true' || inputs.force_nuvio == true
+        if: inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
         timeout-minutes: 30
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -212,6 +223,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/build-nuvio-catalogs.mjs
+      - name: Save refreshed Nuvio catalog data
+        if: inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: public/pv/nuvio
+          key: nuvio-catalogs-v3-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-${{ github.run_id }}
       # World sections (scripts/build-world.mjs, src/worldsections.js): the
       # foreign movies and series, every title on one section, once a day.
       - name: Restore world sections
