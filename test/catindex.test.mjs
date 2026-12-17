@@ -181,6 +181,10 @@ test("index keys", () => {
   assert.equal(indexKey({ sort: "views", pages: 10, years: 2, newest: true }), "sviews.p10.w2.n");
   assert.equal(indexKey({ newest: true }), "all", "release-date lists are newest first already");
   assert.equal(indexKey({ sort: "release_date" }), "all");
+  for (const type of ["movie", "series"]) {
+    assert.ok(lookupList(type, "screated_at.p10"), `${type}: recent backfill list is indexable`);
+    assert.ok(lookupList(type, "sviews.p20"), `${type}: popular backfill list is indexable`);
+  }
 });
 
 test("documentaries mix movies and series by release year without duplicates", async () => {
