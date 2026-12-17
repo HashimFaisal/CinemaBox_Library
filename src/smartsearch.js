@@ -173,14 +173,14 @@ async function idLookup(tmdb, registry, type, query) {
   return null;
 }
 
-async function cinemaboxResults(client, type, q) {
+async function cinemaboxResults(client, type, q, maxPages = SMART_SEARCH.cbxPages) {
   const first = await client.search({ q, type: upstreamType(type), page: 1, pageSize: 50 });
   const firstResults = resultsOf(first);
   const out = firstResults.filter(ofType(type));
-  if (!firstResults.length || SMART_SEARCH.cbxPages < 2) return out;
+  if (!firstResults.length || maxPages < 2) return out;
   const total = Number(first?.pagination?.total_pages);
   if (Number.isFinite(total)) {
-    const lastPage = Math.min(SMART_SEARCH.cbxPages, Math.max(1, total));
+    const lastPage = Math.min(maxPages, Math.max(1, total));
     const rest = await Promise.all(Array.from({ length: lastPage - 1 }, (_, i) =>
       client.search({ q, type: upstreamType(type), page: i + 2, pageSize: 50 })
         .then(resultsOf).catch(() => []),
@@ -189,7 +189,7 @@ async function cinemaboxResults(client, type, q) {
     return out;
   }
   // Older API responses without pagination metadata retain stop-on-empty.
-  for (let page = 2; page <= SMART_SEARCH.cbxPages; page++) {
+  for (let page = 2; page <= maxPages; page++) {
     const data = await client.search({ q, type: upstreamType(type), page, pageSize: 50 }).catch(() => null);
     const results = resultsOf(data);
     if (!results.length) break;
@@ -201,25 +201,32 @@ async function cinemaboxResults(client, type, q) {
 // TMDB title search in Arabic; the English titles of the same hits are read
 // from a second (English) search only when the query is not Latin, so an
 // Arabic query can still reach a title CinemaBox keeps in English.
-async function tmdbTitles(tmdb, type, q) {
+async function tmdbTitles(tmdb, type, q, hitLimit = SMART_SEARCH.tmdbHits) {
   if (!tmdb) return [];
   const kind = type === "movie" ? "movie" : "tv";
   const latin = /\p{Script=Latin}/u.test(q) && !/[\u0600-\u06FF]/.test(q);
+  const searchPages = async (language) => {
+    const pages = Math.max(1, Math.ceil(hitLimit / 20));
+    const batches = await Promise.all(Array.from({ length: pages }, (_, i) =>
+      tmdb.search(kind, q, language, i + 1).then(resultsOf).catch(() => []),
+    ));
+    return batches.flat().slice(0, hitLimit);
+  };
   const [ar, en] = await Promise.all([
-    tmdb.search(kind, q, "ar").then(resultsOf),
-    latin ? Promise.resolve(null) : tmdb.search(kind, q, "en-US").then(resultsOf).catch(() => []),
+    searchPages("ar"),
+    latin ? Promise.resolve(null) : searchPages("en-US"),
   ]);
   const enTitle = new Map((en || []).map((h) => [h.id, h.title || h.name]));
   const hits = ar.length ? ar : en || [];
   return hits
     .filter((h) => h?.id)
-    .slice(0, SMART_SEARCH.tmdbHits)
+    .slice(0, hitLimit)
     .map((h) => ({ ...h, _en: enTitle.get(h.id) || null }));
 }
 
 // Full ordered result list of a query (raw CinemaBox items), bounded by
 // SMART_SEARCH.max. people: works of a person only (people catalogs).
-export async function smartSearch({ client, tmdb = null, registry = null, type, query, people = false, waitMs = null }) {
+export async function smartSearch({ client, tmdb = null, registry = null, type, query, people = false, waitMs = null, maxResults = SMART_SEARCH.max, tmdbHitLimit = SMART_SEARCH.tmdbHits, cbxPageLimit = SMART_SEARCH.cbxPages }) {
   const q = String(query || "").trim();
   if (!q) return [];
   const wait = waitMs || SMART_SEARCH.tmdbWaitMs;
@@ -239,7 +246,7 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
 
   // TMDB title results and their registry links, within the wait.
   const tmdbSide = (async () => {
-    const hits = await tmdbTitles(tmdb, type, q);
+    const hits = await tmdbTitles(tmdb, type, q, tmdbHitLimit);
     const mapped = await resolveHits(registry, type, hits);
     return { hits, mapped };
   })().catch(() => LATE);
@@ -247,7 +254,7 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
     // CinemaBox down or slow (timeout, open breaker): the search still
     // answers from TMDB, the registry and the static data, marked partial so
     // it is cached only briefly and asked again soon.
-    cinemaboxResults(client, type, q).catch(() => {
+    cinemaboxResults(client, type, q, cbxPageLimit).catch(() => {
       partial = true;
       return [];
     }),
@@ -289,7 +296,7 @@ export async function smartSearch({ client, tmdb = null, registry = null, type, 
     if (!Number.isInteger(k) || k <= 0 || seen.has(k)) continue;
     seen.add(k);
     out.push(raw);
-    if (out.length >= SMART_SEARCH.max) break;
+    if (out.length >= Math.max(1, Math.min(1000, Number(maxResults) || SMART_SEARCH.max))) break;
   }
   return done(out);
 }
@@ -367,7 +374,8 @@ export async function unifiedSearch({ client, tmdb = null, registry = null, quer
 export async function smartSearchPage({ store, skip = 0, pageSize, background = null, ...args }) {
   const parts = store ? storeParts(store) : {};
   const edge = parts.edge && parts.edge !== parts.kv ? parts.edge : null;
-  const key = args.unified ? `ss4:u:${normalizeName(args.query)}` : `ss4:${args.people ? "p" : "t"}:${args.type}:${normalizeName(args.query)}`;
+  const profile = `${args.maxResults || SMART_SEARCH.max}:${args.tmdbHitLimit || SMART_SEARCH.tmdbHits}:${args.cbxPageLimit || SMART_SEARCH.cbxPages}`;
+  const key = args.unified ? `ss5:u:${normalizeName(args.query)}` : `ss5:${args.people ? "p" : "t"}:${args.type}:${profile}:${normalizeName(args.query)}`;
   const compute = async (more) => {
     if (args.unified) return unifiedSearch({ ...args, ...more });
     const found = await smartSearch({ ...args, ...more });
