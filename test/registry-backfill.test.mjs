@@ -58,3 +58,16 @@ test("one type failing twice does not block the other type", async () => {
   assert.ok(calls.includes("movie"));
   assert.equal(total.error, 2);
 });
+
+test("recent mode keeps scanning empty pages until its cursor reaches the index end", async () => {
+  const calls = [];
+  await runBackfill({
+    modes: ["recent"], budget: 10, deadline: Infinity,
+    step: async (type) => {
+      const from = calls.filter((value) => value === type).length * 200;
+      calls.push(type);
+      return { linked: 0, none: 0, error: 0, from, scanned: 200, count: 400, pending: 0, wrapped: false };
+    },
+  });
+  assert.deepEqual(calls, ["series", "movie", "series", "movie"]);
+});
