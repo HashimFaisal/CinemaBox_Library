@@ -14,7 +14,7 @@ const OUT = path.join(ROOT, "public", "pv", "nuvio");
 const TMP = path.join(ROOT, "public", "pv", ".nuvio-new");
 const DB_NAME = "cinemabox-library-ids";
 const REGION = DEFAULT_NUVIO_REGION;
-const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 20);
+const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 50);
 const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 5);
 const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 5);
 
@@ -53,12 +53,14 @@ function asHit(result, kind, map) {
   const cbx = map.get(tmdbId);
   if (!Number.isInteger(cbx) || cbx <= 0) return null;
   const date = String(result.release_date || result.first_air_date || "");
+  const releaseDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
   return {
     t: kind === "movie" ? "m" : "s",
     cbx,
     pop: Number(result.popularity) || 0,
     genres: [...new Set((Array.isArray(result.genre_ids) ? result.genre_ids : []).map(Number).filter(Number.isInteger))],
     year: /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : 0,
+    releaseDate,
     language: typeof result.original_language === "string" ? result.original_language : "",
     backdrop: typeof result.backdrop_path === "string" && result.backdrop_path.startsWith("/") ? result.backdrop_path : "",
   };
@@ -79,13 +81,23 @@ export function rankNuvioHits(hits) {
     }
     old.genres = [...new Set([...old.genres, ...(hit.genres || [])])];
     if (!old.year && hit.year) old.year = hit.year;
+    if (!old.releaseDate && hit.releaseDate) old.releaseDate = hit.releaseDate;
     if (!old.language && hit.language) old.language = hit.language;
     if (!old.backdrop && hit.backdrop) old.backdrop = hit.backdrop;
   }
-  // Keep TMDB's original result order. Each catalog's upstream endpoint and
-  // sort_by define its ranking; globally sorting by popularity here breaks
-  // release-date, vote-average, and trending order.
-  return ordered.map((x) => [x.t, x.cbx, x.genres, x.year, x.language, x.backdrop || ""]);
+  // All shelves use one consistent newest-release-first order. Preserve the
+  // upstream order only when two titles share a release date (or both lack one).
+  const score = (item) => {
+    if (item.releaseDate) {
+      const parsed = Date.parse(`${item.releaseDate}T00:00:00Z`);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return item.year ? Date.UTC(item.year, 0, 0) : 0;
+  };
+  return ordered
+    .map((item, index) => ({ item, index, score: score(item) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ item }) => [item.t, item.cbx, item.genres, item.year, item.language, item.backdrop || ""]);
 }
 
 async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) {
@@ -123,6 +135,7 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
   const map = maps[kind];
   const today = dateOnly(now);
   const recent = dateOnly(addDays(now, -120));
+  const yearStart = `${now.getUTCFullYear()}-01-01`;
   const future = dateOnly(addDays(now, 365));
   const oldDate = dateOnly(addDays(now, -180));
   let hits = [];
@@ -153,7 +166,7 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
       break;
     case "new-and-upcoming-movies":
       hits = await pages(tmdb, map, "movie", "discover/movie", {
-        "primary_release_date.gte": recent, "primary_release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
+        "primary_release_date.gte": yearStart, "primary_release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     case "new-and-returning-series":
@@ -230,6 +243,11 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
       break;
     default:
       throw new Error(`Unknown Nuvio catalog: ${id}`);
+  }
+  // Ordinary shelves start with released titles; future releases stay in the
+  // dedicated upcoming / returning shelves.
+  if (!["new-and-upcoming-movies", "new-and-returning-series"].includes(id)) {
+    hits = hits.filter((hit) => !hit.releaseDate || hit.releaseDate <= today);
   }
   return rankNuvioHits(hits);
 }
