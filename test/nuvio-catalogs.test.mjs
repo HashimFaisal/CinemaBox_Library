@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { buildManifest } from "../src/addon.js";
 import { DISCOVER_CATALOGS, discoverOptions } from "../src/config.js";
 import { NUVIO_CATALOGS, filterNuvioItems } from "../src/nuvio-catalogs.js";
+import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
+import { rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
 
 const expectedIds = [
   "christmas-is-here-movies", "christmas-is-here-series", "trending-movies", "trending-series",
@@ -61,4 +63,38 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   const year = rows.find((c) => c.id === "movies-by-year");
   assert.ok(year.extra.find((e) => e.name === "genre").options.includes("1990"));
   for (const row of rows) assert.equal(row.pageSize, 50);
+});
+
+test("TMDB discovery results are deduplicated and keep the best rank and combined genres", () => {
+  const items = rankNuvioHits([
+    { t: "m", cbx: 10, pop: 4, genres: [28], year: 2025, language: "en" },
+    { t: "m", cbx: 10, pop: 8, genres: [12], year: 2025, language: "en" },
+    { t: "s", cbx: 12, pop: 6, genres: [18], year: 2024, language: "ko" },
+    { t: "m", cbx: 0, pop: 99, genres: [35] },
+  ]);
+  assert.deepEqual(items, [
+    ["m", 10, [28, 12], 2025, "en"],
+    ["s", 12, [18], 2024, "ko"],
+  ]);
+});
+
+test("static Nuvio asset pages apply genre/year/language filters before skip", async () => {
+  clearProviderCache();
+  useProviderAssets({
+    fetch: async (request) => {
+      assert.match(String(request.url), /\/pv\/nuvio\/test\.json$/);
+      return new Response(JSON.stringify({ items: [
+        ["m", 10, [28, 12], 2025, "en"],
+        ["m", 11, [35], 2024, "fr"],
+        ["s", 12, [10759, 18], 2025, "ko"],
+      ] }));
+    },
+  });
+  const first = await providerSlice({ key: "pv/nuvio/test", filter: { genreId: 28 } }, 0);
+  assert.deepEqual(first, [{ id: 10, type: "MOVIE" }]);
+  const byYear = await providerSlice({ key: "pv/nuvio/test", filter: { year: 2025 } }, 0);
+  assert.deepEqual(byYear, [{ id: 10, type: "MOVIE" }, { id: 12, type: "SERIES" }]);
+  const byLanguage = await providerSlice({ key: "pv/nuvio/test", filter: { language: "fr" } }, 0);
+  assert.deepEqual(byLanguage, [{ id: 11, type: "MOVIE" }]);
+  clearProviderCache();
 });
