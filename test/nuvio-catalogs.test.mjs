@@ -70,6 +70,15 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   for (const row of rows) assert.equal(row.pageSize, 50);
 });
 
+test("Nuvio Home row order follows user configuration", () => {
+  const config = { order: ["popular-series", "trending-movies"], hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
+  const manifest = buildManifest("https://example.test", { imdb: true, config });
+  const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
+  assert.deepEqual(rows.slice(0, 2).map((c) => c.id), ["popular-series", "trending-movies"]);
+  const hidden = rows.find((c) => c.id === "popular-movies");
+  assert.equal(hidden.showInHome, false);
+});
+
 test("Nuvio shelves can be hidden from Home without losing their Discover catalog", () => {
   const config = { order: null, hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
   const manifest = buildManifest("https://example.test", { imdb: true, config });
