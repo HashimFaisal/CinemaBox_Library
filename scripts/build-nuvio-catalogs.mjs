@@ -153,7 +153,7 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
       break;
     case "new-and-upcoming-movies":
       hits = await pages(tmdb, map, "movie", "discover/movie", {
-        "release_date.gte": recent, "release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
+        "primary_release_date.gte": recent, "primary_release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     case "new-and-returning-series":
