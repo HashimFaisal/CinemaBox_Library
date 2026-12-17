@@ -27,30 +27,3 @@ jobs:
           AUDIT_CONCURRENCY: "4"
           AUDIT_REQUEST_TIMEOUT_MS: "15000"
         run: npm run audit:live
-
-  diagnose-upcoming-movies:
-    if: github.ref == 'refs/heads/diagnostics/nuvio-upcoming-movie-mapping' || github.head_ref == 'diagnostics/nuvio-upcoming-movie-mapping'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - name: Checkout diagnostic branch
-        uses: actions/checkout@v5
-        with:
-          ref: diagnostics/nuvio-upcoming-movie-mapping
-      - name: Setup Node
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Install dependencies
-        run: npm install
-      - name: Build catalogs and report upcoming-movie mapping
-        env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CBX_NUVIO_PAGES: "20"
-        run: |
-          node scripts/build-nuvio-catalogs.mjs 2>&1 | tee /tmp/nuvio-diagnostic.log
-          echo "===== UPCOMING MOVIES DIAGNOSTIC SUMMARY ====="
-          grep '\[nuvio-diagnostic\] upcoming-movies' /tmp/nuvio-diagnostic.log || true
