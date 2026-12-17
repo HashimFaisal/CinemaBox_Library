@@ -21,7 +21,7 @@ export async function runBackfill({ modes, budget, deadline, step, now = Date.no
           state.done = true;
           continue;
         }
-        if (r.error) {
+        if (typeof r.error === "string") {
           log(`  ${type}/${mode}: ${r.error}; stopping this type`);
           state.done = true;
           continue;
