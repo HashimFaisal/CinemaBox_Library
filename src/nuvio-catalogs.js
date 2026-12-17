@@ -1,5 +1,5 @@
 // Nuvio TMDB catalog definitions used by the manifest and the static catalog builder.
-// Catalog IDs and visible names mirror the official Nuvio Catalog Addon (v1.2.0).
+// Catalog IDs, names, and order mirror the live official default manifest at catalog.nuvio.tv/manifest.json.
 // Results are restricted to titles with a verified CinemaBox identity-registry link.
 
 const MOVIE_GENRES = [
@@ -18,7 +18,7 @@ export const NUVIO_REGIONS = [
   ["United States", "US"], ["Iraq", "IQ"], ["United Kingdom", "GB"],
   ["Saudi Arabia", "SA"], ["United Arab Emirates", "AE"], ["Turkey", "TR"],
 ];
-// Match the official Nuvio catalog default: US. Users may still select another region.
+// Default selected in the CinemaBox setup; users may still select another supported region.
 export const DEFAULT_NUVIO_REGION = "US";
 const LANGUAGES = [
   ["English", "en"], ["Spanish", "es"], ["French", "fr"], ["German", "de"],
@@ -32,27 +32,14 @@ const catalog = (id, type, name, options = null, extra = {}) => ({
 });
 
 export const NUVIO_CATALOGS = [
-  catalog("christmas-is-here-movies", "movie", "Christmas Is Here"),
-  catalog("christmas-is-here-series", "series", "Christmas Is Here"),
   catalog("trending-movies", "movie", "Trending Movies", "movieGenres"),
   catalog("trending-series", "series", "Trending Series", "seriesGenres"),
   catalog("popular-movies", "movie", "Popular Movies", "movieGenres", { search: true }),
   catalog("popular-series", "series", "Popular Series", "seriesGenres", { search: true }),
-  catalog("airing-today-series", "series", "Airing Today"),
   catalog("critically-acclaimed-movies", "movie", "Critically Acclaimed Movies", "movieGenres"),
   catalog("critically-acclaimed-series", "series", "Critically Acclaimed Series", "seriesGenres"),
   catalog("new-and-upcoming-movies", "movie", "New and Upcoming Movies", "movieGenres"),
   catalog("new-and-returning-series", "series", "New and Returning Series", "seriesGenres"),
-  catalog("movies-by-year", "movie", "Movies by Year", "years"),
-  catalog("series-by-year", "series", "Series by Year", "years"),
-  catalog("movies-by-language", "movie", "Movies by Language", "languages"),
-  catalog("series-by-language", "series", "Series by Language", "languages"),
-  catalog("netflix-movies", "movie", "Netflix Movies", "movieGenres", { regionScoped: true }),
-  catalog("netflix-series", "series", "Netflix Series", "seriesGenres", { regionScoped: true }),
-  catalog("disney-plus-movies", "movie", "Disney+ Movies", "movieGenres", { regionScoped: true }),
-  catalog("disney-plus-series", "series", "Disney+ Series", "seriesGenres", { regionScoped: true }),
-  catalog("prime-video-movies", "movie", "Prime Video Movies", "movieGenres", { regionScoped: true }),
-  catalog("prime-video-series", "series", "Prime Video Series", "seriesGenres", { regionScoped: true }),
   catalog("international-cinema", "movie", "International Cinema", "movieGenres"),
   catalog("international-series", "series", "International Series", "seriesGenres"),
   catalog("independent-and-festival-picks", "movie", "Independent & Festival Picks", "movieGenres"),
