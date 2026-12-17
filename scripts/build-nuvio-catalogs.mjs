@@ -14,7 +14,7 @@ const OUT = path.join(ROOT, "public", "pv", "nuvio");
 const TMP = path.join(ROOT, "public", "pv", ".nuvio-new");
 const DB_NAME = "cinemabox-library-ids";
 const REGION = DEFAULT_NUVIO_REGION;
-const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 50);
+const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 100);
 const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 5);
 const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 5);
 
@@ -85,29 +85,27 @@ export function rankNuvioHits(hits) {
     if (!old.language && hit.language) old.language = hit.language;
     if (!old.backdrop && hit.backdrop) old.backdrop = hit.backdrop;
   }
-  // All shelves use one consistent newest-release-first order. Preserve the
-  // upstream order only when two titles share a release date (or both lack one).
-  const score = (item) => {
-    if (item.releaseDate) {
-      const parsed = Date.parse(`${item.releaseDate}T00:00:00Z`);
-      if (Number.isFinite(parsed)) return parsed;
-    }
-    return item.year ? Date.UTC(item.year, 0, 0) : 0;
-  };
-  return ordered
-    .map((item, index) => ({ item, index, score: score(item) }))
-    .sort((a, b) => b.score - a.score || a.index - b.index)
-    .map(({ item }) => [item.t, item.cbx, item.genres, item.year, item.language, item.backdrop || ""]);
+  // Preserve the ranking of the upstream endpoint. Trending, popularity,
+  // vote-average and release-date endpoints each define their own order.
+  // Sorting every shelf by release date destroys those distinct rankings.
+  return ordered.map((item) => [item.t, item.cbx, item.genres, item.year, item.language, item.backdrop || ""]);
 }
 
-async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) {
+async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES, stats = null) {
   const hits = [];
   for (let page = 1; page <= limit; page++) {
     const body = await tmdb.get(endpoint, { ...params, page });
-    const results = Array.isArray(body?.results) ? body.results : [];
+    if (!body || typeof body !== "object") throw new Error("TMDB " + endpoint + " returned no response on page " + page);
+    const results = Array.isArray(body.results) ? body.results : [];
+    if (stats) stats.candidates += results.length;
     for (const result of results) {
       const hit = asHit(result, kind, map);
-      if (hit) hits.push(hit);
+      if (hit) {
+        hits.push(hit);
+        if (stats) stats.linked++;
+      } else if (stats) {
+        stats.unmatched++;
+      }
     }
     const total = Number(body?.total_pages) || 0;
     if (!results.length || (total && page >= total)) break;
@@ -129,52 +127,54 @@ async function providerId(tmdb, kind, names, region = REGION) {
   return Number(hit?.provider_id) || null;
 }
 
-async function buildOne(tmdb, maps, id, now, region = REGION) {
+export async function buildOne(tmdb, maps, id, now, region = REGION) {
   const def = NUVIO_CATALOGS.find((x) => x.id === id);
   const kind = kindOf(def.type);
   const map = maps[kind];
-  const today = dateOnly(now);
   const recent = dateOnly(addDays(now, -120));
   const yearStart = `${now.getUTCFullYear()}-01-01`;
   const future = dateOnly(addDays(now, 365));
   const oldDate = dateOnly(addDays(now, -180));
   let hits = [];
+  const stats = { candidates: 0, linked: 0, unmatched: 0 };
+  const fetchPages = (targetKind, endpoint, params = {}, limit = MAX_PAGES) =>
+    pages(tmdb, map, targetKind, endpoint, params, limit, stats);
 
   switch (id) {
     case "christmas-is-here-movies":
     case "christmas-is-here-series": {
       const kw = await keywordId(tmdb, "Christmas");
-      if (kw) hits = await pages(tmdb, map, kind, `discover/${kind}`, { with_keywords: kw, sort_by: "popularity.desc", include_adult: "false" }, 5);
+      if (kw) hits = await fetchPages(kind, `discover/${kind}`, { with_keywords: kw, sort_by: "popularity.desc", include_adult: "false" }, 5);
       break;
     }
     case "trending-movies":
     case "trending-series":
-      hits = await pages(tmdb, map, kind, `trending/${kind}/week`, {}, MAX_PAGES);
+      hits = await fetchPages(kind, `trending/${kind}/week`, {}, MAX_PAGES);
       break;
     case "popular-movies":
     case "popular-series":
-      hits = await pages(tmdb, map, kind, `discover/${kind}`, { sort_by: "popularity.desc", include_adult: "false" }, MAX_PAGES);
+      hits = await fetchPages(kind, `discover/${kind}`, { sort_by: "popularity.desc", include_adult: "false" }, MAX_PAGES);
       break;
     case "airing-today-series":
-      hits = await pages(tmdb, map, "tv", "tv/airing_today", {}, MAX_PAGES);
+      hits = await fetchPages("tv", "tv/airing_today", {}, MAX_PAGES);
       break;
     case "critically-acclaimed-movies":
     case "critically-acclaimed-series":
-      hits = await pages(tmdb, map, kind, `discover/${kind}`, {
+      hits = await fetchPages(kind, `discover/${kind}`, {
         sort_by: "vote_average.desc", "vote_average.gte": 7, "vote_count.gte": 250, include_adult: "false",
       }, MAX_PAGES);
       break;
     case "new-and-upcoming-movies":
-      hits = await pages(tmdb, map, "movie", "discover/movie", {
+      hits = await fetchPages("movie", "discover/movie", {
         "primary_release_date.gte": yearStart, "primary_release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     case "new-and-returning-series":
       hits = [
-        ...await pages(tmdb, map, "tv", "discover/tv", {
+        ...await fetchPages("tv", "discover/tv", {
           "first_air_date.gte": oldDate, "first_air_date.lte": future, with_status: "0|1|2", sort_by: "first_air_date.desc",
         }, MAX_PAGES),
-        ...await pages(tmdb, map, "tv", "discover/tv", {
+        ...await fetchPages("tv", "discover/tv", {
           "air_date.gte": recent, "air_date.lte": future, with_status: "0|1|2", sort_by: "popularity.desc",
         }, MAX_PAGES),
       ];
@@ -184,14 +184,14 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
       const field = kind === "movie" ? "primary_release_year" : "first_air_date_year";
       const current = now.getUTCFullYear();
       for (let year = current; year >= 1990; year--) {
-        hits.push(...await pages(tmdb, map, kind, `discover/${kind}`, { [field]: year, sort_by: "popularity.desc", include_adult: "false" }, YEAR_PAGES));
+        hits.push(...await fetchPages(kind, `discover/${kind}`, { [field]: year, sort_by: "popularity.desc", include_adult: "false" }, YEAR_PAGES));
       }
       break;
     }
     case "movies-by-language":
     case "series-by-language":
       for (const [, language] of NUVIO_LANGUAGES) {
-        hits.push(...await pages(tmdb, map, kind, `discover/${kind}`, {
+        hits.push(...await fetchPages(kind, `discover/${kind}`, {
           with_original_language: language, sort_by: "popularity.desc", include_adult: "false",
         }, FILTER_PAGES));
       }
@@ -204,7 +204,7 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
     case "prime-video-series": {
       const service = id.startsWith("netflix") ? ["Netflix"] : id.startsWith("disney") ? ["Disney Plus", "Disney+"] : ["Amazon Prime Video", "Prime Video"];
       const provider = await providerId(tmdb, kind, service, region);
-      if (provider) hits = await pages(tmdb, map, kind, `discover/${kind}`, {
+      if (provider) hits = await fetchPages(kind, `discover/${kind}`, {
         with_watch_providers: provider, watch_region: region, with_watch_monetization_types: "flatrate",
         sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
@@ -212,43 +212,41 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
     }
     case "international-cinema":
     case "international-series":
-      hits = await pages(tmdb, map, kind, `discover/${kind}`, {
+      hits = await fetchPages(kind, `discover/${kind}`, {
         without_original_language: "en", sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     case "independent-and-festival-picks": {
       const ids = await Promise.all(["independent film", "film festival", "Sundance"].map((q) => keywordId(tmdb, q)));
       const valid = [...new Set(ids.filter(Boolean))];
-      if (valid.length) hits = await pages(tmdb, map, "movie", "discover/movie", {
+      if (valid.length) hits = await fetchPages("movie", "discover/movie", {
         with_keywords: valid.join("|"), sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     }
     case "limited-series":
-      hits = await pages(tmdb, map, "tv", "discover/tv", {
+      hits = await fetchPages("tv", "discover/tv", {
         with_type: 2, sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     case "documentaries":
     case "documentary-series":
-      hits = await pages(tmdb, map, kind, `discover/${kind}`, {
+      hits = await fetchPages(kind, `discover/${kind}`, {
         with_genres: 99, sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     case "family-movies":
     case "family-series":
-      hits = await pages(tmdb, map, kind, `discover/${kind}`, {
+      hits = await fetchPages(kind, `discover/${kind}`, {
         with_genres: 10751, sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
       break;
     default:
       throw new Error(`Unknown Nuvio catalog: ${id}`);
   }
-  // Ordinary shelves start with released titles; future releases stay in the
-  // dedicated upcoming / returning shelves.
-  if (!["new-and-upcoming-movies", "new-and-returning-series"].includes(id)) {
-    hits = hits.filter((hit) => !hit.releaseDate || hit.releaseDate <= today);
-  }
+  // Keep all upstream results, including future-dated entries where TMDB's
+  // own trending/popularity/rating ranking includes them.
+  console.log(id + ': ' + stats.linked + '/' + stats.candidates + ' TMDB candidates matched the registry; ' + stats.unmatched + ' unmatched');
   return rankNuvioHits(hits);
 }
 
@@ -274,9 +272,19 @@ async function main() {
 
   for (const def of NUVIO_CATALOGS.filter((item) => !item.regionScoped)) {
     const items = await buildOne(tmdb, maps, def.id, now, REGION);
-    fs.writeFileSync(path.join(TMP, `${def.id}.json`), JSON.stringify({ built: info.built, id: def.id, type: def.type, items }));
-    info.catalogs[def.id] = items.length;
-    console.log(`${def.id}: ${items.length} CinemaBox titles`);
+    const previousPath = path.join(OUT, def.id + ".json");
+    let previousItems = [];
+    try {
+      const previous = JSON.parse(fs.readFileSync(previousPath, "utf8"));
+      previousItems = Array.isArray(previous?.items) ? previous.items : [];
+    } catch {}
+    const outputItems = !items.length && previousItems.length ? previousItems : items;
+    if (!items.length && previousItems.length) {
+      console.warn(def.id + ": new build returned 0; preserving " + previousItems.length + " previously verified titles");
+    }
+    fs.writeFileSync(path.join(TMP, def.id + ".json"), JSON.stringify({ built: info.built, id: def.id, type: def.type, items: outputItems }));
+    info.catalogs[def.id] = outputItems.length;
+    console.log(def.id + ": " + outputItems.length + " CinemaBox titles");
   }
   for (const [, region] of NUVIO_REGIONS) {
     const dir = path.join(TMP, "regions", region);

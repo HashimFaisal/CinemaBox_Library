@@ -1,8 +1,10 @@
 // Links CinemaBox titles in the identity registry before they are opened.
 // Each mode alternates series and movies in bounded batches so one large type
 // cannot consume the complete run budget before the other type gets a turn.
+import fs from "node:fs";
 import { runBackfill } from "./backfill-scheduler.mjs";
 
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, "linked=0\n");
 const base = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/$/, "");
 const token = process.env.CBX_ADMIN_TOKEN;
 const budget = Number(process.env.CBX_BACKFILL_BUDGET) || 600;
@@ -35,3 +37,8 @@ const total = await runBackfill({
   log: (message) => console.log(message),
 });
 console.log(JSON.stringify({ total }, null, 2));
+if (process.env.GITHUB_OUTPUT) {
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, "linked=" + total.linked + "\n");
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, "none=" + total.none + "\n");
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, "error=" + total.error + "\n");
+}

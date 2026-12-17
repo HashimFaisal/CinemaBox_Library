@@ -74,10 +74,10 @@ function indexableLists() {
   }
   for (const type of ["movie", "series"]) {
     add(type, {});
-    // Registry backfill scans these two ranked source lists before the full
-    // library, so newly added and popular titles are linked promptly.
-    add(type, { sort: "created_at", pages: 10 });
-    add(type, { sort: "views", pages: 20 });
+    // Registry backfill scans wider ranked lists before the full library:
+    // the newest and most-viewed 5,000 titles get linked promptly.
+    add(type, { sort: "created_at", pages: 50 });
+    add(type, { sort: "views", pages: 50 });
   }
   // Recently added list read by every genre list (see genreGap).
   for (const { type, params } of [...out.values()]) if (params.genre) add(type, gapParams(params));

@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force_nuvio:
+        description: Rebuild the Nuvio catalog files even when the daily cache exists
+        required: false
+        default: false
+        type: boolean
   # Hourly refresh of the static home rows (scripts/build-static.mjs), a few
   # minutes after the hourly index build. Wrangler direct uploads do not count
   # toward the Pages 500 builds/month limit.
@@ -195,10 +201,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/pv/nuvio
-          key: nuvio-catalogs-v1-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js') }}-${{ steps.day.outputs.day }}
-          restore-keys: nuvio-catalogs-v1-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js') }}-
-      - name: Build Nuvio catalog sections (once a day)
-        if: steps.nvcache.outputs.cache-hit != 'true'
+          key: nuvio-catalogs-v2-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-${{ github.event_name == 'push' && 'prebackfill' || 'postbackfill' }}
+          restore-keys: nuvio-catalogs-v2-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-
+      - name: Build Nuvio catalog sections (once a day, or after registry backfill)
+        if: steps.nvcache.outputs.cache-hit != 'true' || inputs.force_nuvio == true
         timeout-minutes: 30
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
