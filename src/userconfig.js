@@ -17,14 +17,14 @@
 //   ln  "en" = row names in English in the app (i18n.js); default Arabic
 //   my  "قائمتي": the website watchlist as a home row, "m123-s456" (mylist.js)
 
-import { HOME_CATALOGS } from "./config.js";
+import { HOME_CATALOGS } from "./config.js";\nimport { DEFAULT_NUVIO_REGION, NUVIO_REGIONS } from "./nuvio-catalogs.js";
 import { normalizeLists } from "./tmdblists.js";
 import { myListToken, normalizeMyList } from "./mylist.js";
 
 const SHORT = (id) => String(id).replace(/^cbx-/, "");
 const known = new Set(HOME_CATALOGS.map((c) => SHORT(c.id)));
 export const CONFIG_PREFIX = "cfg_";
-export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] });
+export const DEFAULT_CONFIG = Object.freeze({ order: null, hidden: [], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [], region: DEFAULT_NUVIO_REGION });
 
 function b64urlDecode(s) {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
