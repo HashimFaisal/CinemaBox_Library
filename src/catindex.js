@@ -72,7 +72,13 @@ function indexableLists() {
   for (const c of DISCOVER_CATALOGS) {
     for (const o of DISCOVER_OPTIONS[c.id] || []) if (o.kind === "list") add(c.type, o.params);
   }
-  for (const type of ["movie", "series"]) add(type, {});
+  for (const type of ["movie", "series"]) {
+    add(type, {});
+    // Registry backfill scans these two ranked source lists before the full
+    // library, so newly added and popular titles are linked promptly.
+    add(type, { sort: "created_at", pages: 10 });
+    add(type, { sort: "views", pages: 20 });
+  }
   // Recently added list read by every genre list (see genreGap).
   for (const { type, params } of [...out.values()]) if (params.genre) add(type, gapParams(params));
   return out;
