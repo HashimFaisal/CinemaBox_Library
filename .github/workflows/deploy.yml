@@ -18,10 +18,6 @@ on:
 
 # A newer deploy replaces an older one still warming the indexes (two warm-ups
 # at once only load CinemaBox twice; the indexes are shared).
-permissions:
-  contents: read
-  actions: write
-
 concurrency:
   group: deploy-production
   cancel-in-progress: true
@@ -343,6 +339,9 @@ jobs:
 
   registry-backfill:
     name: Backfill identity registry after deploy
+    permissions:
+      contents: read
+      actions: write
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: deploy
     runs-on: ubuntu-latest
