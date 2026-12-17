@@ -88,10 +88,7 @@ export function rankNuvioHits(hits) {
 async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) {
   const hits = [];
   for (let page = 1; page <= limit; page++) {
-    const body = await tmdb.get(endpoint, { ...params, page }).catch((err) => {
-      console.warn(`TMDB ${endpoint} page ${page}: ${err.message}`);
-      return null;
-    });
+    const body = await tmdb.get(endpoint, { ...params, page });
     const results = Array.isArray(body?.results) ? body.results : [];
     for (const result of results) {
       const hit = asHit(result, kind, map);
@@ -104,14 +101,14 @@ async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) 
 }
 
 async function keywordId(tmdb, query) {
-  const body = await tmdb.get("search/keyword", { query, page: 1 }).catch(() => null);
+  const body = await tmdb.get("search/keyword", { query, page: 1 });
   const rows = Array.isArray(body?.results) ? body.results : [];
   const exact = rows.find((x) => String(x.name || "").toLowerCase() === query.toLowerCase());
   return Number(exact?.id || rows[0]?.id) || null;
 }
 
 async function providerId(tmdb, kind, names) {
-  const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: REGION }).catch(() => null);
+  const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: REGION });
   const wanted = new Set(names.map((x) => x.toLowerCase()));
   const hit = (body?.results || []).find((p) => wanted.has(String(p.provider_name || "").toLowerCase()));
   return Number(hit?.provider_id) || null;
