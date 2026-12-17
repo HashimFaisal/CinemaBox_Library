@@ -182,8 +182,8 @@ test("index keys", () => {
   assert.equal(indexKey({ newest: true }), "all", "release-date lists are newest first already");
   assert.equal(indexKey({ sort: "release_date" }), "all");
   for (const type of ["movie", "series"]) {
-    assert.ok(lookupList(type, "screated_at.p10"), `${type}: recent backfill list is indexable`);
-    assert.ok(lookupList(type, "sviews.p20"), `${type}: popular backfill list is indexable`);
+    assert.ok(lookupList(type, "screated_at.p50"), `${type}: expanded recent backfill list is indexable`);
+    assert.ok(lookupList(type, "sviews.p50"), `${type}: expanded popular backfill list is indexable`);
   }
 });
 

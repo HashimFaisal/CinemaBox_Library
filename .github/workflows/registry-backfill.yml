@@ -32,6 +32,14 @@ on:
         description: Minutes of linking in this run (at most 340)
         default: "20"
         required: true
+  workflow_run:
+    workflows: ["Deploy CinemaBox Library"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
 
 concurrency:
   group: registry-backfill
@@ -39,6 +47,7 @@ concurrency:
 
 jobs:
   backfill:
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -47,10 +56,17 @@ jobs:
         with:
           node-version: 22
       - name: Link
+        id: link
         env:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
-          CBX_BACKFILL_BUDGET: ${{ inputs.budget || (github.event.schedule == '35 0 * * *' && '10000') || '600' }}
+          CBX_BACKFILL_BUDGET: ${{ inputs.budget || (github.event.schedule == '35 0 * * *' && '10000') || (github.event_name == 'workflow_run' && '2000') || '600' }}
           CBX_BACKFILL_MODES: ${{ inputs.modes || (github.event.schedule == '35 0 * * *' && 'recent,full') || 'recent,home,popular,full' }}
-          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || (github.event.schedule == '35 0 * * *' && '300') || '20' }}
+          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || (github.event.schedule == '35 0 * * *' && '300') || (github.event_name == 'workflow_run' && '60') || '20' }}
         run: node scripts/registry-backfill.mjs
+      - name: Rebuild Nuvio catalogs after new identity links
+        if: steps.link.outputs.linked != '0' && steps.link.outputs.linked != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: curl --fail-with-body -sS -X POST "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/dispatches" -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -d '{"ref":"main","inputs":{"force_nuvio":"true"}}'

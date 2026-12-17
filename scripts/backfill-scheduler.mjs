@@ -21,6 +21,11 @@ export async function runBackfill({ modes, budget, deadline, step, now = Date.no
           state.done = true;
           continue;
         }
+        if (typeof r.error === "string") {
+          log(`  ${type}/${mode}: ${r.error}; stopping this type`);
+          state.done = true;
+          continue;
+        }
 
         total.steps++;
         total.scanned += Number(r.scanned) || 0;
@@ -35,7 +40,11 @@ export async function runBackfill({ modes, budget, deadline, step, now = Date.no
         if (state.failures >= 2) {
           log(`  ${type}/${mode}: too many errors (CinemaBox or TMDB unavailable?), stopping this type`);
           state.done = true;
-        } else if (r.wrapped || (mode === "recent" && !r.pending) || (mode === "home" && !r.pending && !r.collected && !r.scanned)) {
+        } else if (
+          r.wrapped ||
+          (mode === "recent" && !r.pending && Number.isFinite(r.from) && Number.isFinite(r.scanned) && Number.isFinite(r.count) && r.from + r.scanned >= r.count) ||
+          (mode === "home" && !r.pending && !r.collected && !r.scanned)
+        ) {
           state.done = true;
         }
       }

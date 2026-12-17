@@ -212,9 +212,9 @@ d1test("backfill step: popular mode reads the most viewed list with its own curs
     return { status: "linked", imdb: `tt${id}` };
   };
   const r = await backfillStep({ registry: reg, readEntries, enrichOne, type: "movie", mode: "popular", scan: 2, max: 5 });
-  assert.deepEqual([r.list, r.from, r.next, r.linked], ["sviews.p20", 0, 2, 2]);
-  assert.equal(keys[0], "sviews.p20");
-  assert.equal(JSON.parse(d1.rows("SELECT v FROM registry_state WHERE k = 'backfill:movie/sviews.p20'")[0].v).pos, 2, "cursor saved");
+  assert.deepEqual([r.list, r.from, r.next, r.linked], ["sviews.p50", 0, 2, 2]);
+  assert.equal(keys[0], "sviews.p50");
+  assert.equal(JSON.parse(d1.rows("SELECT v FROM registry_state WHERE k = 'backfill:movie/sviews.p50'")[0].v).pos, 2, "cursor saved");
   const r2 = await backfillStep({ registry: reg, readEntries, enrichOne, type: "movie", mode: "popular", scan: 2, max: 5 });
   assert.deepEqual([r2.from, r2.linked, r2.wrapped], [2, 1, true]);
 });
@@ -238,8 +238,8 @@ d1test("backfill endpoint: admin only, D1 only", async () => {
   assert.equal(typeof r.error, "number");
   const bad = await adminGet(addon, "/_cbx/registry/backfill.json?type=movie&mode=everything");
   assert.equal(bad.status, 400);
-  assert.equal(BACKFILL.lists.recent, "screated_at.p10");
-  assert.ok(lookupList("movie", "screated_at.p10") && lookupList("series", "screated_at.p10"), "the recently added lists are indexable");
-  assert.equal(BACKFILL.lists.popular, "sviews.p20");
-  assert.ok(lookupList("movie", "sviews.p20") && lookupList("series", "sviews.p20"), "the most viewed lists are indexable");
+  assert.equal(BACKFILL.lists.recent, "screated_at.p50");
+  assert.ok(lookupList("movie", "screated_at.p50") && lookupList("series", "screated_at.p50"), "the recently added lists are indexable");
+  assert.equal(BACKFILL.lists.popular, "sviews.p50");
+  assert.ok(lookupList("movie", "sviews.p50") && lookupList("series", "sviews.p50"), "the most viewed lists are indexable");
 });

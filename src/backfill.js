@@ -4,12 +4,9 @@
 // by .github/workflows/registry-backfill.yml (scripts/registry-backfill.mjs).
 //
 // Modes:
-//   recent  the newest titles (list "date added", the "new" home rows),
-//           always from the start: new movies and series are linked within
-//           one scheduled run of being added to CinemaBox.
-//   popular the most viewed titles (list "most viewed", top 2000), with a
-//           saved cursor like full: the titles of the trending and popular
-//           home rows are linked before the rest of the library.
+//   recent  the newest titles (list "date added"), cursor-scanned across
+//           the latest 5,000 positions and restarted when the index refreshes.
+//   popular the 5,000 most-viewed titles, with a saved cursor before full.
 //   full    the whole library (list "all"), a cursor saved in the registry
 //           moves through it a step per call and starts again at the end.
 //
@@ -25,8 +22,9 @@
 import { LINKER_VERSION } from "./linker.js";
 
 export const BACKFILL = {
-  // recent: the browse option "recently added" (last 1000 added titles).
-  lists: { recent: "screated_at.p10", popular: "sviews.p20", full: "all" },
+  // recent: the newest 5,000 added titles; popular: the 5,000 most viewed.
+  // Both are cursor-scanned so one bounded run can continue where it stopped.
+  lists: { recent: "screated_at.p50", popular: "sviews.p50", full: "all" },
   scan: 200,
   maxScan: 1000,
   max: 20,
@@ -137,11 +135,20 @@ export async function backfillStep({ registry, readEntries, readCollection = nul
   if (!key || (type !== "movie" && type !== "series")) return { error: "bad_request" };
   const scanN = clamp(scan, BACKFILL.scan, BACKFILL.maxScan);
   const maxN = clamp(max, BACKFILL.max, BACKFILL.maxMax);
-  const saved = mode !== "recent" ? await registry.getState(stateKey(type, key, prefix)) : null;
+  const cursorKey = stateKey(type, key, prefix);
+  const saved = await registry.getState(cursorKey);
   let from = Number.isInteger(saved?.pos) && saved.pos >= 0 ? saved.pos : 0;
 
   let page = await readEntries(type, key, from, from + scanN);
   if (!page) return { error: "index_unavailable", type, mode };
+  // The recent index is rebuilt as new CinemaBox titles arrive. Its positions
+  // shift, so restart that cursor on a new index generation; already-linked
+  // titles are skipped by registry.needsLink and are not written again.
+  if (mode === "recent" && saved && saved.built !== (page.built ?? null)) {
+    from = 0;
+    page = await readEntries(type, key, 0, scanN);
+    if (!page) return { error: "index_unavailable", type, mode };
+  }
   if (from >= page.count && from > 0) {
     from = 0;
     page = await readEntries(type, key, 0, scanN);
@@ -149,7 +156,7 @@ export async function backfillStep({ registry, readEntries, readCollection = nul
   }
   const ids = page.entries.map((e) => Number(e[0])).filter((n) => Number.isInteger(n) && n > 0);
   const r = await linkPage({ registry, enrichOne, type, ids, page, from, maxN, now, select });
-  if (mode !== "recent") await registry.setState(stateKey(type, key, prefix), { pos: r.next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
+  await registry.setState(cursorKey, { pos: r.next, count: page.count, built: page.built ?? null, at: new Date(now).toISOString() });
   return { type, mode, list: key, ...r };
 }
 
