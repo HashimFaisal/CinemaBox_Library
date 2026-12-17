@@ -15,8 +15,8 @@ const TMP = path.join(ROOT, "public", "pv", ".nuvio-new");
 const DB_NAME = "cinemabox-library-ids";
 const REGION = "US";
 const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 8);
-const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 2);
-const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 1);
+const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 5);
+const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 5);
 
 export async function cf(pathname, init = {}) {
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}${pathname}`, {
