@@ -22,14 +22,14 @@ const LANGUAGES = [
 ];
 
 const catalog = (id, type, name, options = null, extra = {}) => ({
-  id, type, name, key: `pv/nuvio/${id}`, nuvio: true, options, ...extra,
+  id, type, name, key: `pv/nuvio/${id}`, nuvio: true, paged: true, options, ...extra,
 });
 
 export const NUVIO_CATALOGS = [
   catalog("christmas-is-here-movies", "movie", "Christmas Is Here"),
   catalog("christmas-is-here-series", "series", "Christmas Is Here"),
-  catalog("trending-movies", "movie", "Trending Movies"),
-  catalog("trending-series", "series", "Trending Series"),
+  catalog("trending-movies", "movie", "Trending Movies", "movieGenres"),
+  catalog("trending-series", "series", "Trending Series", "seriesGenres"),
   catalog("popular-movies", "movie", "Popular Movies", "movieGenres", { search: true }),
   catalog("popular-series", "series", "Popular Series", "seriesGenres", { search: true }),
   catalog("airing-today-series", "series", "Airing Today"),
@@ -47,14 +47,14 @@ export const NUVIO_CATALOGS = [
   catalog("disney-plus-series", "series", "Disney+ Series", "seriesGenres"),
   catalog("prime-video-movies", "movie", "Prime Video Movies", "movieGenres"),
   catalog("prime-video-series", "series", "Prime Video Series", "seriesGenres"),
-  catalog("international-cinema", "movie", "International Cinema"),
-  catalog("international-series", "series", "International Series"),
-  catalog("independent-and-festival-picks", "movie", "Independent & Festival Picks"),
-  catalog("limited-series", "series", "Limited Series"),
-  catalog("documentaries", "movie", "Documentaries"),
-  catalog("documentary-series", "series", "Documentary Series"),
-  catalog("family-movies", "movie", "Family Movies"),
-  catalog("family-series", "series", "Family Series"),
+  catalog("international-cinema", "movie", "International Cinema", "movieGenres"),
+  catalog("international-series", "series", "International Series", "seriesGenres"),
+  catalog("independent-and-festival-picks", "movie", "Independent & Festival Picks", "movieGenres"),
+  catalog("limited-series", "series", "Limited Series", "seriesGenres"),
+  catalog("documentaries", "movie", "Documentaries", "movieGenres"),
+  catalog("documentary-series", "series", "Documentary Series", "seriesGenres"),
+  catalog("family-movies", "movie", "Family Movies", "movieGenres"),
+  catalog("family-series", "series", "Family Series", "seriesGenres"),
 ];
 
 const byId = new Map(NUVIO_CATALOGS.map((c) => [c.id, c]));
