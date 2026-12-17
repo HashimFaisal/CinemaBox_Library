@@ -14,7 +14,7 @@ const OUT = path.join(ROOT, "public", "pv", "nuvio");
 const TMP = path.join(ROOT, "public", "pv", ".nuvio-new");
 const DB_NAME = "cinemabox-library-ids";
 const REGION = DEFAULT_NUVIO_REGION;
-const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 8);
+const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 20);
 const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 5);
 const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 5);
 
