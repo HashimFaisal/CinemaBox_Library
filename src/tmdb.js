@@ -113,7 +113,7 @@ export function createTmdb({ credentials, fetchImpl = globalThis.fetch, timeoutM
     used: () => used,
     remaining: () => Math.max(0, budget - used),
     // kind: "movie" | "tv"
-    search: (kind, query, language) => get(`search/${kind}`, { query, language, include_adult: "false", page: 1 }),
+    search: (kind, query, language, page = 1) => get(`search/${kind}`, { query, language, include_adult: "false", page }),
     // images: logos and backdrops (Arabic, English, textless) in the same request.
     movie: (id, language = "ar") =>
       get(`movie/${id}`, { language, append_to_response: "credits,external_ids,translations,images,videos,keywords,release_dates,watch/providers", include_image_language: IMAGE_LANGUAGES, include_video_language: VIDEO_LANGUAGES }),

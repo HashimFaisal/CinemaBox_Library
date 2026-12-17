@@ -186,8 +186,8 @@
       <div class="opt">
         <div class="txt"><b data-t="regionTitle"></b><small data-t="regionText"></small></div>
         <select class="select-control" id="region" aria-label="Region">
-          <option value="IQ">العراق (IQ)</option>
           <option value="US">United States (US)</option>
+          <option value="IQ">العراق (IQ)</option>
           <option value="GB">United Kingdom (GB)</option>
           <option value="SA">السعودية (SA)</option>
           <option value="AE">الإمارات (AE)</option>
@@ -350,7 +350,7 @@
   let defaults = [];
   let initialSeg = null;
   let filter = "";
-  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [], appLang: "ar", region: "IQ" };
+  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [], appLang: "ar", region: "US" };
   const $ = (id) => document.getElementById(id);
   const t = (k, ...a) => { const v = T[lang][k]; return typeof v === "function" ? v(...a) : v ?? k; };
 
@@ -377,7 +377,7 @@
     if (!state.genreFilter) raw.gf = 0;
     if (state.lists.length) raw.tl = state.lists.map((l) => [l.id, l.name]);
     if (state.appLang === "en") raw.ln = "en";
-    if (state.region !== "IQ") raw.rg = state.region;
+    if (state.region !== "US") raw.rg = state.region;
     return Object.keys(raw).length ? "cfg_" + b64url(JSON.stringify(raw)) : "";
   }
   const manifestUrl = () => { const seg = segment(); return `${ORIGIN}${seg ? "/" + seg : ""}/manifest.json`; };
@@ -613,7 +613,7 @@
       state.rowSearch = raw.rs !== 0;
       state.genreFilter = raw.gf !== 0;
       state.appLang = raw.ln === "en" ? "en" : "ar";
-      state.region = ["IQ", "US", "GB", "SA", "AE", "TR"].includes(String(raw.rg || "IQ").toUpperCase()) ? String(raw.rg || "IQ").toUpperCase() : "IQ";
+      state.region = ["IQ", "US", "GB", "SA", "AE", "TR"].includes(String(raw.rg || "US").toUpperCase()) ? String(raw.rg || "US").toUpperCase() : "US";
       const seen = new Set();
       state.lists = (Array.isArray(raw.tl) ? raw.tl : []).map((e) => ({ id: listId(Array.isArray(e) ? e[0] : ""), name: String((Array.isArray(e) && e[1]) || "").slice(0, 40) }))
         .filter((l) => l.id && !seen.has(l.id) && seen.add(l.id)).map((l) => ({ id: l.id, name: l.name || t("listDefault", l.id) })).slice(0, LIST_MAX);

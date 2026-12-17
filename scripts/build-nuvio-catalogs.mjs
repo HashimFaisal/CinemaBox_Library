@@ -14,7 +14,7 @@ const OUT = path.join(ROOT, "public", "pv", "nuvio");
 const TMP = path.join(ROOT, "public", "pv", ".nuvio-new");
 const DB_NAME = "cinemabox-library-ids";
 const REGION = DEFAULT_NUVIO_REGION;
-const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 8);
+const MAX_PAGES = Number(process.env.CBX_NUVIO_PAGES || 20);
 const FILTER_PAGES = Number(process.env.CBX_NUVIO_FILTER_PAGES || 5);
 const YEAR_PAGES = Number(process.env.CBX_NUVIO_YEAR_PAGES || 5);
 
@@ -243,6 +243,14 @@ async function main() {
   const now = new Date();
   fs.rmSync(TMP, { recursive: true, force: true });
   fs.mkdirSync(TMP, { recursive: true });
+  // Keep previously generated assets that are no longer in the official
+  // manifest. They are harmless when unreferenced, and retaining them avoids
+  // deleting user-facing data during a catalog-definition refresh.
+  if (fs.existsSync(OUT)) {
+    for (const name of fs.readdirSync(OUT)) {
+      fs.cpSync(path.join(OUT, name), path.join(TMP, name), { recursive: true, force: true });
+    }
+  }
   const info = { built: now.toISOString(), defaultRegion: REGION, regions: NUVIO_REGIONS.map(([, code]) => code), catalogs: {}, regionalCatalogs: {} };
   const regionalIds = new Set(NUVIO_CATALOGS.filter((def) => def.regionScoped).map((def) => def.id));
 

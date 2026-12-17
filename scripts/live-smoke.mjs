@@ -1,5 +1,6 @@
 // Production smoke test. A successful upload is not enough: verify that
 // Cloudflare Pages routes requests to the addon Worker and returns JSON.
+import { assertExpectedVersion } from "./smoke-version.mjs";
 const base = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/$/, "");
 const attempts = Number(process.env.CBX_SMOKE_ATTEMPTS) || 12;
 const delayMs = Number(process.env.CBX_SMOKE_DELAY_MS) || 5000;
@@ -42,6 +43,7 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
     if (!manifest.version || !Array.isArray(manifest.resources) || !Array.isArray(manifest.catalogs) || !manifest.catalogs.length) {
       throw new Error("/manifest.json: required manifest fields are missing");
     }
+    assertExpectedVersion(manifest, process.env.CBX_EXPECT_VERSION);
 
     const indexList = await requestJson("/_cbx/ixlist.json");
     if (!Array.isArray(indexList.lists) || !indexList.version) {
