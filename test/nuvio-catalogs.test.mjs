@@ -38,7 +38,7 @@ test("Nuvio catalog options mirror the official genre, year, and language dimens
     "English", "Spanish", "French", "German", "Italian", "Portuguese", "Korean", "Japanese",
     "Chinese", "Hindi", "Arabic", "Turkish", "Russian", "Polish", "Dutch",
   ]);
-  assert.deepEqual(discoverOptions("trending-movies"), []);
+  assert.equal(discoverOptions("trending-movies").length, 19);
 });
 
 test("static catalog filters select only the requested TMDB genre, year, or language", () => {
@@ -57,7 +57,8 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
   assert.equal(rows.length, expectedIds.length);
   const trending = rows.find((c) => c.id === "trending-movies");
-  assert.deepEqual(trending.extra.map((e) => e.name), ["skip"]);
+  assert.deepEqual(trending.extra.map((e) => e.name), ["skip", "genre"]);
+  assert.equal(trending.extra.find((e) => e.name === "genre").isRequired, false);
   const popular = rows.find((c) => c.id === "popular-movies");
   assert.deepEqual(popular.extra.map((e) => e.name), ["search", "skip", "genre"]);
   assert.equal(popular.extra.find((e) => e.name === "genre").isRequired, false);
@@ -71,13 +72,22 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
 
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.41.1");
-  assert.equal(DATA_VERSION, "3.14.0");
+  assert.equal(ADDON_VERSION, "3.42.0");
+  assert.equal(DATA_VERSION, "3.15.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.equal(row.extra.some((extra) => extra.isRequired === true), false, row.id);
     assert.notEqual(row.showInHome, false, row.id);
   }
+});
+
+
+test("Nuvio shelves are configurable Home rows in official order without duplicate manifest entries", () => {
+  const manifest = buildManifest("https://example.test", { imdb: true });
+  const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
+  assert.deepEqual(rows.map((c) => c.id), expectedIds);
+  assert.equal(new Set(rows.map((c) => c.id)).size, expectedIds.length);
+  for (const row of rows) assert.equal(row.showInHome, undefined, row.id);
 });
 
 test("TMDB backdrop from a static Nuvio row becomes Nuvio background artwork", () => {
