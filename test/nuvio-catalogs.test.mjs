@@ -97,7 +97,7 @@ test("Nuvio shelves can be hidden from Home without losing their Discover catalo
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
   assert.equal(ADDON_VERSION, "3.44.0");
-  assert.equal(DATA_VERSION, "3.18.0");
+  assert.equal(DATA_VERSION, "3.19.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.notEqual(row.showInHome, false, row.id);
@@ -113,14 +113,20 @@ test("TMDB backdrop from a static Nuvio row becomes Nuvio background artwork", (
   assert.equal(metas[0].landscapePoster, metas[0].background);
 });
 
-test("TMDB discovery results keep upstream ranking while deduplicating and enriching artwork", () => {
+test("TMDB discovery results sort newest release date first while deduplicating and enriching artwork", () => {
   const items = rankNuvioHits([
-    { t: "m", cbx: 10, pop: 4, genres: [28], year: 2025, language: "en", backdrop: "/first.jpg" },
-    { t: "m", cbx: 10, pop: 8, genres: [12], year: 2025, language: "en" },
-    { t: "s", cbx: 12, pop: 6, genres: [18], year: 2024, language: "ko", backdrop: "/series.jpg" },
-    { t: "m", cbx: 0, pop: 99, genres: [35] },
+    { t: "m", cbx: 10, pop: 4, genres: [28], year: 2025, releaseDate: "2025-02-14", language: "en", backdrop: "/first.jpg" },
+    { t: "m", cbx: 10, pop: 8, genres: [12], year: 2025, releaseDate: "2025-02-14", language: "en" },
+    { t: "s", cbx: 12, pop: 6, genres: [18], year: 2024, releaseDate: "2024-11-01", language: "ko", backdrop: "/series.jpg" },
+    { t: "m", cbx: 13, pop: 1, genres: [28], year: 2026, releaseDate: "2026-12-02", language: "en" },
+    { t: "m", cbx: 14, pop: 99, genres: [28], year: 2026, releaseDate: "2026-03-10", language: "en" },
+    { t: "m", cbx: 15, pop: 100, genres: [35], year: 2026, language: "en" },
+    { t: "m", cbx: 0, pop: 999, genres: [35] },
   ]);
   assert.deepEqual(items, [
+    ["m", 13, [28], 2026, "en", ""],
+    ["m", 14, [28], 2026, "en", ""],
+    ["m", 15, [35], 2026, "en", ""],
     ["m", 10, [28, 12], 2025, "en", "/first.jpg"],
     ["s", 12, [18], 2024, "ko", "/series.jpg"],
   ]);
