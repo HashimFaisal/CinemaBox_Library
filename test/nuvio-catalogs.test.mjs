@@ -96,7 +96,7 @@ test("static Nuvio asset pages apply genre/year/language filters before skip", a
   const first = await providerSlice({ key: "pv/nuvio/test", filter: { genreId: 28 } }, 0);
   assert.deepEqual(first, [{ id: 10, type: "MOVIE", style: { background_image: "https://image.tmdb.org/t/p/w1280/movie.jpg" } }]);
   const byYear = await providerSlice({ key: "pv/nuvio/test", filter: { year: 2025 } }, 0);
-  assert.deepEqual(byYear, [{ id: 10, type: "MOVIE" }, { id: 12, type: "SERIES" }]);
+  assert.deepEqual(byYear, [{ id: 10, type: "MOVIE", style: { background_image: "https://image.tmdb.org/t/p/w1280/movie.jpg" } }, { id: 12, type: "SERIES" }]);
   const byLanguage = await providerSlice({ key: "pv/nuvio/test", filter: { language: "fr" } }, 0);
   assert.deepEqual(byLanguage, [{ id: 11, type: "MOVIE" }]);
   clearProviderCache();
