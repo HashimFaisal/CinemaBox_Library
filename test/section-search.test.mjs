@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon, buildManifest } from "../src/addon.js";
-import { DISCOVER_CATALOGS, HOME_CATALOGS, rowHasGenreFilter, SEARCH_CATALOGS } from "../src/config.js";
+import { DISCOVER_CATALOGS, HOME_CATALOGS, discoverOptions, rowHasGenreFilter, SEARCH_CATALOGS } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
 import { indexKey } from "../src/catindex.js";
 
@@ -90,17 +90,24 @@ test("manifest: the search screen is one flat list (no search extra on home rows
       assert.deepEqual(c.extra.slice(1), tail, def.id);
     } else assert.deepEqual(c.extra, tail, def.id);
   }
-  // browse catalogs keep their extras
+  // Existing CinemaBox browse catalogs keep their required genre option;
+  // Nuvio catalogs mirror their own optional genre/search extras.
   for (const def of DISCOVER_CATALOGS) {
     const c = m.catalogs.find((x) => x.id === def.id);
-    assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["genre", true], ["skip", false]]);
+    if (!def.nuvio) assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["genre", true], ["skip", false]]);
+    else {
+      const options = discoverOptions(def.id);
+      assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), def.search ? [["search", false], ["skip", false], ["genre", false]] : options.length ? [["skip", false], ["genre", false]] : [["skip", false]]);
+    }
   }
-  // Exactly one search catalog, with or without TMDB; the older per-type and
-  // people rows are no longer listed.
+  // The unified search remains the only required search catalog. Nuvio's two
+  // popular catalogs expose their own optional search when TMDB is enabled.
   for (const manifest of [m, buildManifest("", { imdb: true })]) {
-    const searchable = manifest.catalogs.filter((c) => c.extra.some((e) => e.name === "search"));
+    const searchable = manifest.catalogs.filter((c) => c.extra.some((e) => e.name === "search" && e.isRequired));
     assert.deepEqual(searchable.map((c) => c.id), ["cbx-search"]);
     assert.deepEqual(searchable[0].extra.map((e) => [e.name, e.isRequired]), [["search", true], ["skip", false]]);
+    const optional = manifest.catalogs.filter((c) => c.extra.some((e) => e.name === "search" && !e.isRequired));
+    assert.deepEqual(optional.map((c) => c.id), ["popular-movies", "popular-series"]);
     for (const def of SEARCH_CATALOGS.filter((d) => d.legacy)) assert.equal(manifest.catalogs.some((c) => c.id === def.id), false, def.id);
   }
   assert.ok(!m.resources.includes("stream"));

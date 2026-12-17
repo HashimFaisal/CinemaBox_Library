@@ -84,15 +84,22 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     ...rows,
     // Custom TMDB lists (tmdblists.js), only with TMDB enabled.
     ...(imdb ? (config.lists || []).map((l) => ({ type: "movie", id: listCatalogId(l.id), name: l.name, extra: [{ name: "skip", isRequired: false }] })) : []),
-    ...DISCOVER_CATALOGS.map((c) => ({
-      type: c.type,
-      id: c.id,
-      name: c.name,
-      extra: [
-        { name: "genre", isRequired: true, options: discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label) },
-        { name: "skip", isRequired: false },
-      ],
-    })).filter((c) => c.extra[0].options.length),
+    ...DISCOVER_CATALOGS.map((c) => {
+      const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label);
+      const extra = [];
+      if (c.search) extra.push({ name: "search", isRequired: false });
+      if (c.nuvio) {
+        extra.push({ name: "skip", isRequired: false });
+        if (options.length) extra.push({ name: "genre", isRequired: false, options, optionsLimit: 1 });
+      } else {
+        if (options.length) extra.push({ name: "genre", isRequired: true, options });
+        extra.push({ name: "skip", isRequired: false });
+      }
+      return { type: c.type, id: c.id, name: c.name, extra };
+    }).filter((c) => {
+      const genre = c.extra.find((e) => e.name === "genre");
+      return !genre || genre.options.length > 0;
+    }),
     ...SEARCH_CATALOGS.filter((c) => !c.legacy).map((c) => ({
       type: c.type,
       id: c.id,
@@ -126,7 +133,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     // newEpisodeNotifications: apps may tell users when a series they follow
     // gets a new episode (the episodes and their dates come from the meta).
     // configurable: optional settings page (public/setup.html, userconfig.js).
-    behaviorHints: { configurable: true, configurationRequired: false, newEpisodeNotifications: true },
+    behaviorHints: { configurable: true, configurationRequired: false, newEpisodeNotifications: true, adult: false, p2p: false },
   };
   if (origin) manifest.logo = `${origin}/logo.png`;
   return manifest;

@@ -3,15 +3,16 @@
 // public CinemaBox API (https://pucinema.albox.co/api/v4) before being listed here.
 
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
+import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 
-export const ADDON_VERSION = "3.40.0";
+export const ADDON_VERSION = "3.41.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
 // status page keeps every cached page, so a deploy no longer rebuilds the
 // whole library (each rebuild costs Worker requests from the daily quota).
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
-export const DATA_VERSION = "3.12.0";
+export const DATA_VERSION = "3.13.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
 // bumping it rebuilds series pages as they are opened, catalogs and movie
 // pages keep their cached copies.
@@ -391,16 +392,18 @@ const BROWSE = [
   // All sections removed; they will be added again one by one.
 ];
 
-export const DISCOVER_CATALOGS = BROWSE.map(({ id, type, name }) => ({ id, type, name }));
+export const DISCOVER_CATALOGS = [...BROWSE.map(({ id, type, name }) => ({ id, type, name })), ...NUVIO_CATALOGS];
 
 const browseById = new Map(BROWSE.map((c) => [c.id, c]));
+const nuvioById = new Set(NUVIO_CATALOGS.map((c) => c.id));
 export function discoverOptions(id, now = new Date()) {
+  if (nuvioById.has(id)) return nuvioOptions(id, now);
   const def = browseById.get(id);
   return def ? def.options(now) : [];
 }
 
 // Snapshot for tests / tooling: catalog id -> options.
-export const DISCOVER_OPTIONS = Object.fromEntries(BROWSE.map((c) => [c.id, c.options()]));
+export const DISCOVER_OPTIONS = Object.fromEntries(DISCOVER_CATALOGS.map((c) => [c.id, discoverOptions(c.id)]));
 
 // Hidden sections (3.32.0): a row turned off in the settings is gone from the
 // whole library, not only from the home screen. Rows that define a kind of
