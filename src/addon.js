@@ -87,9 +87,14 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     ...DISCOVER_CATALOGS.map((c) => {
       const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label);
       const extra = [];
-      if (c.search && imdb) extra.push({ name: "search", isRequired: false });
-      if (options.length) extra.push({ name: "genre", isRequired: !c.nuvio, options, ...(c.nuvio ? { optionsLimit: 1 } : {}) });
-      extra.push({ name: "skip", isRequired: false });
+      if (c.search) extra.push({ name: "search", isRequired: false });
+      if (c.nuvio) {
+        extra.push({ name: "skip", isRequired: false });
+        if (options.length) extra.push({ name: "genre", isRequired: false, options, optionsLimit: 1 });
+      } else {
+        if (options.length) extra.push({ name: "genre", isRequired: true, options });
+        extra.push({ name: "skip", isRequired: false });
+      }
       return { type: c.type, id: c.id, name: c.name, extra };
     }).filter((c) => {
       const genre = c.extra.find((e) => e.name === "genre");
@@ -128,7 +133,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     // newEpisodeNotifications: apps may tell users when a series they follow
     // gets a new episode (the episodes and their dates come from the meta).
     // configurable: optional settings page (public/setup.html, userconfig.js).
-    behaviorHints: { configurable: true, configurationRequired: false, newEpisodeNotifications: true },
+    behaviorHints: { configurable: true, configurationRequired: false, newEpisodeNotifications: true, adult: false, p2p: false },
   };
   if (origin) manifest.logo = `${origin}/logo.png`;
   return manifest;
