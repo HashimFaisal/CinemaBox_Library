@@ -400,7 +400,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
     }
     const source = option || def;
     const regional = def.regionScoped ? { ...source, key: `pv/nuvio/regions/${ctx.region || DEFAULT_NUVIO_REGION}/${def.id}` } : source;
-    return providerSlice(regional, skip);
+    return providerSlice(regional, skip, { allowTmdbOnly: Boolean(ctx.tmdb) });
   }
   // Existing CinemaBox browse catalogs default to their first option.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
