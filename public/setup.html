@@ -83,6 +83,7 @@
   .seg button { border: 0; background: none; padding: 6px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); }
   .seg button[aria-pressed="true"] { background: var(--card2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 
+  .select-control { max-width: 210px; min-width: 150px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
   /* Lists */
   .field { display: flex; gap: 8px; flex-wrap: wrap; }
   .field input { flex: 1 1 200px; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; outline: none; }
@@ -183,6 +184,17 @@
         <div class="seg" id="appLang"><button type="button" data-v="ar">العربية</button><button type="button" data-v="en">English</button></div>
       </div>
       <div class="opt">
+        <div class="txt"><b data-t="regionTitle"></b><small data-t="regionText"></small></div>
+        <select class="select-control" id="region" aria-label="Region">
+          <option value="IQ">العراق (IQ)</option>
+          <option value="US">United States (US)</option>
+          <option value="GB">United Kingdom (GB)</option>
+          <option value="SA">السعودية (SA)</option>
+          <option value="AE">الإمارات (AE)</option>
+          <option value="TR">Türkiye (TR)</option>
+        </select>
+      </div>
+      <div class="opt">
         <div class="txt"><b data-t="optGenre"></b><small data-t="optGenreText"></small></div>
         <label class="sw"><input type="checkbox" id="genreFilter"><span></span></label>
       </div>
@@ -263,7 +275,7 @@
       listUrl: "رابط القائمة أو رقمها، مثل https://www.themoviedb.org/list/8704342", listName: "اسم الصف (اختياري)", add: "إضافة", noLists: "لا توجد قوائم مخصصة بعد.",
       listOf: (id) => `قائمة TMDB رقم ${id}`, del: "حذف", badList: "رابط القائمة غير صحيح.", dupList: "القائمة مضافة مسبقاً.", maxList: "الحد الأقصى 10 قوائم.", addedList: "تمت إضافة القائمة.", listDefault: (id) => `قائمة ${id}`,
       optTitle: "خيارات", optText: "إعدادات تطبّق على الإضافة داخل التطبيق.",
-      optLang: "لغة أسماء الصفوف في التطبيق", optLangText: "أسماء الصفوف والاستكشاف في Nuvio بالعربية أو بالإنجليزية.",
+      optLang: "لغة أسماء الأقسام", optLangText: "عرض أسماء الأقسام في Nuvio بالعربية أو بالإنجليزية.",\n      regionTitle: "منطقة خدمات البث", regionText: "تحدد مكتبات Netflix وDisney+ وPrime Video المتاحة حسب بلدك.",
       optGenre: "فلتر النوع داخل الصفوف", optGenreText: "اختيار نوع (أكشن، دراما...) داخل صفوف مثل «أحدث الأفلام».",
       optSearch: "البحث داخل الصفوف", optSearchText: "يبحث في محتوى الصف نفسه من شاشة البحث في التطبيقات التي تدعمه.",
       optImport: "تحميل إعدادات سابقة", optImportText: "ألصق رابط الإضافة المثبتة عندك (الذي يحتوي cfg_) لتعديل إعداداتها.",
@@ -293,7 +305,7 @@
       listUrl: "List URL or number, e.g. https://www.themoviedb.org/list/8704342", listName: "Row name (optional)", add: "Add", noLists: "No custom lists yet.",
       listOf: (id) => `TMDB list #${id}`, del: "Remove", badList: "Invalid list URL.", dupList: "This list is already added.", maxList: "Up to 10 lists.", addedList: "List added.", listDefault: (id) => `List ${id}`,
       optTitle: "Options", optText: "Settings applied to the addon inside the app.",
-      optLang: "Row names language in the app", optLangText: "Names of the home and Discover rows in Nuvio, in Arabic or English.",
+      optLang: "Catalog names language", optLangText: "Show catalog names in Nuvio in Arabic or English.",\n      regionTitle: "Streaming services region", regionText: "Selects Netflix, Disney+ and Prime Video availability for your country.",
       optGenre: "Genre filter inside rows", optGenreText: "Pick a genre (Action, Drama...) inside rows like “Latest Movies”.",
       optSearch: "Search inside rows", optSearchText: "Searches a row's own titles from the search screen, in apps that support it.",
       optImport: "Load previous settings", optImportText: "Paste the addon URL you installed (the one with cfg_) to edit its settings.",
@@ -336,7 +348,7 @@
   let defaults = [];
   let initialSeg = null;
   let filter = "";
-  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [], appLang: "ar" };
+  const state = { order: [], hidden: new Set(), rowSearch: true, genreFilter: true, lists: [], appLang: "ar", region: "IQ" };
   const $ = (id) => document.getElementById(id);
   const t = (k, ...a) => { const v = T[lang][k]; return typeof v === "function" ? v(...a) : v ?? k; };
 
@@ -362,7 +374,7 @@
     if (!state.rowSearch) raw.rs = 0;
     if (!state.genreFilter) raw.gf = 0;
     if (state.lists.length) raw.tl = state.lists.map((l) => [l.id, l.name]);
-    if (state.appLang === "en") raw.ln = "en";
+    if (state.appLang === "en") raw.ln = "en";\n    if (state.region !== "IQ") raw.rg = state.region;
     return Object.keys(raw).length ? "cfg_" + b64url(JSON.stringify(raw)) : "";
   }
   const manifestUrl = () => { const seg = segment(); return `${ORIGIN}${seg ? "/" + seg : ""}/manifest.json`; };
@@ -574,7 +586,7 @@
     $("stremioBtn").href = deep("stremio");
     $("heroInstall").href = "#install";
     $("genreFilter").checked = state.genreFilter;
-    $("rowSearch").checked = state.rowSearch;
+    $("rowSearch").checked = state.rowSearch;\n    $("region").value = state.region;
     for (const b of $("appLang").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.appLang));
     $("changed").classList.toggle("on", initialSeg !== null && segment() !== initialSeg);
     renderQr();
@@ -596,7 +608,7 @@
       state.hidden = new Set((raw.h || []).filter((id) => known.has(id)));
       state.rowSearch = raw.rs !== 0;
       state.genreFilter = raw.gf !== 0;
-      state.appLang = raw.ln === "en" ? "en" : "ar";
+      state.appLang = raw.ln === "en" ? "en" : "ar";\n      state.region = ["IQ", "US", "GB", "SA", "AE", "TR"].includes(String(raw.rg || "IQ").toUpperCase()) ? String(raw.rg || "IQ").toUpperCase() : "IQ";
       const seen = new Set();
       state.lists = (Array.isArray(raw.tl) ? raw.tl : []).map((e) => ({ id: listId(Array.isArray(e) ? e[0] : ""), name: String((Array.isArray(e) && e[1]) || "").slice(0, 40) }))
         .filter((l) => l.id && !seen.has(l.id) && seen.add(l.id)).map((l) => ({ id: l.id, name: l.name || t("listDefault", l.id) })).slice(0, LIST_MAX);
@@ -624,7 +636,7 @@
   $("showAll").onclick = () => { state.hidden.clear(); render(); };
   $("hideAll").onclick = () => { state.hidden = new Set(state.order); render(); };
   $("genreFilter").onchange = (e) => { state.genreFilter = e.target.checked; render(); };
-  $("rowSearch").onchange = (e) => { state.rowSearch = e.target.checked; render(); };
+  $("rowSearch").onchange = (e) => { state.rowSearch = e.target.checked; render(); };\n  $("region").onchange = (e) => { state.region = e.target.value; render(); };
   $("copy").onclick = copy;
   $("barCopy").onclick = copy;
   $("nuvioBtn").onclick = install;
