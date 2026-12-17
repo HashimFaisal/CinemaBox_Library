@@ -385,7 +385,12 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
     if (genre && !option) return [];
     if (String(query || "").trim()) {
       const data = await loadAsset(def.key);
-      const allowed = new Set(filterNuvioItems(data?.items, option?.filter || {}).map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id)));
+      if (!Array.isArray(data?.items)) {
+        const pending = [];
+        pending.provisional = true;
+        return pending;
+      }
+      const allowed = new Set(filterNuvioItems(data.items, option?.filter || {}).map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id)));
       const found = await smartSearchPage({ store, skip: 0, pageSize: 150, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: String(query).trim() });
       const matches = found.filter((item) => allowed.has(titleKey(item.type, item.id)));
       const page = matches.slice(skip, skip + PAGE_SIZE);
