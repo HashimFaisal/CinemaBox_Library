@@ -150,11 +150,6 @@
       </div>
       <nav class="subnav"><a href="#rows" data-t="secRows"></a><a href="#lists" data-t="secLists"></a><a href="#options" data-t="secOptions"></a><a href="#install" data-t="secInstall"></a></nav>
     </div>
-    <div class="stats">
-      <div class="stat"><b id="stHome">0</b><span data-t="statHome"></span></div>
-      <div class="stat"><b id="stDisc">0</b><span data-t="statDisc"></span></div>
-      <div class="stat"><b id="stLists">0</b><span data-t="statLists"></span></div>
-    </div>
   </div>
 </div>
 
@@ -578,10 +573,6 @@
     for (const a of [$("nuvioBtn"), $("barNuvio")]) a.href = deep("nuvio");
     $("stremioBtn").href = deep("stremio");
     $("heroInstall").href = "#install";
-    const home = state.order.filter((id) => !state.hidden.has(id)).length + state.lists.length;
-    $("stHome").textContent = String(home);
-    $("stDisc").textContent = String(state.hidden.size);
-    $("stLists").textContent = String(state.lists.length);
     $("genreFilter").checked = state.genreFilter;
     $("rowSearch").checked = state.rowSearch;
     for (const b of $("appLang").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === state.appLang));
