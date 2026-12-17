@@ -4,7 +4,7 @@
 
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 
-export const ADDON_VERSION = "3.39.1";
+export const ADDON_VERSION = "3.40.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -340,48 +340,7 @@ const mixed = (id, name, mode, params) =>
   row(id, "movie", name, "mixed", { mode, sources: [{ type: "movie", params }, { type: "series", params }] });
 
 export const HOME_CATALOGS = [
-  // "ماذا أشاهد الليلة؟" (3.29.0, tonight.js): the first row of the home
-  // screen. Its filter is the user's mood, time and company; with none it
-  // shows tonight's pick and one for every mood, each with its reason.
-  row("cbx-tonight", "movie", "ماذا أشاهد الليلة؟", "tonight", { paged: false }),
-  // Streaming services first (3.29.0): Netflix, then Shahid.
-  provider("cbx-on-netflix", "على Netflix", "netflix"),
-  provider("cbx-on-shahid", "على شاهد", "shahid"),
-  // Spotlight: what is new and what everyone watches.
-  mixed("cbx-trending", "الأكثر رواجاً الآن", "rank", TRENDING),
-  mixed("cbx-recently-added", "أُضيف حديثاً", "rank", ADDED),
-  movies("cbx-latest-movies", "أحدث الأفلام", {}),
-  series("cbx-latest-series", "أحدث المسلسلات", {}),
-  // Streaming services (providers.js): what they offer, playable here. The
-  // other services are in Discover (cbx-browse-providers).
-  provider("cbx-new-episodes", "حلقات جديدة هذا الأسبوع", "week"),
-  provider("cbx-coming-episodes", "حلقات قادمة هذا الأسبوع", "soon"),
-  // Arabic.
-  series("cbx-series-arabic", "مسلسلات عربية", { categoryId: 34 }),
-  series("cbx-ramadan", "دراما رمضان", { categoryId: 50 }),
-  movies("cbx-movies-arabic", "أفلام عربية", { categoryId: 24 }),
-  movies("cbx-arabic-comedy", "كوميديا عربية", { categoryId: 24, genre: "Comedy" }),
-  // World drama and cinema.
-  series("cbx-series-turkish", "دراما تركية", { categoryId: 35 }),
-  series("cbx-series-asian", "دراما كورية وآسيوية", { categoryId: 37 }),
-  movies("cbx-movies-indian", "سينما هندية", { categoryId: 27 }),
-  // World sections (3.39.0, worldsections.js): the foreign movies and series
-  // shelved like the big streaming platforms, every title on exactly one
-  // shelf. They replace the rows "أفلام عالمية", "مسلسلات عالمية" and the
-  // genre rows (action, comedy, thriller and horror movies, horror series).
-  ...WORLD_ROWS("movie"),
-  ...WORLD_ROWS("series"),
-  // Anime, animation and kids.
-  series("cbx-anime", "أنمي", { categoryId: 8 }),
-  movies("cbx-movies-animation", "أفلام أنيميشن", { categoryId: 32 }),
-  series("cbx-cartoon", "كرتون للأطفال", { categoryId: 39 }),
-  // Collections, documentaries and TV.
-  collection("cbx-col-marvel", "movie", "عالم مارفل", 6),
-  // Best official IMDb rating among the library's titles (scripts/build-toprated.mjs).
-  provider("cbx-top-imdb-movies", "أفلام الأعلى تقييماً على IMDb", "top-movies"),
-  provider("cbx-top-imdb-series", "مسلسلات الأعلى تقييماً على IMDb", "top-series"),
-  mixed("cbx-documentaries", "وثائقيات", "year", { categoryId: 44 }),
-  series("cbx-tv-shows", "برامج تلفزيونية", { categoryId: 9 }),
+  // All sections removed; they will be added again one by one.
 ];
 
 // Browse catalogs (Nuvio Discover). One dimension per catalog, chosen with the
@@ -429,125 +388,7 @@ const STREAMING = [
 ];
 
 const BROWSE = [
-  {
-    id: "cbx-browse-movies",
-    type: "movie",
-    name: "كل الأفلام",
-    options: () => [
-      listOption("الأحدث إصداراً", {}),
-      listOption("أُضيف حديثاً", RECENTLY_ADDED),
-      listOption("الأكثر مشاهدة", MOST_VIEWED),
-    ],
-  },
-  { id: "cbx-browse-movies-genre", type: "movie", name: "الأفلام حسب النوع", options: () => genreOptions("movie") },
-  {
-    id: "cbx-browse-movies-origin",
-    type: "movie",
-    name: "الأفلام حسب المنشأ",
-    options: () => [
-      listOption("عربية", { categoryId: 24 }),
-      listOption("عالمية", { categoryId: 25 }),
-      listOption("تركية", { categoryId: 26 }),
-      listOption("هندية", { categoryId: 27 }),
-      listOption("كورية وآسيوية", { categoryId: 28 }),
-      listOption("أنيميشن", { categoryId: 32 }),
-      listOption("أنيميشن مدبلجة", { categoryId: 47 }),
-      listOption("أنمي", { categoryId: 31 }),
-    ],
-  },
-  {
-    id: "cbx-browse-movies-world",
-    type: "movie",
-    name: "الأفلام العالمية حسب القسم",
-    options: () => WORLD_SECTIONS.movie.map((s) => ({ label: s.name, kind: "provider", key: worldAssetKey("movie", s.key) })),
-  },
-  { id: "cbx-browse-movies-year", type: "movie", name: "الأفلام حسب السنة", options: (now) => yearOptions(now, "movie") },
-  {
-    id: "cbx-browse-movies-collections",
-    type: "movie",
-    name: "مجموعات الأفلام",
-    options: () => [
-      collectionOption("عالم مارفل", 6),
-      collectionOption("عالم DC", 11),
-      collectionOption("أفضل 250 فيلماً", 19, "source"),
-      collectionOption("ديزني", 25),
-      collectionOption("بيكسار", 23),
-      collectionOption("استوديو جيبلي", 38),
-    ],
-  },
-  {
-    id: "cbx-browse-movies-shows",
-    type: "movie",
-    name: "عروض ووثائقيات",
-    options: () => [
-      listOption("أفلام وثائقية", { categoryId: 44 }),
-      listOption("عروض تلفزيونية", { categoryId: 9 }),
-      listOption("مسرحيات", { categoryId: 46 }),
-      listOption("عروض المصارعة", { categoryId: 45 }),
-    ],
-  },
-  {
-    id: "cbx-browse-series",
-    type: "series",
-    name: "كل المسلسلات",
-    options: () => [
-      listOption("الأحدث إصداراً", {}),
-      listOption("أُضيف حديثاً", RECENTLY_ADDED),
-      listOption("الأكثر مشاهدة", MOST_VIEWED),
-    ],
-  },
-  { id: "cbx-browse-series-genre", type: "series", name: "المسلسلات حسب النوع", options: () => genreOptions("series") },
-  {
-    id: "cbx-browse-series-origin",
-    type: "series",
-    name: "المسلسلات حسب المنشأ",
-    options: () => [
-      listOption("عربية", { categoryId: 34 }),
-      listOption("دراما رمضان", { categoryId: 50 }),
-      listOption("تركية", { categoryId: 35 }),
-      listOption("كورية وآسيوية", { categoryId: 37 }),
-      listOption("عالمية", { categoryId: 33 }),
-      listOption("هندية", { categoryId: 36 }),
-      listOption("أنمي", { categoryId: 8 }),
-      listOption("كرتون للأطفال", { categoryId: 39 }),
-    ],
-  },
-  {
-    id: "cbx-browse-series-world",
-    type: "series",
-    name: "المسلسلات العالمية حسب القسم",
-    options: () => WORLD_SECTIONS.series.map((s) => ({ label: s.name, kind: "provider", key: worldAssetKey("series", s.key) })),
-  },
-  { id: "cbx-browse-series-year", type: "series", name: "المسلسلات حسب السنة", options: (now) => yearOptions(now, "series") },
-  {
-    id: "cbx-browse-series-collections",
-    type: "series",
-    name: "مجموعات المسلسلات",
-    options: () => [collectionOption("إنتاجات HBO", 32), collectionOption("إنتاجات Netflix", 27)],
-  },
-  {
-    id: "cbx-browse-tv",
-    type: "series",
-    name: "البرامج التلفزيونية",
-    options: () => [
-      listOption("كل البرامج", { categoryId: 9 }),
-      listOption("ترفيه", { categoryId: 40 }),
-      listOption("حوارية", { categoryId: 41 }),
-      listOption("مسابقات", { categoryId: 42 }),
-      listOption("وثائقيات", { categoryId: 44 }),
-      listOption("سير ذاتية", { categoryId: 43 }),
-      listOption("مسرحيات", { categoryId: 46 }),
-      listOption("عروض المصارعة", { categoryId: 45 }),
-    ],
-  },
-  {
-    // Streaming services (providers.js): movies and series of each service
-    // that CinemaBox has, most popular first.
-    id: "cbx-browse-providers",
-    type: "movie",
-    name: "منصات البث",
-    options: () => STREAMING.map(([label, key]) => ({ label, kind: "provider", key })),
-  },
+  // All sections removed; they will be added again one by one.
 ];
 
 export const DISCOVER_CATALOGS = BROWSE.map(({ id, type, name }) => ({ id, type, name }));

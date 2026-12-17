@@ -1,0 +1,57 @@
+# Tests of the removed sections (3.40.0). They are skipped until the new
+# sections are added; remove a line when its test is rewritten for them.
+a card that fails once is read again: the page stays full
+a category row lists every title once, newest release year first, in full pages
+a category row places titles dated only in their details at their release date, on every page
+a new title appears in every row it belongs to
+a rebuild during the hour does not shift the next page; the new build is served next hour
+a second data center serves the row from the D1 copy without rebuilding it
+all sections (home rows, collections, browse, search): poster follows each card's own verified id
+backfill endpoint: admin only, D1 only
+card batches are cached and a failed batch only shortens the catalog cache
+catalogs: Netflix and Shahid on home, every service in Discover
+collection option filters by type and slices
+collection rows get the release year from the details; the old top 250 row is removed
+collection search fetches known remaining collection pages concurrently
+collection search reuses cached membership across different queries
+collections are ordered by the real release year from the details
+config: catalogs under a cfg prefix answer like the plain ones; hiding a listing row shares the cache
+config: default manifest is unchanged, configurable, setup redirect
+config: encode / parse round trip, unknown rows dropped
+config: order, hidden rows (gone from the manifest) and no row search
+discover genre option maps to the right upstream query
+documentaries mix movies and series by release year without duplicates
+genre browsing lists the genre newest first and pages with skip
+genre rows include recently added titles that only their details tag with the genre
+hidden section is hidden everywhere: home, Discover, other rows, search
+hidden section: pages of other rows stay full, in order, without repeats
+hidden sections: a missing source is incomplete, a stored copy is used
+home rows and browse catalogs together reach every CinemaBox category and collection
+home rows are a curated set; browse catalogs have one filter each
+home rows follow the designed order, grouped by purpose
+i18n: English manifest names and genres
+index summary reports the CinemaBox totals for comparison
+manifest: every paged catalog declares its page size
+my list: config round trip and manifest row after tonight
+nuvio collections: every folder points at a home row of this addon
+publish=1 copies an edge build to D1 once; ixlist lists every index
+release-date home rows are newest first with exact offsets (skip 0, 50, 75)
+row genre filter: only the row's titles of that genre; الكل = whole row
+search in a category row: every match of the whole row (all pages), none of other rows
+search in a collection row keeps only its members
+search in a mixed row returns movies and series of that row
+search in a row with more than 50 matches pages through all of them
+search membership never waits 25 seconds for a cold index
+section search fetches known remaining pages concurrently
+titles CinemaBox reports as gone are not listed
+tonight: first home row, then Netflix and Shahid
+trending and recently added rows: newest release date first, movies and series merged by date
+trending: newest year first, views order inside a year, only recent releases
+undated in CinemaBox (list and details): placed in its TMDB year from the deployed data, not last
+upstream failure returns 502 with no-store, not an empty success
+without D1 nothing changes
+world sections: one home row and one Discover option per section
+year browse: the 'before' option lists the older known years and series start at 1970
+year filter relocates the year when new titles shift the list (no index)
+year filter returns exactly the items of that year
+year list does not depend on the global-scope clock and skips unknown-year pages

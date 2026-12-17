@@ -1,11 +1,11 @@
 {
   "name": "cinemabox-library",
-  "version": "3.39.1",
+  "version": "3.40.0",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "for f in src/*.js scripts/*.mjs functions/*.js; do node --check \"$f\" || exit 1; done",
-    "test": "node --test test/*.test.mjs",
+    "test": "node scripts/run-tests.mjs",
     "audit:live": "node scripts/live-audit.mjs",
     "bench:search": "node scripts/search-benchmark.mjs",
     "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
