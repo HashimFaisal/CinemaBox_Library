@@ -105,7 +105,7 @@ export async function providerSlice(def, skip = 0, { allowTmdbOnly = false } = {
   const data = await load(def.key);
   const items = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
   const raw = items.slice(skip, skip + PAGE_SIZE).flatMap(([t, id, genreIds, year, , backdrop, poster, title, overview, rating]) => {
-    const tmdbOnly = typeof id === "string" && /^tmdb:\\d+$/.test(id);
+    const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
     if (tmdbOnly && !allowTmdbOnly) return [];
     const style = {};
     if (typeof backdrop === "string" && backdrop.startsWith("/")) {
