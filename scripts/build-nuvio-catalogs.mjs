@@ -90,6 +90,7 @@ export function rankNuvioHits(hits) {
 
 async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) {
   const hits = [];
+  const upcomingDiagnosticDates = [];
   for (let page = 1; page <= limit; page++) {
     const body = await tmdb.get(endpoint, { ...params, page });
     const results = Array.isArray(body?.results) ? body.results : [];
@@ -108,6 +109,25 @@ async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) 
       console.log(
         `[nuvio-diagnostic] upcoming-movies page=${page} raw_results=${results.length} raw_ids=${rawIds.length} mapped=${pageMapped} unmatched=${rawIds.length - pageMapped} total_results=${Number(body?.total_results) || 0} total_pages=${Number(body?.total_pages) || 0}`,
       );
+      for (const result of results) {
+        const releaseDate = String(result?.release_date || "");
+        if (/^\\d{4}-\\d{2}-\\d{2}$/.test(releaseDate)) upcomingDiagnosticDates.push(releaseDate);
+      }
+      if ([1, 10, 20].includes(page)) {
+        const sample = results.slice(0, 8).map((result) => ({
+          tmdb_id: Number(result?.id) || null,
+          title: String(result?.title || result?.original_title || ""),
+          release_date: String(result?.release_date || ""),
+          mapped_to_cinemabox: map.has(Number(result?.id)),
+        }));
+        console.log(`[nuvio-diagnostic] upcoming-movies sample page=${page} ${JSON.stringify(sample)}`);
+      }
+      if (page === limit || (Number(body?.total_pages) > 0 && page >= Number(body.total_pages))) {
+        const sortedDates = [...upcomingDiagnosticDates].sort();
+        console.log(
+          `[nuvio-diagnostic] upcoming-movies date_range first_${sortedDates.length}_results=${sortedDates[0] || "none"}..${sortedDates.at(-1) || "none"}`,
+        );
+      }
     }
     const total = Number(body?.total_pages) || 0;
     if (!results.length || (total && page >= total)) break;
