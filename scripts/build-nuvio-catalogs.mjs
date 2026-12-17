@@ -101,7 +101,7 @@ export function rankNuvioHits(hits) {
   // vote-average and release-date endpoints each define their own order.
   return ordered.map((item) => [
     item.t, item.id, item.genres, item.year, item.language, item.backdrop || "",
-    item.poster || "", item.title || "", item.overview || "", item.rating || 0,
+    item.poster || "", item.title || "", item.overview || "", item.rating || 0, item.tmdbId || 0,
   ]);
 }
 
