@@ -97,7 +97,7 @@ test("manifest: the search screen is one flat list (no search extra on home rows
     if (!def.nuvio) assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), [["genre", true], ["skip", false]]);
     else {
       const options = discoverOptions(def.id);
-      assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), options.length ? [["genre", false], ["skip", false]] : [["skip", false]]);
+      assert.deepEqual(c.extra.map((e) => [e.name, e.isRequired]), def.search ? [["search", false], ["skip", false], ["genre", false]] : options.length ? [["skip", false], ["genre", false]] : [["skip", false]]);
     }
   }
   // The unified search remains the only required search catalog. Nuvio's two
