@@ -110,5 +110,5 @@ test("recent backfill cursor advances and resets when the index generation chang
     return { entries: Array.from({ length: Math.min(to - from, 200) }, (_, i) => [from + i + 1]), count: 5000, built: "generation-2" };
   }});
   assert.equal(changed.from, 0);
-  assert.deepEqual(starts, [0, 200, 200, 0]);
+  assert.deepEqual(starts, [0, 200, 400, 0]);
 });
