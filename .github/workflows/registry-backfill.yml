@@ -32,11 +32,6 @@ on:
         description: Minutes of linking in this run (at most 340)
         default: "20"
         required: true
-  workflow_run:
-    workflows: ["Deploy CinemaBox Library"]
-    types: [completed]
-    branches: [main]
-
 permissions:
   contents: read
   actions: write
@@ -47,7 +42,6 @@ concurrency:
 
 jobs:
   backfill:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
