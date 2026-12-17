@@ -107,7 +107,7 @@ test("manifest: the search screen is one flat list (no search extra on home rows
     assert.deepEqual(searchable.map((c) => c.id), ["cbx-search"]);
     assert.deepEqual(searchable[0].extra.map((e) => [e.name, e.isRequired]), [["search", true], ["skip", false]]);
     const optional = manifest.catalogs.filter((c) => c.extra.some((e) => e.name === "search" && !e.isRequired));
-    assert.deepEqual(optional.map((c) => c.id), manifest.idPrefixes.includes("tt") ? ["popular-movies", "popular-series"] : []);
+    assert.deepEqual(optional.map((c) => c.id), ["popular-movies", "popular-series"]);
     for (const def of SEARCH_CATALOGS.filter((d) => d.legacy)) assert.equal(manifest.catalogs.some((c) => c.id === def.id), false, def.id);
   }
   assert.ok(!m.resources.includes("stream"));
