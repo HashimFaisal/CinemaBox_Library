@@ -1056,7 +1056,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const exclude = await excludeNow();
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
