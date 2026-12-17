@@ -209,13 +209,15 @@ jobs:
           BUILD_DAY: ${{ steps.day.outputs.day }}
         run: |
           cached_day="$(node -e "const fs=require('node:fs');const p='public/pv/nuvio/info.json';if(!fs.existsSync(p))process.exit(0);const v=JSON.parse(fs.readFileSync(p,'utf8'));process.stdout.write(String(v.built||'').slice(0,10));")"
-          if [ "$cached_day" = "$BUILD_DAY" ]; then
+          cached_version="$(node -e "const fs=require('node:fs');const p='public/pv/nuvio/info.json';if(!fs.existsSync(p))process.exit(0);const v=JSON.parse(fs.readFileSync(p,'utf8'));process.stdout.write(String(v.version||''));")"
+          current_version="$(node --input-type=module -e "import { DATA_VERSION } from './src/config.js'; process.stdout.write(DATA_VERSION)")"
+          if [ "$cached_day" = "$BUILD_DAY" ] && [ "$cached_version" = "$current_version" ]; then
             echo "fresh=true" >> "$GITHUB_OUTPUT"
           else
             echo "fresh=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Build Nuvio catalog sections (once a day, or after registry backfill)
-        if: inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
+        if: github.event_name == 'push' || inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
         timeout-minutes: 30
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
