@@ -22,7 +22,7 @@ const LANGUAGES = [
 ];
 
 const catalog = (id, type, name, options = null, extra = {}) => ({
-  id, type, name, key: `nuvio/${id}`, nuvio: true, options, ...extra,
+  id, type, name, key: `pv/nuvio/${id}`, nuvio: true, options, ...extra,
 });
 
 export const NUVIO_CATALOGS = [
