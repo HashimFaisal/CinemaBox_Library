@@ -5,14 +5,14 @@
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 
-export const ADDON_VERSION = "3.41.1";
+export const ADDON_VERSION = "3.42.0";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
 // status page keeps every cached page, so a deploy no longer rebuilds the
 // whole library (each rebuild costs Worker requests from the daily quota).
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
-export const DATA_VERSION = "3.14.0";
+export const DATA_VERSION = "3.15.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
 // bumping it rebuilds series pages as they are opened, catalogs and movie
 // pages keep their cached copies.
@@ -340,9 +340,7 @@ const WORLD_ROWS = (type) => WORLD_SECTIONS[type].map((s) => row(worldRowId(type
 const mixed = (id, name, mode, params) =>
   row(id, "movie", name, "mixed", { mode, sources: [{ type: "movie", params }, { type: "series", params }] });
 
-export const HOME_CATALOGS = [
-  // All sections removed; they will be added again one by one.
-];
+export const HOME_CATALOGS = [...NUVIO_CATALOGS];
 
 // Browse catalogs (Nuvio Discover). One dimension per catalog, chosen with the
 // required "genre" filter. Option kinds:
@@ -358,7 +356,7 @@ const genreOptions = (type) => GENRES[type].map((g) => listOption(GENRE_AR[g], {
 export const ROW_ALL = "الكل";
 // Genre inside a home row: longest wait for the two indexes (catalogs.js).
 export const ROW_GENRE_WAIT_MS = 6000;
-export const rowHasGenreFilter = (def) => def?.kind === "list" && !def.params?.genre;
+export const rowHasGenreFilter = (def) => !def?.nuvio && def?.kind === "list" && !def.params?.genre;
 export const rowGenreLabels = (type, lang = "ar") => GENRES[type].map((g) => (lang === "en" ? g : GENRE_AR[g]));
 // "All" of a row in English settings (i18n.js); rowGenre reads any unknown label as the whole row.
 export const ROW_ALL_EN = "All";
