@@ -279,10 +279,10 @@ jobs:
             head -c 220 /tmp/cbx-body || true
             echo
           done
-      - name: Verify production endpoints (fail closed)
+      - name: Verify newly deployed endpoints (fail closed)
         env:
-          CBX_BASE: https://cinemabox-library.pages.dev
-        run: npm run smoke:live
+          CBX_BASE: ${{ steps.deploy.outputs.url }}
+        run: CBX_EXPECT_VERSION="$(node -p "require('./package.json').version")" npm run smoke:live
       - name: Prepare catalog indexes (global copy in D1)
         if: github.event_name != 'schedule'
         continue-on-error: true
@@ -296,7 +296,6 @@ jobs:
           node scripts/warm-indexes.mjs
       - name: Refresh static home rows from the new version
         if: github.event_name != 'schedule'
-        continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -308,3 +307,8 @@ jobs:
           git checkout -- public/_routes.json
           node scripts/build-static.mjs
           npx wrangler pages deploy public --project-name cinemabox-library --branch main
+
+      - name: Verify final production alias after all deploy steps
+        env:
+          CBX_BASE: https://cinemabox-library.pages.dev
+        run: CBX_EXPECT_VERSION="$(node -p "require('./package.json').version")" npm run smoke:live
