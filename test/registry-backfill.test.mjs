@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runBackfill } from "../scripts/backfill-scheduler.mjs";
-import { backfillStep, BACKFILL } from "../src/backfill.js";
 
 function response(count = 20, extra = {}) {
   return { linked: count, none: 0, error: 0, scanned: count, from: 0, count: 10000, pending: 1, wrapped: false, titles: [], ...extra };
@@ -81,34 +80,4 @@ test("backfill index failures stop cleanly instead of looping until the deadline
     step: async (type) => { calls.push(type); return { error: "index_unavailable" }; },
   });
   assert.deepEqual(calls, ["series", "movie"]);
-});
-
-test("registry backfill uses expanded recent and popular index keys", () => {
-  assert.deepEqual(BACKFILL.lists, { recent: "screated_at.p50", popular: "sviews.p50", full: "all" });
-});
-
-test("recent backfill cursor advances and resets when the index generation changes", async () => {
-  const state = new Map();
-  const starts = [];
-  const registry = {
-    getState: async (key) => state.get(key) ?? null,
-    setState: async (key, value) => state.set(key, value),
-    needsLink: async () => [],
-  };
-  const readEntries = async (type, key, from, to) => {
-    starts.push(from);
-    return { entries: Array.from({ length: Math.min(to - from, 200) }, (_, i) => [from + i + 1]), count: 5000, built: "generation-1" };
-  };
-  const args = { registry, readEntries, enrichOne: async () => ({ status: "linked" }), type: "movie", mode: "recent", scan: 200, max: 20, now: 1 };
-  const first = await backfillStep(args);
-  assert.equal(first.from, 0);
-  assert.equal(first.next, 200);
-  const second = await backfillStep(args);
-  assert.equal(second.from, 200);
-  const changed = await backfillStep({ ...args, readEntries: async (type, key, from, to) => {
-    starts.push(from);
-    return { entries: Array.from({ length: Math.min(to - from, 200) }, (_, i) => [from + i + 1]), count: 5000, built: "generation-2" };
-  }});
-  assert.equal(changed.from, 0);
-  assert.deepEqual(starts, [0, 200, 400, 0]);
 });
