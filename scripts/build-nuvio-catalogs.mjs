@@ -90,86 +90,17 @@ export function rankNuvioHits(hits) {
 
 async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) {
   const hits = [];
-  const upcomingDiagnosticDates = [];
   for (let page = 1; page <= limit; page++) {
     const body = await tmdb.get(endpoint, { ...params, page });
     const results = Array.isArray(body?.results) ? body.results : [];
-    let pageMapped = 0;
     for (const result of results) {
       const hit = asHit(result, kind, map);
-      if (hit) {
-        hits.push(hit);
-        pageMapped++;
-      }
-    }
-    // Diagnostic-only visibility for the upcoming-movies discovery window.
-    // This does not change filtering, ranking, pagination, or catalog output.
-    if (kind === "movie" && endpoint === "discover/movie" && params["release_date.gte"] && params["release_date.lte"]) {
-      const rawIds = results.map((result) => Number(result?.id)).filter((id) => Number.isInteger(id) && id > 0);
-      console.log(
-        `[nuvio-diagnostic] upcoming-movies page=${page} raw_results=${results.length} raw_ids=${rawIds.length} mapped=${pageMapped} unmatched=${rawIds.length - pageMapped} total_results=${Number(body?.total_results) || 0} total_pages=${Number(body?.total_pages) || 0}`,
-      );
-      for (const result of results) {
-        const releaseDate = String(result?.release_date || "");
-        if (/^\\d{4}-\\d{2}-\\d{2}$/.test(releaseDate)) upcomingDiagnosticDates.push(releaseDate);
-      }
-      if ([1, 10, 20].includes(page)) {
-        const sample = results.slice(0, 8).map((result) => ({
-          tmdb_id: Number(result?.id) || null,
-          title: String(result?.title || result?.original_title || ""),
-          release_date: String(result?.release_date || ""),
-          mapped_to_cinemabox: map.has(Number(result?.id)),
-        }));
-        console.log(`[nuvio-diagnostic] upcoming-movies sample page=${page} ${JSON.stringify(sample)}`);
-      }
-      if (page === limit || (Number(body?.total_pages) > 0 && page >= Number(body.total_pages))) {
-        const sortedDates = [...upcomingDiagnosticDates].sort();
-        console.log(
-          `[nuvio-diagnostic] upcoming-movies date_range first_${sortedDates.length}_results=${sortedDates[0] || "none"}..${sortedDates.at(-1) || "none"}`,
-        );
-      }
+      if (hit) hits.push(hit);
     }
     const total = Number(body?.total_pages) || 0;
     if (!results.length || (total && page >= total)) break;
   }
   return hits;
-}
-
-async function diagnoseUpcomingSortComparison(tmdb, map, params, limit = MAX_PAGES) {
-  let rawCount = 0;
-  let mappedCount = 0;
-  let totalResults = 0;
-  let totalPages = 0;
-  console.log("[nuvio-diagnostic] upcoming-movies sort_comparison direction=asc starting");
-  for (let page = 1; page <= limit; page++) {
-    const body = await tmdb.get("discover/movie", {
-      ...params,
-      sort_by: "primary_release_date.asc",
-      page,
-    });
-    const results = Array.isArray(body?.results) ? body.results : [];
-    const mapped = results.filter((result) => map.has(Number(result?.id))).length;
-    rawCount += results.length;
-    mappedCount += mapped;
-    totalResults = Number(body?.total_results) || totalResults;
-    totalPages = Number(body?.total_pages) || totalPages;
-    console.log(
-      `[nuvio-diagnostic] upcoming-movies direction=asc page=${page} raw_results=${results.length} mapped=${mapped} unmatched=${results.length - mapped} total_results=${totalResults} total_pages=${totalPages}`,
-    );
-    if ([1, 10, 20].includes(page)) {
-      const sample = results.slice(0, 8).map((result) => ({
-        tmdb_id: Number(result?.id) || null,
-        title: String(result?.title || result?.original_title || ""),
-        release_date: String(result?.release_date || ""),
-        mapped_to_cinemabox: map.has(Number(result?.id)),
-      }));
-      console.log(`[nuvio-diagnostic] upcoming-movies direction=asc sample page=${page} ${JSON.stringify(sample)}`);
-    }
-    if (!results.length || (totalPages && page >= totalPages)) break;
-  }
-  console.log(
-    `[nuvio-diagnostic] upcoming-movies direction=asc summary raw=${rawCount} mapped=${mappedCount} unmatched=${rawCount - mappedCount} pages_checked=${Math.min(limit, totalPages || limit)} total_results=${totalResults} total_pages=${totalPages}`,
-  );
 }
 
 async function keywordId(tmdb, query) {
@@ -221,13 +152,9 @@ async function buildOne(tmdb, maps, id, now, region = REGION) {
       }, MAX_PAGES);
       break;
     case "new-and-upcoming-movies":
-      const upcomingParams = {
-        "release_date.gte": recent, "release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
-      };
-      hits = await pages(tmdb, map, "movie", "discover/movie", upcomingParams, MAX_PAGES);
-      // Read-only diagnostic comparison: repeat the same date window and page
-      // limit with only the release-date sort direction changed to ascending.
-      await diagnoseUpcomingSortComparison(tmdb, map, upcomingParams, MAX_PAGES);
+      hits = await pages(tmdb, map, "movie", "discover/movie", {
+        "primary_release_date.gte": recent, "primary_release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
+      }, MAX_PAGES);
       break;
     case "new-and-returning-series":
       hits = [
