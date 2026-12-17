@@ -41,6 +41,12 @@ function b64urlEncode(text) {
 
 const ids = (list) => [...new Set((Array.isArray(list) ? list : []).map(SHORT).filter((id) => known.has(id)))];
 
+const regionCodes = new Set(NUVIO_REGIONS.map(([, code]) => code));
+const normalizeRegion = (value) => {
+  const code = String(value || DEFAULT_NUVIO_REGION).trim().toUpperCase();
+  return regionCodes.has(code) ? code : DEFAULT_NUVIO_REGION;
+};
+
 export function normalizeConfig(raw = {}) {
   const order = ids(raw.o);
   return {
@@ -50,7 +56,7 @@ export function normalizeConfig(raw = {}) {
     genreFilter: raw.gf !== 0,
     lists: normalizeLists(raw.tl),
     lang: raw.ln === "en" ? "en" : "ar",
-    myList: normalizeMyList(raw.my),
+    myList: normalizeMyList(raw.my),\n    region: normalizeRegion(raw.rg),
   };
 }
 
@@ -78,7 +84,7 @@ export function configSegment(config) {
   if (lists.length) raw.tl = lists.map((l) => [l.id, l.name]);
   if (c.lang === "en") raw.ln = "en";
   const my = myListToken(normalizeMyList((c.myList || []).map((x) => (typeof x === "string" ? x : `${x?.type === "movie" ? "m" : "s"}${x?.id}`))));
-  if (my) raw.my = my;
+  if (my) raw.my = my;\n  if (normalizeRegion(c.region) !== DEFAULT_NUVIO_REGION) raw.rg = normalizeRegion(c.region);
   return `${CONFIG_PREFIX}${b64urlEncode(JSON.stringify(raw))}`;
 }
 
