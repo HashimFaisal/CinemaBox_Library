@@ -88,7 +88,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
       const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label);
       const extra = [];
       if (c.search && imdb) extra.push({ name: "search", isRequired: false });
-      if (options.length) extra.push({ name: "genre", isRequired: !c.nuvio, options });
+      if (options.length) extra.push({ name: "genre", isRequired: !c.nuvio, options, ...(c.nuvio ? { optionsLimit: 1 } : {}) });
       extra.push({ name: "skip", isRequired: false });
       return { type: c.type, id: c.id, name: c.name, extra };
     }).filter((c) => {
