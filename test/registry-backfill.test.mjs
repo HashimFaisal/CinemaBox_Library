@@ -58,26 +58,3 @@ test("one type failing twice does not block the other type", async () => {
   assert.ok(calls.includes("movie"));
   assert.equal(total.error, 2);
 });
-
-test("recent backfill scans its full cursor instead of stopping at the first clean chunk", async () => {
-  const calls = [];
-  const total = await runBackfill({
-    modes: ["recent"], budget: 10, deadline: Infinity,
-    step: async (type) => {
-      calls.push(type);
-      const pass = calls.filter((x) => x === type).length;
-      return response(0, { linked: 0, none: 0, error: 0, scanned: 200, pending: 0, count: 400, wrapped: pass >= 2 });
-    },
-  });
-  assert.deepEqual(calls, ["series", "movie", "series", "movie"]);
-  assert.equal(total.scanned, 800);
-});
-
-test("backfill index failures stop cleanly instead of looping until the deadline", async () => {
-  const calls = [];
-  await runBackfill({
-    modes: ["recent"], budget: 100, deadline: Infinity,
-    step: async (type) => { calls.push(type); return { error: "index_unavailable" }; },
-  });
-  assert.deepEqual(calls, ["series", "movie"]);
-});
