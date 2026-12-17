@@ -36,6 +36,7 @@ import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { parseMyCatalogId } from "./mylist.js";
 import { loadAsset, providerSlice } from "./providers.js";
+import { filterNuvioItems } from "./nuvio-catalogs.js";
 import { tonightSlice } from "./tonight.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
@@ -377,9 +378,23 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null) {
   return [];
 }
 
-async function discoverCatalog(client, store, def, genre, skip, ctx) {
+async function discoverCatalog(client, store, def, genre, skip, ctx, query = "") {
   const options = discoverOptions(def.id);
-  // Nuvio sends the first option when the user has not chosen one.
+  if (def.nuvio) {
+    const option = genre ? options.find((o) => o.label === genre) : null;
+    if (genre && !option) return [];
+    if (String(query || "").trim()) {
+      const data = await loadAsset(def.key);
+      const allowed = new Set(filterNuvioItems(data?.items, option?.filter || {}).map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id)));
+      const found = await smartSearchPage({ store, skip: 0, pageSize: 150, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: String(query).trim() });
+      const matches = found.filter((item) => allowed.has(titleKey(item.type, item.id)));
+      const page = matches.slice(skip, skip + PAGE_SIZE);
+      if (found.partial) page.provisional = true;
+      return page;
+    }
+    return providerSlice(option || def, skip);
+  }
+  // Existing CinemaBox browse catalogs default to their first option.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
   if (!option) return [];
   if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx, option.order);
@@ -817,7 +832,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
       return { result: got.raw, searchComplete: got.complete };
     }
     if (kind === "home") return { result: await homeCatalog(client, store, def, at, ctx, extra.genre) };
-    if (kind === "discover") return { result: await discoverCatalog(client, store, def, extra.genre, at, ctx) };
+    if (kind === "discover") return { result: await discoverCatalog(client, store, def, extra.genre, at, ctx, extra.search) };
     const got = await searchCatalog(client, store, def, extra.search, at, ctx);
     // Partial or empty search (a source failed): cached seconds, not minutes.
     return { result: got, searchComplete: !got?.provisional };
