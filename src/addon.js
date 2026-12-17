@@ -84,15 +84,17 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     ...rows,
     // Custom TMDB lists (tmdblists.js), only with TMDB enabled.
     ...(imdb ? (config.lists || []).map((l) => ({ type: "movie", id: listCatalogId(l.id), name: l.name, extra: [{ name: "skip", isRequired: false }] })) : []),
-    ...DISCOVER_CATALOGS.map((c) => ({
-      type: c.type,
-      id: c.id,
-      name: c.name,
-      extra: [
-        { name: "genre", isRequired: true, options: discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label) },
-        { name: "skip", isRequired: false },
-      ],
-    })).filter((c) => c.extra[0].options.length),
+    ...DISCOVER_CATALOGS.map((c) => {
+      const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label);
+      const extra = [];
+      if (c.search && imdb) extra.push({ name: "search", isRequired: false });
+      if (options.length) extra.push({ name: "genre", isRequired: !c.nuvio, options });
+      extra.push({ name: "skip", isRequired: false });
+      return { type: c.type, id: c.id, name: c.name, extra };
+    }).filter((c) => {
+      const genre = c.extra.find((e) => e.name === "genre");
+      return !genre || genre.options.length > 0;
+    }),
     ...SEARCH_CATALOGS.filter((c) => !c.legacy).map((c) => ({
       type: c.type,
       id: c.id,
