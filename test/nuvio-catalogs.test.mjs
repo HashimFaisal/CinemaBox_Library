@@ -96,8 +96,8 @@ test("Nuvio shelves can be hidden from Home without losing their Discover catalo
 
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.43.0");
-  assert.equal(DATA_VERSION, "3.17.0");
+  assert.equal(ADDON_VERSION, "3.44.0");
+  assert.equal(DATA_VERSION, "3.18.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.notEqual(row.showInHome, false, row.id);
