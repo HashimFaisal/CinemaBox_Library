@@ -115,17 +115,17 @@ test("TMDB backdrop from a static Nuvio row becomes Nuvio background artwork", (
 
 test("TMDB discovery results preserve upstream ranking and retain unmatched TMDB IDs", () => {
   const items = rankNuvioHits([
-    { t: "m", id: 10, genres: [28], year: 2025, releaseDate: "2025-02-14", language: "en", backdrop: "/first.jpg" },
-    { t: "m", id: 10, genres: [12], year: 2025, releaseDate: "2025-02-14", language: "en" },
-    { t: "m", id: "tmdb:13", genres: [28], year: 2026, releaseDate: "2026-12-02", language: "en", backdrop: "/backdrop.jpg", poster: "/poster.jpg", title: "Upcoming", overview: "A future film.", rating: 7.4 },
-    { t: "m", id: "tmdb:13", genres: [12], year: 2026, language: "en" },
-    { t: "s", id: 12, genres: [18], year: 2024, releaseDate: "2024-11-01", language: "ko", backdrop: "/series.jpg" },
+    { t: "m", id: 10, tmdbId: 1000, genres: [28], year: 2025, releaseDate: "2025-02-14", language: "en", backdrop: "/first.jpg" },
+    { t: "m", id: 10, tmdbId: 1000, genres: [12], year: 2025, releaseDate: "2025-02-14", language: "en" },
+    { t: "m", id: "tmdb:13", tmdbId: 13, genres: [28], year: 2026, releaseDate: "2026-12-02", language: "en", backdrop: "/backdrop.jpg", poster: "/poster.jpg", title: "Upcoming", overview: "A future film.", rating: 7.4 },
+    { t: "m", id: "tmdb:13", tmdbId: 13, genres: [12], year: 2026, language: "en" },
+    { t: "s", id: 12, tmdbId: 12, genres: [18], year: 2024, releaseDate: "2024-11-01", language: "ko", backdrop: "/series.jpg" },
     { t: "m", id: "", genres: [35] },
   ]);
   assert.deepEqual(items, [
-    ["m", 10, [28, 12], 2025, "en", "/first.jpg", "", "", "", 0],
-    ["m", "tmdb:13", [28, 12], 2026, "en", "/backdrop.jpg", "/poster.jpg", "Upcoming", "A future film.", 7.4],
-    ["s", 12, [18], 2024, "ko", "/series.jpg", "", "", "", 0],
+    ["m", 10, [28, 12], 2025, "en", "/first.jpg", "", "", "", 0, 1000],
+    ["m", "tmdb:13", [28, 12], 2026, "en", "/backdrop.jpg", "/poster.jpg", "Upcoming", "A future film.", 7.4, 13],
+    ["s", 12, [18], 2024, "ko", "/series.jpg", "", "", "", 0, 12],
   ]);
 });
 
@@ -144,7 +144,7 @@ test("Nuvio build retains TMDB-only upcoming films while preferring linked Cinem
     },
   };
   const items = await buildOne(tmdb, { movie: new Map([[1000, 42]]), tv: new Map() }, "new-and-upcoming-movies", new Date("2026-12-18T00:00:00.000Z"));
-  assert.deepEqual(items[0], ["m", "tmdb:999", [28], 2026, "en", "/future-backdrop.jpg", "/future-poster.jpg", "Future Film", "Future synopsis.", 7.4]);
+  assert.deepEqual(items[0], ["m", "tmdb:999", [28], 2026, "en", "/future-backdrop.jpg", "/future-poster.jpg", "Future Film", "Future synopsis.", 7.4, 999]);
   assert.equal(items[1][1], 42);
   assert.equal(items[1][7], "");
 });
