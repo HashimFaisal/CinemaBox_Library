@@ -60,29 +60,32 @@ function asHit(result, kind, map) {
     genres: [...new Set((Array.isArray(result.genre_ids) ? result.genre_ids : []).map(Number).filter(Number.isInteger))],
     year: /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : 0,
     language: typeof result.original_language === "string" ? result.original_language : "",
+    backdrop: typeof result.backdrop_path === "string" && result.backdrop_path.startsWith("/") ? result.backdrop_path : "",
   };
 }
 
 export function rankNuvioHits(hits) {
   const best = new Map();
+  const ordered = [];
   for (const hit of hits) {
     if (!hit || !hit.cbx || !["m", "s"].includes(hit.t)) continue;
     const key = `${hit.t}${hit.cbx}`;
     const old = best.get(key);
     if (!old) {
-      best.set(key, { ...hit, genres: [...new Set(hit.genres || [])] });
+      const item = { ...hit, genres: [...new Set(hit.genres || [])] };
+      best.set(key, item);
+      ordered.push(item);
       continue;
     }
     old.genres = [...new Set([...old.genres, ...(hit.genres || [])])];
-    if (Number(hit.pop) > Number(old.pop)) {
-      old.pop = Number(hit.pop) || 0;
-      old.year = hit.year || old.year;
-      old.language = hit.language || old.language;
-    }
+    if (!old.year && hit.year) old.year = hit.year;
+    if (!old.language && hit.language) old.language = hit.language;
+    if (!old.backdrop && hit.backdrop) old.backdrop = hit.backdrop;
   }
-  return [...best.values()]
-    .sort((a, b) => b.pop - a.pop || a.cbx - b.cbx)
-    .map((x) => [x.t, x.cbx, x.genres, x.year, x.language]);
+  // Keep TMDB's original result order. Each catalog's upstream endpoint and
+  // sort_by define its ranking; globally sorting by popularity here breaks
+  // release-date, vote-average, and trending order.
+  return ordered.map((x) => [x.t, x.cbx, x.genres, x.year, x.language, x.backdrop || ""]);
 }
 
 async function pages(tmdb, map, kind, endpoint, params = {}, limit = MAX_PAGES) {
