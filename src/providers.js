@@ -100,7 +100,13 @@ export const loadAsset = (key) => load(key);
 export async function providerSlice(def, skip = 0) {
   const data = await load(def.key);
   const items = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
-  const raw = items.slice(skip, skip + PAGE_SIZE).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
+  const raw = items.slice(skip, skip + PAGE_SIZE).map(([t, id, , , , backdrop]) => ({
+    id: Number(id),
+    type: t === "s" ? "SERIES" : "MOVIE",
+    ...(typeof backdrop === "string" && backdrop.startsWith("/")
+      ? { style: { background_image: `https://image.tmdb.org/t/p/w1280${backdrop}` } }
+      : {}),
+  }));
   // No file yet (first deploy of a row, or a failed daily build): a short
   // cache, so the row fills as soon as the next deploy brings the file.
   if (!Array.isArray(data?.items)) raw.provisional = true;
