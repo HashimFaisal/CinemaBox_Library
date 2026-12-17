@@ -38,7 +38,7 @@
     <div class="people" id="people"></div>
   </section>
   <section class="sec">
-    <div class="sec-head"><h2 id="resTitle"></h2><span class="s-hint" id="resCount"></span></div>
+    <div class="sec-head"><h2 id="resTitle"></h2></div>
     <div id="results"></div>
   </section>
 </main>
@@ -66,7 +66,7 @@
   let token = 0;
   let timer = null;
   const skel = (n = 12) => el("div", { class: "posters" }, Array.from({ length: n }, () => el("div", { class: "skel" })));
-  const setTitle = (a, b = "") => { document.getElementById("resTitle").textContent = a; document.getElementById("resCount").textContent = b; };
+  const setTitle = (a) => { document.getElementById("resTitle").textContent = a; };
 
   async function catalog(id, extra) {
     const res = await fetch(`${prefix()}/catalog/movie/${id}${extra ? `/${extra}` : ""}.json`);
@@ -107,7 +107,7 @@
     try {
       const metas = await catalog("cbx-search", `search=${encodeURIComponent(q)}`);
       if (my !== token) return;
-      setTitle(t("resultsFor", q), metas.length ? t("count", metas.length) : "");
+      setTitle(t("resultsFor", q));
       results.replaceChildren(metas.length ? el("div", { class: "posters" }, metas.map((m) => S.poster(m, { typeLabel: true }))) : el("div", { class: "empty", text: t("none") }));
     } catch { if (my === token) results.replaceChildren(el("div", { class: "empty", text: t("failed") })); }
   }

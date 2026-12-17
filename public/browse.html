@@ -30,7 +30,7 @@
     </div>
   </div>
   <div class="wrap">
-    <div class="b-title"><h2 id="resTitle"></h2><span id="resCount"></span></div>
+    <div class="b-title"><h2 id="resTitle"></h2></div>
     <div id="results"></div>
     <div class="more"><button class="btn" type="button" id="more" hidden data-t="loadMore"></button></div>
   </div>
@@ -132,7 +132,6 @@
   const skel = () => el("div", { class: "posters" }, Array.from({ length: 14 }, () => el("div", { class: "skel" })));
   function setTitle(title, count) {
     document.getElementById("resTitle").textContent = title || "";
-    document.getElementById("resCount").textContent = count || "";
   }
   async function fetchCatalog(type, id, extra) {
     const enc = Object.entries(extra).filter(([, v]) => v !== "" && v !== null && v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -163,7 +162,6 @@
   }
   function draw() {
     results.replaceChildren(items.length ? el("div", { class: "posters" }, items.map((m) => S.poster(m))) : el("div", { class: "empty", text: t("none") }));
-    document.getElementById("resCount").textContent = items.length ? t("count", items.length) : "";
   }
   async function go() {
     token += 1;
