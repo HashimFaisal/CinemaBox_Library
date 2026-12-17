@@ -15,10 +15,11 @@ const SERIES_GENRES = [
   ["Talk", 10767], ["War & Politics", 10768], ["Western", 37],
 ];
 export const NUVIO_REGIONS = [
-  ["Iraq", "IQ"], ["United States", "US"], ["United Kingdom", "GB"],
+  ["United States", "US"], ["Iraq", "IQ"], ["United Kingdom", "GB"],
   ["Saudi Arabia", "SA"], ["United Arab Emirates", "AE"], ["Turkey", "TR"],
 ];
-export const DEFAULT_NUVIO_REGION = "IQ";
+// Match the official Nuvio catalog default: US. Users may still select another region.
+export const DEFAULT_NUVIO_REGION = "US";
 const LANGUAGES = [
   ["English", "en"], ["Spanish", "es"], ["French", "fr"], ["German", "de"],
   ["Italian", "it"], ["Portuguese", "pt"], ["Korean", "ko"], ["Japanese", "ja"],
