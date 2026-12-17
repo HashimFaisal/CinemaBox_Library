@@ -252,7 +252,7 @@ jobs:
         run: node scripts/build-anime.mjs
       - name: Static home rows (free, unlimited)
         env:
-          CBX_BASE: https://cinemabox-library.pages.dev
+          CBX_BASE: ${{ steps.deploy.outputs.url }}
           CBX_IMDB: ${{ secrets.TMDB_API_KEY != '' && '1' || '0' }}
         run: node scripts/build-static.mjs
       - name: Deploy Pages Advanced Worker and static assets
@@ -288,7 +288,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 25
         env:
-          CBX_BASE: https://cinemabox-library.pages.dev
+          CBX_BASE: ${{ steps.deploy.outputs.url }}
         run: |
           # Every row's index is built (or found) and copied to D1, so the
           # first visit of a row in any data center does not wait for a build.
