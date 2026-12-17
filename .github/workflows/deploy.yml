@@ -226,7 +226,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/build-nuvio-catalogs.mjs
       - name: Save refreshed Nuvio catalog data
-        if: inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
+        if: github.event_name == 'push' || inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
         uses: actions/cache/save@v4
         with:
           path: public/pv/nuvio
