@@ -70,6 +70,16 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   for (const row of rows) assert.equal(row.pageSize, 50);
 });
 
+test("Nuvio shelves can be hidden from Home without losing their Discover catalog", () => {
+  const config = { order: null, hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
+  const manifest = buildManifest("https://example.test", { imdb: true, config });
+  const popular = manifest.catalogs.filter((c) => c.id === "popular-movies");
+  assert.equal(popular.length, 1);
+  assert.equal(popular[0].showInHome, false);
+  assert.ok(popular[0].extra.some((e) => e.name === "search"));
+  assert.ok(popular[0].extra.some((e) => e.name === "genre"));
+});
+
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
   assert.equal(ADDON_VERSION, "3.42.0");
