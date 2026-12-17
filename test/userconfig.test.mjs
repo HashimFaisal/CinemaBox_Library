@@ -78,17 +78,17 @@ const manifestOf = async (addon, seg) => {
 
 test("config: encode / parse round trip, unknown rows dropped", () => {
   const cfg = normalizeConfig({ o: ["anime", "cbx-trending", "nope"], h: ["tv-shows"], rs: 0 });
-  assert.deepEqual(cfg, { order: ["anime", "trending"], hidden: ["tv-shows"], rowSearch: false, genreFilter: true, lists: [], lang: "ar", myList: [], region: "IQ" });
+  assert.deepEqual(cfg, { order: ["anime", "trending"], hidden: ["tv-shows"], rowSearch: false, genreFilter: true, lists: [], lang: "ar", myList: [], region: "US" });
   assert.deepEqual(parseConfigSegment(configSegment(cfg)), cfg);
   assert.equal(parseConfigSegment("cfg_%%%"), null);
   assert.equal(parseConfigSegment("cfg_" + Buffer.from("[1]").toString("base64url")), null);
   assert.equal(parseConfigSegment("manifest.json"), null);
 });
 
-test("config: region defaults to Iraq, round-trips, and rejects unsupported regions", () => {
-  assert.equal(normalizeConfig({}).region, "IQ");
-  assert.equal(normalizeConfig({ rg: "US" }).region, "US");
-  assert.equal(normalizeConfig({ rg: "ZZ" }).region, "IQ");
+test("config: region defaults to US, round-trips, and rejects unsupported regions", () => {
+  assert.equal(normalizeConfig({}).region, "US");
+  assert.equal(normalizeConfig({ rg: "IQ" }).region, "IQ");
+  assert.equal(normalizeConfig({ rg: "ZZ" }).region, "US");
   assert.equal(parseConfigSegment(configSegment({ region: "GB" })).region, "GB");
 });
 
