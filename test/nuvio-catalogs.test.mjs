@@ -41,9 +41,9 @@ test("Nuvio catalog options mirror the official genre, year, and language dimens
   assert.equal(discoverOptions("trending-movies").length, 19);
 });
 
-test("streaming catalog assets are region-scoped with Iraq as the default", () => {
-  assert.equal(DEFAULT_NUVIO_REGION, "IQ");
-  assert.deepEqual(NUVIO_REGIONS.map(([, code]) => code), ["IQ", "US", "GB", "SA", "AE", "TR"]);
+test("streaming catalog assets are region-scoped with US as the Nuvio default", () => {
+  assert.equal(DEFAULT_NUVIO_REGION, "US");
+  assert.deepEqual(NUVIO_REGIONS.map(([, code]) => code), ["US", "IQ", "GB", "SA", "AE", "TR"]);
   for (const id of ["netflix-movies", "netflix-series", "disney-plus-movies", "disney-plus-series", "prime-video-movies", "prime-video-series"]) {
     assert.equal(NUVIO_CATALOGS.find((c) => c.id === id).regionScoped, true, id);
   }
@@ -99,8 +99,8 @@ test("Nuvio shelves can be hidden from Home without losing their Discover catalo
 
 test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.42.1");
-  assert.equal(DATA_VERSION, "3.16.0");
+  assert.equal(ADDON_VERSION, "3.43.0");
+  assert.equal(DATA_VERSION, "3.17.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.equal(row.extra.some((extra) => extra.isRequired === true), false, row.id);
