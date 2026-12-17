@@ -653,14 +653,16 @@ async function orderedRow(store, def, kind, extra, ctx) {
     else if (def.kind === "list" && !def.params?.strict) src = { type: def.type, params: def.params };
   } else if (kind === "discover") {
     const options = discoverOptions(def.id);
-    const option = extra.genre ? options.find((o) => o.label === extra.genre) : options[0];
-    if (option?.kind === "provider") src = { key: option.key };
+    const option = extra.genre ? options.find((o) => o.label === extra.genre) : (def.nuvio ? null : options[0]);
+    if (def.nuvio) src = { key: def.key, filter: option?.filter || {} };
+    else if (option?.kind === "provider") src = { key: option.key, filter: option.filter || {} };
     else if (option?.kind === "list" && !option.params?.strict) src = { type: def.type, params: option.params };
   }
   if (!src) return null;
   if (src.key) {
     const data = await loadAsset(src.key);
-    return Array.isArray(data?.items) ? data.items.map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" })) : null;
+    const items = filterNuvioItems(data?.items, src.filter || {});
+    return Array.isArray(data?.items) ? items.map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" })) : null;
   }
   if (!ctx.fanout) return null;
   const got = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: src.type, params: src.params }).catch(() => null);
