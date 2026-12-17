@@ -36,7 +36,7 @@ import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { parseMyCatalogId } from "./mylist.js";
 import { loadAsset, providerSlice } from "./providers.js";
-import { filterNuvioItems } from "./nuvio-catalogs.js";
+import { DEFAULT_NUVIO_REGION, filterNuvioItems } from "./nuvio-catalogs.js";
 import { tonightSlice } from "./tonight.js";
 
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
@@ -399,7 +399,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
       return page;
     }
     const source = option || def;
-    const regional = def.regionScoped ? { ...source, key: `pv/nuvio/regions/${ctx.region || "IQ"}/${def.id}` } : source;
+    const regional = def.regionScoped ? { ...source, key: `pv/nuvio/regions/${ctx.region || DEFAULT_NUVIO_REGION}/${def.id}` } : source;
     return providerSlice(regional, skip);
   }
   // Existing CinemaBox browse catalogs default to their first option.
@@ -661,7 +661,7 @@ async function orderedRow(store, def, kind, extra, ctx) {
       const options = discoverOptions(def.id);
       const option = extra.genre ? options.find((o) => o.label === extra.genre) : null;
       if (extra.genre && !option) return [];
-      src = { key: def.regionScoped ? `pv/nuvio/regions/${ctx.region || "IQ"}/${def.id}` : def.key, filter: option?.filter || {} };
+      src = { key: def.regionScoped ? `pv/nuvio/regions/${ctx.region || DEFAULT_NUVIO_REGION}/${def.id}` : def.key, filter: option?.filter || {} };
     } else if (rowHasGenreFilter(def) && rowGenre(def.type, extra.genre)) return null;
     else if (def.kind === "provider") src = { key: def.key };
     else if (def.kind === "list" && !def.params?.strict) src = { type: def.type, params: def.params };
@@ -670,7 +670,7 @@ async function orderedRow(store, def, kind, extra, ctx) {
     const option = extra.genre ? options.find((o) => o.label === extra.genre) : (def.nuvio ? null : options[0]);
     if (def.nuvio) {
       if (extra.search || (extra.genre && !option)) return null;
-      src = { key: def.regionScoped ? `pv/nuvio/regions/${ctx.region || "IQ"}/${def.id}` : def.key, filter: option?.filter || {} };
+      src = { key: def.regionScoped ? `pv/nuvio/regions/${ctx.region || DEFAULT_NUVIO_REGION}/${def.id}` : def.key, filter: option?.filter || {} };
     } else if (option?.kind === "provider") src = { key: option.key, filter: option.filter || {} };
     else if (option?.kind === "list" && !option.params?.strict) src = { type: def.type, params: option.params };
   }
