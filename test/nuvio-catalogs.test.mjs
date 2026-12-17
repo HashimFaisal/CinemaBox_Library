@@ -68,16 +68,16 @@ test("manifest exposes all Nuvio sections with optional genre/search extras and 
   for (const row of rows) assert.equal(row.pageSize, 50);
 });
 
-test("TMDB discovery results are deduplicated and keep the best rank and combined genres", () => {
+test("TMDB discovery results keep upstream ranking while deduplicating and enriching artwork", () => {
   const items = rankNuvioHits([
-    { t: "m", cbx: 10, pop: 4, genres: [28], year: 2025, language: "en" },
+    { t: "m", cbx: 10, pop: 4, genres: [28], year: 2025, language: "en", backdrop: "/first.jpg" },
     { t: "m", cbx: 10, pop: 8, genres: [12], year: 2025, language: "en" },
-    { t: "s", cbx: 12, pop: 6, genres: [18], year: 2024, language: "ko" },
+    { t: "s", cbx: 12, pop: 6, genres: [18], year: 2024, language: "ko", backdrop: "/series.jpg" },
     { t: "m", cbx: 0, pop: 99, genres: [35] },
   ]);
   assert.deepEqual(items, [
-    ["m", 10, [28, 12], 2025, "en"],
-    ["s", 12, [18], 2024, "ko"],
+    ["m", 10, [28, 12], 2025, "en", "/first.jpg"],
+    ["s", 12, [18], 2024, "ko", "/series.jpg"],
   ]);
 });
 
