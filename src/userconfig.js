@@ -17,7 +17,8 @@
 //   ln  "en" = row names in English in the app (i18n.js); default Arabic
 //   my  "قائمتي": the website watchlist as a home row, "m123-s456" (mylist.js)
 
-import { HOME_CATALOGS } from "./config.js";\nimport { DEFAULT_NUVIO_REGION, NUVIO_REGIONS } from "./nuvio-catalogs.js";
+import { HOME_CATALOGS } from "./config.js";
+import { DEFAULT_NUVIO_REGION, NUVIO_REGIONS } from "./nuvio-catalogs.js";
 import { normalizeLists } from "./tmdblists.js";
 import { myListToken, normalizeMyList } from "./mylist.js";
 
@@ -56,7 +57,8 @@ export function normalizeConfig(raw = {}) {
     genreFilter: raw.gf !== 0,
     lists: normalizeLists(raw.tl),
     lang: raw.ln === "en" ? "en" : "ar",
-    myList: normalizeMyList(raw.my),\n    region: normalizeRegion(raw.rg),
+    myList: normalizeMyList(raw.my),
+    region: normalizeRegion(raw.rg),
   };
 }
 
@@ -84,7 +86,8 @@ export function configSegment(config) {
   if (lists.length) raw.tl = lists.map((l) => [l.id, l.name]);
   if (c.lang === "en") raw.ln = "en";
   const my = myListToken(normalizeMyList((c.myList || []).map((x) => (typeof x === "string" ? x : `${x?.type === "movie" ? "m" : "s"}${x?.id}`))));
-  if (my) raw.my = my;\n  if (normalizeRegion(c.region) !== DEFAULT_NUVIO_REGION) raw.rg = normalizeRegion(c.region);
+  if (my) raw.my = my;
+  if (normalizeRegion(c.region) !== DEFAULT_NUVIO_REGION) raw.rg = normalizeRegion(c.region);
   return `${CONFIG_PREFIX}${b64urlEncode(JSON.stringify(raw))}`;
 }
 
