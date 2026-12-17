@@ -395,7 +395,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
       const allowed = new Set(shelf.map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id)));
       const allowedByTmdb = new Map();
       for (const [, id, , , , , , , , , tmdbId] of shelf) {
-        const parsedId = typeof id === "string" ? Number(id.match(/^tmdb:(\\d+)$/)?.[1]) : 0;
+        const parsedId = typeof id === "string" ? Number(id.match(/^tmdb:(\d+)$/)?.[1]) : 0;
         const sourceId = Number(tmdbId) || parsedId;
         if (sourceId > 0) allowedByTmdb.set(sourceId, id);
       }
@@ -421,7 +421,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
           for (const result of results) {
             const id = allowedByTmdb.get(Number(result?.id));
             if (!id) continue;
-            const tmdbOnly = typeof id === "string" && /^tmdb:\\d+$/.test(id);
+            const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
             const item = { id, type: def.type };
             if (tmdbOnly) {
               const date = String(result.release_date || result.first_air_date || "");
@@ -624,7 +624,7 @@ async function sectionSearch(client, store, def, query, skip, ctx) {
 // the user turned off, as "m123" / "s456" keys. Every list is read from its
 // index (CinemaBox's own list, a bounded number of pages, without one) and
 // kept a few minutes in memory and at the edge.
-export const titleKey = (type, id) => `${/series/i.test(String(type)) ? "s" : "m"}${typeof id === "string" && /^tmdb:\\d+$/.test(id) ? id : Number(id)}`;
+export const titleKey = (type, id) => `${/series/i.test(String(type)) ? "s" : "m"}${typeof id === "string" && /^tmdb:\d+$/.test(id) ? id : Number(id)}`;
 const HIDE_TTL_S = 600;
 // A hidden source's copy is kept a day; a failed read is tried again soon.
 const HIDE_KEEP_S = 24 * 60 * 60;
