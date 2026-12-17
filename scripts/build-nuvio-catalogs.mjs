@@ -157,9 +157,14 @@ async function buildOne(tmdb, maps, id, now) {
       }, MAX_PAGES);
       break;
     case "new-and-returning-series":
-      hits = await pages(tmdb, map, "tv", "discover/tv", {
-        "first_air_date.gte": oldDate, "first_air_date.lte": future, with_status: 6, sort_by: "first_air_date.desc",
-      }, MAX_PAGES);
+      hits = [
+        ...await pages(tmdb, map, "tv", "discover/tv", {
+          "first_air_date.gte": oldDate, "first_air_date.lte": future, with_status: "0|1|2", sort_by: "first_air_date.desc",
+        }, MAX_PAGES),
+        ...await pages(tmdb, map, "tv", "discover/tv", {
+          "air_date.gte": recent, "air_date.lte": future, with_status: "0|1|2", sort_by: "popularity.desc",
+        }, MAX_PAGES),
+      ];
       break;
     case "movies-by-year":
     case "series-by-year": {
