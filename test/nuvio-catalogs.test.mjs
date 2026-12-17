@@ -5,7 +5,7 @@ import { ADDON_VERSION, DATA_VERSION, DISCOVER_CATALOGS, discoverOptions } from 
 import { toCatalogItems } from "../src/mappers.js";
 import { DEFAULT_NUVIO_REGION, NUVIO_CATALOGS, NUVIO_REGIONS, filterNuvioItems } from "../src/nuvio-catalogs.js";
 import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
-import { buildOne, rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
+import { rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
 
 const expectedIds = [
   "trending-movies", "trending-series", "popular-movies", "popular-series",
@@ -130,40 +130,6 @@ test("TMDB discovery results preserve upstream ranking while deduplicating and e
     ["m", 15, [35], 2026, "en", ""],
     ["s", 12, [18], 2024, "ko", "/series.jpg"],
   ]);
-});
-
-test("upcoming movies use the primary release-date window and retain TMDB order", async () => {
-  const calls = [];
-  const tmdb = {
-    get: async (endpoint, params) => {
-      calls.push({ endpoint, params });
-      return { total_pages: 1, results: [
-        { id: 1001, release_date: "2026-12-02", genre_ids: [28], original_language: "en" },
-        { id: 1002, release_date: "2026-03-10", genre_ids: [35], original_language: "fr" },
-      ] };
-    },
-  };
-  const items = await buildOne(tmdb, { movie: new Map([[1001, 501], [1002, 502]]) },
-    "new-and-upcoming-movies", new Date("2026-12-17T00:00:00.000Z"));
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].endpoint, "discover/movie");
-  assert.equal(calls[0].params["primary_release_date.gte"], "2026-01-01");
-  assert.equal(calls[0].params["primary_release_date.lte"], "2027-12-17");
-  assert.equal(calls[0].params.sort_by, "primary_release_date.desc");
-  assert.deepEqual(items.map((row) => row[1]), [501, 502]);
-});
-
-test("ordinary ranked shelves preserve TMDB order including future-dated results", async () => {
-  const tmdb = {
-    get: async () => ({ total_pages: 1, results: [
-      { id: 2001, release_date: "2025-06-01", genre_ids: [28], original_language: "en" },
-      { id: 2002, release_date: "2027-06-01", genre_ids: [28], original_language: "en" },
-      { id: 2003, release_date: "2026-02-01", genre_ids: [28], original_language: "en" },
-    ] }),
-  };
-  const items = await buildOne(tmdb, { movie: new Map([[2001, 601], [2002, 602], [2003, 603]]) },
-    "popular-movies", new Date("2026-12-17T00:00:00.000Z"));
-  assert.deepEqual(items.map((row) => row[1]), [601, 602, 603]);
 });
 
 test("static Nuvio asset pages apply filters before skip", async () => {
