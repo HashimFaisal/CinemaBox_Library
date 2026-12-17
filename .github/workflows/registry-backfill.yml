@@ -54,9 +54,9 @@ jobs:
         env:
           CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
           CBX_BASE: ${{ inputs.base || 'https://cinemabox-library.pages.dev' }}
-          CBX_BACKFILL_BUDGET: ${{ inputs.budget || (github.event.schedule == '35 0 * * *' && '10000') || (github.event_name == 'workflow_run' && '2000') || '600' }}
+          CBX_BACKFILL_BUDGET: ${{ inputs.budget || (github.event.schedule == '35 0 * * *' && '10000') || '600' }}
           CBX_BACKFILL_MODES: ${{ inputs.modes || (github.event.schedule == '35 0 * * *' && 'recent,full') || 'recent,home,popular,full' }}
-          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || (github.event.schedule == '35 0 * * *' && '300') || (github.event_name == 'workflow_run' && '60') || '20' }}
+          CBX_BACKFILL_MINUTES: ${{ inputs.minutes || (github.event.schedule == '35 0 * * *' && '300') || '20' }}
         run: node scripts/registry-backfill.mjs
       - name: Rebuild Nuvio catalogs after new identity links
         if: steps.link.outputs.linked != '0' && steps.link.outputs.linked != ''
