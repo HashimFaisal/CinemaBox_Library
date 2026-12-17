@@ -9,6 +9,7 @@
 // and no D1 query at request time.
 
 import { PAGE_SIZE } from "./config.js";
+import { filterNuvioItems } from "./nuvio-catalogs.js";
 
 export const PROVIDER_REGIONS = ["SA", "AE"];
 // "Episodes this week" row, built by the same script.
@@ -98,7 +99,7 @@ export const loadAsset = (key) => load(key);
 // One page of a provider row: raw CinemaBox items [{ id, type }].
 export async function providerSlice(def, skip = 0) {
   const data = await load(def.key);
-  const items = Array.isArray(data?.items) ? data.items : [];
+  const items = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
   const raw = items.slice(skip, skip + PAGE_SIZE).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
   // No file yet (first deploy of a row, or a failed daily build): a short
   // cache, so the row fills as soon as the next deploy brings the file.
