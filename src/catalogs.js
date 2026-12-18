@@ -20,6 +20,7 @@ import {
   rowHasGenreFilter,
   SEARCH_CARDS_WAIT_MS,
   SEARCH_CATALOGS,
+  SITE_CATALOGS,
   SECTION_SEARCH,
   YEAR_SEARCH_MAX_PAGE,
 } from "./config.js";
@@ -42,13 +43,14 @@ import { tonightSlice } from "./tonight.js";
 const homeById = new Map(HOME_CATALOGS.map((c) => [c.id, c]));
 const discoverById = new Map(DISCOVER_CATALOGS.map((c) => [c.id, c]));
 const searchById = new Map(SEARCH_CATALOGS.map((c) => [c.id, c]));
+const siteById = new Map(SITE_CATALOGS.map((c) => [c.id, c]));
 const similarByKey = new Map(SIMILAR_CATALOGS.map((c) => [`${c.type}:${c.id}`, c]));
 
 // Page size used for the year index (larger pages = fewer binary-search steps).
 const YEAR_PAGE_SIZE = 100;
 
 export function findCatalog(type, id) {
-  for (const [kind, map] of [["home", homeById], ["discover", discoverById], ["search", searchById]]) {
+  for (const [kind, map] of [["home", homeById], ["discover", discoverById], ["search", searchById], ["home", siteById]]) {
     const def = map.get(id);
     if (def && def.type === type) return { kind, def };
   }

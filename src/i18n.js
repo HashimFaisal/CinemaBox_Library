@@ -11,6 +11,7 @@ export const LANGS = ["ar", "en"];
 
 export const EN_NAMES = {
   "cbx-tonight": "What to Watch Tonight?",
+  "popular-movies": "Popular Movies",
   "cbx-on-netflix": "On Netflix",
   "cbx-on-shahid": "On Shahid",
   "cbx-on-osn": "On OSN+",

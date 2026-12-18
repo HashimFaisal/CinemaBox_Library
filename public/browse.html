@@ -81,7 +81,7 @@
   const genreOf = (c) => (c.extra || []).find((e) => e.name === "genre");
   const catName = (c) => String(c.name || c.id).replace(/^CinemaBox\s*[•·-]\s*/, "");
   // Rows that mix movies and series are listed under both types.
-  const mixed = (c) => ["trending", "recently-added", "new-episodes", "coming-episodes", "on-netflix", "on-shahid", "top-imdb-series"].includes(c.id.replace(/^cbx-/, ""));
+  const mixed = (c) => ["documentaries", "on-netflix", "on-shahid", "on-osn", "on-disney", "on-prime", "on-apple", "on-starz"].includes(c.id.replace(/^cbx-/, ""));
   const keyOf = (c) => (isDiscover(c) ? `d:${c.type}:${c.id}` : `r:${c.id.replace(/^cbx-/, "")}`);
   const fits = (c) => st.type === "all" || c.type === st.type || (!isDiscover(c) && mixed(c));
   // One entry per section: the same name twice (movie and series copies)

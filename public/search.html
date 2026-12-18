@@ -80,7 +80,7 @@
     setTitle(t("popular"));
     results.replaceChildren(skel());
     try {
-      const metas = await catalog("cbx-trending");
+      const metas = await catalog("trending-movies");
       if (my !== token) return;
       results.replaceChildren(el("div", { class: "posters" }, metas.slice(0, 30).map((m) => S.poster(m))));
     } catch { if (my === token) results.replaceChildren(); }
