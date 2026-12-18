@@ -18,6 +18,15 @@ test("services are found by their TMDB names", () => {
   assert.deepEqual(providerIds([{ provider_id: 337, provider_name: "Disney Plus" }]).disney, [337]);
 });
 
+test("streaming rows: the most popular titles, shown newest release date first", () => {
+  const hits = [
+    { t: "m", cbx: 1, pop: 90, date: "2004-05-01" }, { t: "s", cbx: 2, pop: 80, date: "2026-01-10" },
+    { t: "m", cbx: 3, pop: 70, date: "" }, { t: "m", cbx: 4, pop: 60, date: "2025-03-02" }, { t: "m", cbx: 5, pop: 1, date: "2026-12-01" },
+  ];
+  assert.deepEqual(rankItems(hits, 4, { newest: true }), [["s", 2], ["m", 4], ["m", 1], ["m", 3]]);
+  assert.deepEqual(rankItems(hits, 4), [["m", 1], ["s", 2], ["m", 3], ["m", 4]]);
+});
+
 test("rank: most popular first, one entry per title across regions", () => {
   const items = rankItems([
     { t: "m", cbx: 1, pop: 10 }, { t: "s", cbx: 2, pop: 50 }, { t: "m", cbx: 1, pop: 90 }, { t: "s", cbx: 1, pop: 5 },
@@ -30,11 +39,11 @@ test("build: only titles the registry links are kept, pages stop at the end", as
   const tmdb = {
     async get(p, q) {
       calls.push(q.page);
-      return q.page === 1 ? { total_pages: 2, results: [{ id: 5, popularity: 3 }, { id: 6, popularity: 9 }] } : { total_pages: 2, results: [{ id: 7, popularity: 1 }] };
+      return q.page === 1 ? { total_pages: 2, results: [{ id: 5, popularity: 3 }, { id: 6, popularity: 9, first_air_date: "2025-02-01" }] } : { total_pages: 2, results: [{ id: 7, popularity: 1 }] };
     },
   };
   const hits = await serviceHits(tmdb, "tv", [8], "SA", new Map([[6, 60], [7, 70]]), 10);
-  assert.deepEqual(hits, [{ t: "s", cbx: 60, pop: 9 }, { t: "s", cbx: 70, pop: 1 }]);
+  assert.deepEqual(hits, [{ t: "s", cbx: 60, pop: 9, date: "2025-02-01" }, { t: "s", cbx: 70, pop: 1, date: "" }]);
   assert.deepEqual(calls, [1, 2]);
 });
 

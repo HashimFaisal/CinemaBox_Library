@@ -79,7 +79,7 @@
     "showAllTab": true,
     "folders": [
       {
-        "id": "folder-cbx-horror-movies",
+        "id": "folder-cbx-world-movie-horror",
         "title": "أفلام رعب",
         "tileShape": "POSTER",
         "hideTitle": false,
@@ -87,7 +87,7 @@
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-horror-movies"
+            "catalogId": "cbx-world-movie-horror"
           }
         ],
         "sources": [
@@ -95,12 +95,12 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "movie",
-            "catalogId": "cbx-horror-movies"
+            "catalogId": "cbx-world-movie-horror"
           }
         ]
       },
       {
-        "id": "folder-cbx-horror-series",
+        "id": "folder-cbx-world-series-horror",
         "title": "مسلسلات رعب",
         "tileShape": "POSTER",
         "hideTitle": false,
@@ -108,7 +108,7 @@
           {
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "series",
-            "catalogId": "cbx-horror-series"
+            "catalogId": "cbx-world-series-horror"
           }
         ],
         "sources": [
@@ -116,7 +116,7 @@
             "provider": "addon",
             "addonId": "tv.hashimfaisal.cinemabox.library",
             "type": "series",
-            "catalogId": "cbx-horror-series"
+            "catalogId": "cbx-world-series-horror"
           }
         ]
       }

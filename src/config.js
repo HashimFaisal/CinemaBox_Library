@@ -5,7 +5,8 @@
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 
-export const ADDON_VERSION = "3.45.1";
+export const ADDON_VERSION = "3.45.2";
+// (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -378,8 +379,10 @@ export const HOME_CATALOGS = [
   // Indian, Turkish and Asian horror stay in their own origin rows. These are
   // the world "horror" sections under their own name, so every foreign title
   // still has exactly one section.
-  row("cbx-horror-movies", "movie", "أفلام رعب", "provider", { key: worldAssetKey("movie", "horror"), world: true }),
-  row("cbx-horror-series", "series", "مسلسلات رعب", "provider", { key: worldAssetKey("series", "horror"), world: true }),
+  // (Their row ids are the world horror ids: the short-lived 3.45.0 ids
+  // cbx-horror-* listed every origin and their cached pages would linger.)
+  ...WORLD_ROWS("movie").filter((r) => r.id.endsWith("-horror")),
+  ...WORLD_ROWS("series").filter((r) => r.id.endsWith("-horror")),
   // Popular movies (Nuvio TMDB shelf) and the streaming services, after the
   // new rows (3.45.1).
   NUVIO_BY_ID.get("popular-movies"),

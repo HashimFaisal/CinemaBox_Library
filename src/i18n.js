@@ -25,8 +25,6 @@ export const EN_NAMES = {
   "cbx-latest-series": "Latest Series",
   "cbx-new-episodes": "New Episodes This Week",
   "cbx-coming-episodes": "Coming Episodes This Week",
-  "cbx-horror-movies": "Horror Movies",
-  "cbx-horror-series": "Horror Series",
   "cbx-series-arabic": "Arabic Series",
   "cbx-ramadan": "Ramadan Drama",
   "cbx-movies-arabic": "Arabic Movies",
