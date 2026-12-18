@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildManifest } from "../src/addon.js";
 import { DISCOVER_CATALOGS, HOME_CATALOGS, discoverOptions } from "../src/config.js";
-import { WORLD_SECTIONS, worldRowId } from "../src/worldsections.js";
+import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "../src/worldsections.js";
 import { catalogNameEn } from "../src/i18n.js";
 import { nuvioCollections } from "../src/collections.js";
 
@@ -13,15 +13,23 @@ const CATEGORIES = {
   movie: [24, 26, 27, 28, 31, 32, 44, 46, 47],
   series: [8, 9, 34, 35, 36, 37, 39, 50],
 };
-const LIBRARY_WIDE = new Set(["cbx-new-movies", "cbx-latest-movies", "cbx-latest-series", "cbx-horror-movies", "cbx-horror-series"]);
+const LIBRARY_WIDE = new Set(["cbx-new-movies", "cbx-latest-movies", "cbx-latest-series"]);
 
 const sourcesOf = (c) => (c.kind === "mixed" ? c.sources : c.kind === "list" ? [{ type: c.type, params: c.params }] : []);
 
-test("home layout: new, horror, then every origin, world sections, family and TV", () => {
+test("home layout: new, horror, popular and streaming, then every origin, world sections, family and TV", () => {
   const ids = HOME_CATALOGS.map((c) => c.id);
-  assert.deepEqual(ids.slice(0, 5), ["cbx-new-movies", "cbx-latest-movies", "cbx-latest-series", "cbx-horror-movies", "cbx-horror-series"]);
+  assert.deepEqual(ids.slice(0, 13), [
+    "cbx-new-movies", "cbx-latest-movies", "cbx-latest-series", "cbx-horror-movies", "cbx-horror-series",
+    "popular-movies", "cbx-on-netflix", "cbx-on-shahid", "cbx-on-osn", "cbx-on-disney", "cbx-on-prime", "cbx-on-apple", "cbx-on-starz",
+  ]);
   assert.equal(new Set(ids).size, ids.length, "no row twice");
-  assert.equal(HOME_CATALOGS.some((c) => c.nuvio), false, "TMDB shelves are not home rows");
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.nuvio).map((c) => c.id), ["popular-movies"], "only Popular Movies of the TMDB shelves");
+  for (const key of ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]) {
+    const row = HOME_CATALOGS.find((c) => c.id === `cbx-on-${key}`);
+    assert.equal(row.kind, "provider");
+    assert.equal(row.key, key);
+  }
 });
 
 test("every CinemaBox category has exactly one home row (each title one section)", () => {
@@ -33,7 +41,7 @@ test("every CinemaBox category has exactly one home row (each title one section)
   }
 });
 
-test("world sections: one home row each, horror shown by the library-wide horror rows", () => {
+test("world sections: one home row each; the world horror sections are the horror rows", () => {
   for (const type of ["movie", "series"]) {
     for (const s of WORLD_SECTIONS[type]) {
       const on = HOME_CATALOGS.some((c) => c.id === worldRowId(type, s.key));
@@ -50,16 +58,21 @@ test("new rows: newly added movies and horror movies / series", () => {
   assert.equal(added.type, "movie");
   assert.equal(added.params.sort, "created_at");
   assert.equal(added.params.newest, true, "shown newest release first");
-  assert.deepEqual(byId.get("cbx-horror-movies").params, { genre: "Horror" });
-  assert.equal(byId.get("cbx-horror-movies").type, "movie");
-  assert.deepEqual(byId.get("cbx-horror-series").params, { genre: "Horror" });
-  assert.equal(byId.get("cbx-horror-series").type, "series");
+  // Horror rows: foreign horror only (world categories 25 / 33), not Arabic,
+  // Indian, Turkish or Asian horror.
+  for (const [id, type] of [["cbx-horror-movies", "movie"], ["cbx-horror-series", "series"]]) {
+    const row = byId.get(id);
+    assert.equal(row.type, type);
+    assert.equal(row.kind, "provider");
+    assert.equal(row.key, worldAssetKey(type, "horror"));
+    assert.equal(row.params, undefined, "no library-wide genre list");
+  }
   // Category rows have no sort: newest release date first (catindex.js).
   for (const c of HOME_CATALOGS) if (c.kind === "list" && c.id !== "cbx-new-movies") assert.equal(c.params.sort, undefined, c.id);
 });
 
 test("every home row has an English name and a Nuvio collection folder", () => {
-  for (const c of HOME_CATALOGS) assert.ok(catalogNameEn(c), c.id);
+  for (const c of HOME_CATALOGS) if (!c.nuvio) assert.ok(catalogNameEn(c), c.id);
   const manifest = buildManifest("https://example.test");
   const folders = nuvioCollections(manifest).flatMap((g) => g.folders.map((f) => f.catalogSources[0].catalogId));
   assert.deepEqual([...folders].sort(), HOME_CATALOGS.map((c) => c.id).sort());

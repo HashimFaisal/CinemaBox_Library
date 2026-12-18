@@ -3,7 +3,6 @@
 # line when its test is rewritten for the current rows.
 a new title appears in every row it belongs to
 card batches are cached and a failed batch only shortens the catalog cache
-catalogs: Netflix and Shahid on home, every service in Discover
 collection rows get the release year from the details; the old top 250 row is removed
 collection search fetches known remaining collection pages concurrently
 collection search reuses cached membership across different queries
