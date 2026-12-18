@@ -250,32 +250,7 @@
     } catch {}
   }
 
-  // Scroll buttons on the sides of a row (mouse users; touch swipes).
-  function arrows(sec) {
-    const strip = sec.querySelector(".strip");
-    if (!strip || sec.querySelector(".s-arrow")) return;
-    const wrap = strip.parentElement.classList.contains("strip-wrap") ? strip.parentElement : null;
-    if (!wrap) return;
-    const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
-    const go = (dir) => strip.scrollBy({ left: dir * strip.clientWidth * 0.85, behavior: "smooth" });
-    const l = el("button", { type: "button", class: "s-arrow s-left", "aria-label": t("left"), html: icon("m15 6-6 6 6 6"), onclick: () => go(-1) });
-    const r = el("button", { type: "button", class: "s-arrow s-right", "aria-label": t("right"), html: icon("m9 6 6 6-6 6"), onclick: () => go(1) });
-    const paint = () => {
-      const max = strip.scrollWidth - strip.clientWidth;
-      const x = Math.abs(strip.scrollLeft);
-      // RTL rows scroll to negative offsets: "start" is the right side.
-      const rtl = getComputedStyle(strip).direction === "rtl";
-      const atStart = x < 4;
-      const atEnd = x > max - 4;
-      l.hidden = rtl ? atEnd : atStart;
-      r.hidden = rtl ? atStart : atEnd;
-    };
-    strip.addEventListener("scroll", paint, { passive: true });
-    addEventListener("resize", paint);
-    wrap.append(l, r);
-    requestAnimationFrame(paint);
-    setTimeout(paint, 600);
-  }
+  function arrows(sec) { S.arrows(sec); }
 
   function rowSection(row) {
     const strip = el("div", { class: "strip" }, Array.from({ length: 8 }, () => el("div", { class: "skel" })));

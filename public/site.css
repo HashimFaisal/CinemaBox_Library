@@ -212,3 +212,15 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex="0"]:focu
   .site-foot { margin-top: 56px; }
   .sec { padding-top: 34px; }
 }
+
+/* 3.46.0 */
+/* Row scroll buttons (mouse); hidden on touch screens. */
+.strip-wrap { position: relative; }
+.s-arrow { position: absolute; top: 0; bottom: 58px; z-index: 5; width: 46px; border: 0; cursor: pointer; color: #fff; display: grid; place-items: center; opacity: 0; transition: opacity .25s; }
+.s-arrow svg { width: 26px; height: 26px; filter: drop-shadow(0 2px 6px rgba(0,0,0,.8)); }
+.s-left { left: calc(-1 * clamp(18px, 4vw, 48px)); background: linear-gradient(90deg, rgba(5,5,6,.92), rgba(5,5,6,0)); }
+.s-right { right: calc(-1 * clamp(18px, 4vw, 48px)); background: linear-gradient(270deg, rgba(5,5,6,.92), rgba(5,5,6,0)); }
+.strip-wrap:hover .s-arrow, .s-arrow:focus-visible { opacity: 1; }
+.s-arrow[hidden] { display: none; }
+@media (hover: none) { .s-arrow { display: none; } }
+

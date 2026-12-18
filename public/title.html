@@ -8,10 +8,11 @@
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/site.css">
 <link rel="stylesheet" href="/detail.css">
+<link rel="stylesheet" href="/title.css">
 </head>
 <body>
 <div class="d-hero" id="hero"><div class="d-bg" id="bg"></div><div class="wrap d-head" id="head"><div class="d-state" data-t="loading"></div></div></div>
-<main class="wrap" id="root"></main>
+<main id="root"></main>
 <script src="/site.js"></script>
 <script>
 (() => {
@@ -29,6 +30,8 @@
       seasonsCount: "المواسم / الحلقات", countries: "بلد الإنتاج", language: "اللغة الأصلية", budget: "الميزانية", revenue: "الإيرادات العالمية", companies: "شركات الإنتاج", networks: "القنوات / المنصات", awards: "الجوائز",
       age: "التصنيف العمري", votes: (n) => `${n} صوت`, links: "روابط", homepage: "الموقع الرسمي", wiki: "ويكيبيديا", na: "غير متاح", more: "اقرأ المزيد", less: "عرض أقل",
       noEnrich: "المعلومات الإضافية قيد التحضير، أعد فتح الصفحة بعد لحظات.", eTitle: "الحلقات", noEps: "تفاصيل الحلقات غير متاحة",
+      overview: "نظرة عامة", ratings: "التقييمات", castCrew: "الطاقم وصنّاع العمل", sections: "أقسام الصفحة", soon: "قريباً", allEps: (n) => `عرض كل الحلقات (${n})`, specials: "العروض الخاصة",
+      newBadge: "جديد", nSeasons: (n) => (n === 1 ? "موسم واحد" : n === 2 ? "موسمان" : n <= 10 ? `${n} مواسم` : `${n} موسماً`), starring: "بطولة", creators: "تأليف", today: "اليوم", tomorrow: "غداً", inDays: (n) => `بعد ${n} ${n <= 10 ? "أيام" : "يوماً"}`, runtimeK: "المدة",
       credit: "البيانات الإضافية من TMDB وIMDb. يستخدم هذا المنتج واجهة TMDB البرمجية لكنه غير معتمد من TMDB. CinemaBox Library إضافة بيانات فقط ولا تحتوي على روابط تشغيل.",
     },
     en: {
@@ -42,6 +45,8 @@
       seasonsCount: "Seasons / episodes", countries: "Country", language: "Original language", budget: "Budget", revenue: "Worldwide box office", companies: "Production companies", networks: "Networks", awards: "Awards",
       age: "Age rating", votes: (n) => `${n} votes`, links: "Links", homepage: "Official site", wiki: "Wikipedia", na: "Not available", more: "Read more", less: "Show less",
       noEnrich: "More details are being prepared, open the page again in a moment.", eTitle: "Episodes", noEps: "Episode details are not available",
+      overview: "Overview", ratings: "Ratings", castCrew: "Cast and crew", sections: "Page sections", soon: "Soon", allEps: (n) => `Show all episodes (${n})`, specials: "Specials",
+      newBadge: "New", nSeasons: (n) => (n === 1 ? "1 season" : `${n} seasons`), starring: "Starring", creators: "Created by", today: "Today", tomorrow: "Tomorrow", inDays: (n) => `In ${n} days`, runtimeK: "Runtime",
       credit: "Extra data from TMDB and IMDb. This product uses the TMDB API but is not endorsed or certified by TMDB. CinemaBox Library is a metadata add-on and has no playback links.",
     },
   });
@@ -71,6 +76,101 @@
     document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
   };
 
+  const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  const today = () => new Date().toISOString().slice(0, 10);
+  const daysTo = (d) => Math.round((Date.parse(d) - Date.parse(today())) / 864e5);
+  const fmtDate = (d) => {
+    if (!d) return "";
+    const x = new Date(d + "T00:00:00Z");
+    if (Number.isNaN(x.getTime())) return d;
+    return new Intl.DateTimeFormat(S.lang === "en" ? "en-GB" : "ar-IQ-u-nu-latn", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(x);
+  };
+  // A horizontal row with side arrows (same look as the home rows).
+  const rowWrap = (box) => el("div", { class: "strip-wrap" }, box);
+  // Sections carry an id for the sticky tabs.
+  const tsec = (sid, title, ...kids) => el("section", { class: "d-sec t-sec", id: sid, "data-tab": title }, el("h2", { text: title }), ...kids);
+  let season = null;
+
+  function episodesBlock(r) {
+    const all = (r.seasons || []).filter((s) => s.episodeCount || ((r.episodes || {})[s.number] || []).length);
+    if (!all.length) return null;
+    const list = all.filter((s) => s.number > 0).concat(all.filter((s) => s.number === 0));
+    const now = today();
+    const aired = list.filter((s) => s.number > 0 && s.airDate && s.airDate <= now);
+    if (season === null || !list.some((s) => s.number === season)) season = (aired[aired.length - 1] || list[0]).number;
+    const pick = el("div", { class: "t-seasons", role: "tablist" });
+    const grid = el("div", { class: "t-eps" });
+    const note = el("p", { class: "t-snote", dir: "auto" });
+    const fallback = r.backdrop || data.title.background || "";
+    let limit = 12;
+    const paint = () => {
+      const s = list.find((x) => x.number === season);
+      pick.querySelectorAll("button").forEach((b) => { const on = Number(b.dataset.n) === season; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+      const eps = (r.episodes && r.episodes[season]) || [];
+      note.textContent = [s.episodeCount ? t("eps", s.episodeCount) : null, s.airDate ? fmtDate(s.airDate) : null].filter(Boolean).join("  ·  ") + (s.overview ? `\n${s.overview}` : "");
+      if (!eps.length) { grid.replaceChildren(el("p", { class: "d-note", text: t("noEps") })); return; }
+      const cards = eps.slice(0, limit).map((e) => {
+        const soon = e.airDate && e.airDate > now;
+        const pic = el("div", { class: "t-still" });
+        const src = e.still || fallback;
+        if (src) { const im = el("img", { src, alt: "", loading: "lazy", class: e.still ? "" : "fb" }); im.onerror = () => im.remove(); pic.append(im); }
+        pic.append(el("span", { class: "t-enum", text: String(e.e) }), soon ? el("span", { class: "t-soon", text: t("soon") }) : null, e.runtime ? el("span", { class: "t-rtm", text: t("min", e.runtime) }) : null);
+        return el("article", { class: `t-ep${soon ? " up" : ""}` }, pic,
+          el("div", { class: "t-eb" },
+            el("h3", { dir: "auto", text: e.name || t("episode", e.e) }),
+            el("div", { class: "t-em" }, e.airDate ? el("time", { text: fmtDate(e.airDate) }) : null, e.rating && !soon ? el("span", { class: "star", text: `★ ${Number(e.rating).toFixed(1)}` }) : null),
+            e.overview ? el("p", { dir: "auto", text: e.overview }) : null));
+      });
+      grid.replaceChildren(...cards);
+      if (eps.length > limit) grid.append(el("button", { class: "btn t-moreeps", type: "button", text: t("allEps", eps.length), onclick: () => { limit = 1e4; paint(); } }));
+    };
+    for (const s of list) pick.append(el("button", { type: "button", role: "tab", "data-n": String(s.number), class: "chipbtn", text: s.number === 0 ? (s.name || t("specials")) : t("season", s.number), onclick: () => { season = s.number; limit = 12; paint(); } }));
+    paint();
+    return tsec("episodes", t("eTitle"), list.length > 1 ? el("div", { class: "strip-wrap" }, pick) : null, note, grid);
+  }
+
+  function ratingsPanel(r, imdbR) {
+    const rows = [];
+    const bar = (v, max) => el("i", { class: "t-bar" }, el("i", { style: `width:${Math.max(0, Math.min(100, (v / max) * 100))}%` }));
+    if (imdbR) rows.push(el("div", { class: "t-rate big" }, el("span", { class: "lbl imdb", text: "IMDb" }), el("b", {}, String(imdbR.value), el("small", { text: "/10" })), bar(Number(imdbR.value), 10), imdbR.votes ? el("em", { text: t("votes", nf.format(imdbR.votes)) }) : null));
+    if (r && r.ratings.tmdb) rows.push(el("div", { class: "t-rate" }, el("span", { class: "lbl tmdb", text: "TMDB" }), el("b", {}, String(r.ratings.tmdb.value), el("small", { text: "/10" })), bar(Number(r.ratings.tmdb.value), 10), r.ratings.tmdb.votes ? el("em", { text: t("votes", nf.format(r.ratings.tmdb.votes)) }) : null));
+    if (r && r.ratings.rottenTomatoes) rows.push(el("div", { class: "t-rate" }, el("span", { class: "lbl rt", text: "Rotten Tomatoes" }), el("b", { text: String(r.ratings.rottenTomatoes) }), bar(parseFloat(r.ratings.rottenTomatoes) || 0, 100)));
+    if (r && r.ratings.metacritic) rows.push(el("div", { class: "t-rate" }, el("span", { class: "lbl mc", text: "Metacritic" }), el("b", {}, String(r.ratings.metacritic), el("small", { text: "/100" })), bar(parseFloat(r.ratings.metacritic) || 0, 100)));
+    if (!rows.length && !(r && r.awards)) return null;
+    return el("aside", { class: "t-panel" }, el("div", { class: "t-ph", text: t("ratings") }), ...rows, r && r.awards ? el("p", { class: "t-awards", dir: "auto" }, el("b", { text: t("awards") }), r.awards) : null);
+  }
+
+  function readMore(p) {
+    const wrap = el("div", {}, p);
+    requestAnimationFrame(() => {
+      if (p.scrollHeight <= p.clientHeight + 4) return;
+      const b = el("button", { class: "linkbtn", type: "button", text: t("more") });
+      b.onclick = () => { const open = p.classList.toggle("open"); b.textContent = t(open ? "less" : "more"); };
+      wrap.append(b);
+    });
+    return wrap;
+  }
+
+  function tabs(sections) {
+    const nav = el("nav", { class: "t-tabs", "aria-label": t("sections") });
+    const inner = el("div", { class: "wrap t-tabs-in" });
+    nav.append(inner);
+    const links = sections.map((s) => el("a", { href: `#${s.id}`, text: s.dataset.tab, onclick: (e) => { e.preventDefault(); const y = s.getBoundingClientRect().top + scrollY - (nav.offsetHeight + (parseInt(getComputedStyle(document.documentElement).getPropertyValue("--head")) || 64)) - 8; scrollTo({ top: y, behavior: "smooth" }); } }));
+    inner.append(...links);
+    if (window.__tObs) window.__tObs.disconnect();
+    const io = new IntersectionObserver((ents) => {
+      for (const en of ents) if (en.isIntersecting) {
+        const i = sections.indexOf(en.target);
+        links.forEach((a, k) => a.classList.toggle("on", k === i));
+        const a = links[i];
+        if (a && inner.scrollWidth > inner.clientWidth) inner.scrollTo({ left: a.offsetLeft - inner.clientWidth / 2 + a.offsetWidth / 2, behavior: "smooth" });
+      }
+    }, { rootMargin: "-30% 0px -60% 0px" });
+    sections.forEach((s) => io.observe(s));
+    window.__tObs = io;
+    return nav;
+  }
+
   function render() {
     if (!data) return;
     const tt = data.title;
@@ -81,131 +181,146 @@
     const alt = r && [r.titles.en, r.titles.ar, r.titles.original].find((x) => x && x !== name);
     document.title = `${name} • CinemaBox Library`;
     const bg = (r && r.backdrop) || tt.background;
-    if (bg) document.getElementById("bg").style.backgroundImage = `url("${String(bg).replace(/"/g, "%22")}")`;
+    const bgEl = document.getElementById("bg");
+    if (bg) bgEl.style.backgroundImage = `url("${String(bg).replace(/"/g, "%22")}")`;
+    else if ((r && r.poster) || tt.poster) { bgEl.style.backgroundImage = `url("${String((r && r.poster) || tt.poster).replace(/"/g, "%22")}")`; bgEl.classList.add("blur"); }
     const year = (r && r.released ? r.released.slice(0, 4) : null) || tt.year;
+    const years = type === "series" && r && r.yearEnd && String(r.yearEnd) !== String(year) ? `${year}–${r.yearEnd}` : year;
     const runtime = r && r.runtime ? t("min", r.runtime) + (type === "series" ? t("perEp") : "") : null;
     const imdbId = r && r.ids && r.ids.imdb;
     const trailers = (r && r.trailers) || [];
-    const rate = [];
+    const genres = ((r && r.genres.length ? r.genres : tt.genres) || []);
     const imdbR = r && r.ratings.imdb ? r.ratings.imdb : tt.rating ? { value: tt.rating } : null;
+    const rate = [];
     if (imdbR) rate.push(el("span", { class: "rt imdb", title: imdbR.votes ? t("votes", nf.format(imdbR.votes)) : "" }, el("b", { text: "IMDb" }), String(imdbR.value)));
     if (r && r.ratings.tmdb) rate.push(el("span", { class: "rt" }, el("b", { text: "TMDB" }), String(r.ratings.tmdb.value)));
     if (r && r.ratings.rottenTomatoes) rate.push(el("span", { class: "rt" }, el("b", { text: "RT" }), String(r.ratings.rottenTomatoes)));
     if (r && r.ratings.metacritic) rate.push(el("span", { class: "rt" }, el("b", { text: "MC" }), String(r.ratings.metacritic)));
     if (r && r.certification) rate.push(el("span", { class: "rt age", text: r.certification }));
 
-    const myItem = { type, id: tt.id, cbx: tt.id, name: (r && (r.titles.ar || r.titles.en)) || tt.name || "", poster: (r && r.poster) || tt.poster || null, year: year || null, rating: imdbR ? String(imdbR.value) : null, genres: ((r && r.genres.length ? r.genres : tt.genres) || []).slice(0, 3) };
+    const myItem = { type, id: tt.id, cbx: tt.id, name: (r && (r.titles.ar || r.titles.en)) || tt.name || "", poster: (r && r.poster) || tt.poster || null, year: year || null, rating: imdbR ? String(imdbR.value) : null, genres: genres.slice(0, 3) };
     const logo = r && r.logo && !en ? el("img", { class: "d-logo", src: r.logo, alt: name }) : null;
     if (logo) logo.onerror = () => logo.replaceWith(el("h1", { text: name, dir: "auto" }));
-    // Backdrop present: the hero is the backdrop only (no poster stamped on it).
-    head.classList.toggle("no-poster", Boolean(bg));
+    const badges = [el("span", { class: "t-type", text: t(type) })];
+    const cy = new Date().getFullYear();
+    if (Number(year) >= cy - 1 && (type === "movie" || !r || r.status !== "Ended")) badges.push(el("span", { class: "t-new", text: t("newBadge") }));
+    if (type === "series" && r && (en ? r.status : r.statusAr)) badges.push(el("span", { class: "t-st", text: en ? r.status : r.statusAr }));
+    const meta = [years, type === "series" && r && r.numberOfSeasons ? t("nSeasons", r.numberOfSeasons) : runtime, r && r.originalLanguage].filter(Boolean);
+    const people = (k, l, n) => (l && l.length ? el("div", { class: "t-who" }, el("b", { text: t(k) }), l.slice(0, n).map((p, i) => [i ? (en ? ", " : "، ") : null, p.id ? el("a", { href: `/person.html?id=${p.id}`, text: p.name, dir: "auto" }) : el("span", { text: p.name, dir: "auto" })])) : null);
+    const posterSrc = (r && r.poster) || tt.poster;
+    head.classList.add("no-poster");
+    head.classList.add("t-head");
     head.replaceChildren(...[
-      bg ? null : img((r && r.poster) || tt.poster, name, "d-poster"),
       el("div", { class: "d-info" },
-        el("div", { class: "kicker", text: t(type) }),
+        el("div", { class: "t-badges" }, badges),
         logo || el("h1", { text: name, dir: "auto" }),
         logo ? el("h1", { class: "sr", text: name }) : null,
         alt ? el("div", { class: "d-alt" }, el("bdi", { text: alt })) : null,
-        el("div", { class: "d-line", text: [year, runtime, r && r.originalLanguage].filter(Boolean).join("  ·  ") }),
-        rate.length ? el("div", { class: "d-rates" }, rate) : null,
-        el("div", { class: "d-genres" }, ((r && r.genres.length ? r.genres : tt.genres) || []).slice(0, 5).map((g) => el("span", { text: g }))),
+        el("div", { class: "t-meta" }, meta.map((m) => el("span", { text: String(m) })), rate.length ? el("span", { class: "d-rates" }, rate) : null),
+        el("div", { class: "d-genres" }, genres.slice(0, 5).map((g) => el("span", { text: g }))),
         r && r.tagline ? el("p", { class: "d-tag" }, el("bdi", { text: r.tagline })) : null,
         el("div", { class: "cta" },
-          trailers.length ? el("button", { class: "btn primary lg", type: "button", onclick: () => trailerModal(trailers[0].key), html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' }, t("trailer")) : null,
-          el("a", { class: trailers.length ? "btn lg" : "btn primary lg", href: `nuvio://detail/${type}/${encodeURIComponent(imdbId || tt.id)}`, text: t("openNuvio") }),
+          trailers.length ? el("button", { class: "btn white lg", type: "button", onclick: () => trailerModal(trailers[0].key), html: PLAY }, t("trailer")) : null,
+          el("a", { class: trailers.length ? "btn lg" : "btn white lg", href: `nuvio://detail/${type}/${encodeURIComponent(imdbId || tt.id)}`, text: t("openNuvio") }),
           roundBtn(S.myButton(myItem, { big: true })),
           seenBtn(myItem),
-          el("button", { class: "btn round", type: "button", title: t("share"), "aria-label": t("share"), onclick: () => share(name), html: SHARE_ICON })))].filter(Boolean));
+          el("button", { class: "btn round", type: "button", title: t("share"), "aria-label": t("share"), onclick: () => share(name), html: SHARE_ICON })),
+        r ? el("div", { class: "t-whos" }, people("starring", r.cast, 3), people(type === "series" && !(r.directors || []).length ? "creators" : "directors", (r.directors || []).length ? r.directors : r.writers, 2)) : null),
+      posterSrc ? el("div", { class: "t-pcard" }, (() => { const p = img(posterSrc, name); p.loading = "eager"; return p; })()) : null,
+    ].filter(Boolean));
 
-    const parts = [];
-    if (r && r.nextEpisode) {
-      parts.push(el("div", { class: "d-next" }, el("b", { text: t("next") }), el("span", { dir: "auto", text: t("nextLine", r.nextEpisode) }), r.nextEpisode.airDate ? el("time", { text: r.nextEpisode.airDate }) : null));
-    }
+    const sections = [];
+    // Overview: story, next episode, watch providers, ratings panel.
     const story = (r && r.overview) || tt.description;
-    if (story) {
-      const p = el("p", { class: "d-story", dir: "auto", text: story });
-      parts.push(section(t("story"), p));
+    const left = [];
+    const ne = r && r.nextEpisode;
+    const d = ne && ne.airDate ? daysTo(ne.airDate) : null;
+    // A stale "next episode" (already aired) is not shown.
+    if (ne && (d === null || d >= 0)) {
+      left.push(el("div", { class: "d-next t-next" },
+        el("span", { class: "t-pulse" }),
+        el("div", {}, el("b", { text: t("next") }), el("span", { dir: "auto", text: t("nextLine", ne) })),
+        ne.airDate ? el("div", { class: "t-when" }, el("strong", { text: d === null ? "" : d === 0 ? t("today") : d === 1 ? t("tomorrow") : t("inDays", d) }), el("time", { text: fmtDate(ne.airDate) })) : null));
     }
+    if (story) left.push(readMore(el("p", { class: "d-story t-story", dir: "auto", text: story })));
     if (r && r.watch) {
       const w = r.watch;
       const groups = [["stream", w.stream], ["free", w.free], ["rent", w.rent], ["buy", w.buy]].filter(([, l]) => l && l.length);
-      parts.push(section(t("watch"),
+      if (groups.length) left.push(el("div", { class: "t-watch" }, el("h3", { text: t("watch") }),
         el("div", { class: "d-watch" }, groups.map(([k, l]) => el("div", { class: "wg" }, el("b", { text: t(k) }), el("div", { class: "wl" }, l.map((n) => el("span", { class: "prov", text: n })))))),
         el("p", { class: "d-note" }, t("watchIn", w.region), w.link ? " · " : null, w.link ? el("a", { href: w.link, target: "_blank", rel: "noopener", text: "TMDB" }) : null)));
     }
+    const panel = ratingsPanel(r, imdbR);
+    if (left.length || panel) sections.push(tsec("overview", t("overview"), el("div", { class: "t-ov" }, el("div", { class: "t-ovl" }, left), panel)));
+    if (type === "series" && r) { const eb = episodesBlock(r); if (eb) sections.push(eb); }
     if (trailers.length) {
-      parts.push(section(t("trailers"), el("div", { class: "d-vids" }, trailers.map((v) =>
+      sections.push(tsec("videos", t("trailers"), rowWrap(el("div", { class: "d-vids", "data-strip": "" }, trailers.map((v) =>
         el("button", { class: "vid-card", type: "button", onclick: () => trailerModal(v.key) },
           el("img", { src: `https://i.ytimg.com/vi/${encodeURIComponent(v.key)}/hqdefault.jpg`, alt: "", loading: "lazy" }),
-          el("span", { class: "play", html: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' }),
-          el("span", { class: "vt", dir: "auto", text: v.name || t("trailer") }))))));
+          el("span", { class: "play", html: PLAY }),
+          el("span", { class: "vt", dir: "auto", text: v.name || t("trailer") })))))));
     }
-    if (r && r.cast && r.cast.length) {
-      parts.push(section(t("cast"), el("div", { class: "d-people" }, r.cast.slice(0, 30).map((c) =>
-        el(c.id ? "a" : "div", { class: "pc", href: c.id ? `/person.html?id=${c.id}` : null },
-          img(c.photo, c.name), el("b", { text: c.name, dir: "auto" }), c.character ? el("span", { dir: "auto", text: c.character }) : null)))));
-    }
-    if (r) {
+    if (r && ((r.cast && r.cast.length) || (r.directors || []).length || (r.writers || []).length)) {
       const crew = [["directors", r.directors], ["writers", r.writers], ["producers", (r.producers || []).slice(0, 6)]].filter(([, l]) => l && l.length);
-      if (crew.length) parts.push(section(t("crew"), el("div", { class: "d-crew" }, crew.map(([k, l]) =>
-        el("div", {}, el("b", { text: t(k) }), el("div", {}, l.map((p, i) => [i ? "، " : null, p.id ? el("a", { href: `/person.html?id=${p.id}`, text: p.name, dir: "auto" }) : el("span", { text: p.name, dir: "auto" })])))))));
+      sections.push(tsec("cast", t("castCrew"),
+        r.cast && r.cast.length ? rowWrap(el("div", { class: "d-people", "data-strip": "" }, r.cast.slice(0, 30).map((c) =>
+          el(c.id ? "a" : "div", { class: "pc", href: c.id ? `/person.html?id=${c.id}` : null },
+            img(c.photo, c.name), el("b", { text: c.name, dir: "auto" }), c.character ? el("span", { dir: "auto", text: c.character }) : null)))) : null,
+        crew.length ? el("div", { class: "d-crew" }, crew.map(([k, l]) =>
+          el("div", {}, el("b", { text: t(k) }), el("div", {}, l.map((p, i) => [i ? (en ? ", " : "، ") : null, p.id ? el("a", { href: `/person.html?id=${p.id}`, text: p.name, dir: "auto" }) : el("span", { text: p.name, dir: "auto" })]))))) : null));
     }
-    if (type === "series" && r && r.seasons && r.seasons.length) {
-      const box = el("div", { class: "d-seasons" });
-      for (const s of r.seasons) {
-        const eps = (r.episodes && r.episodes[s.number]) || [];
-        box.append(el("details", {},
-          el("summary", {}, el("b", { text: s.name || t("season", s.number), dir: "auto" }), el("span", { text: [s.episodeCount ? t("eps", s.episodeCount) : null, s.airDate].filter(Boolean).join(" · ") })),
-          s.overview ? el("p", { class: "d-note", dir: "auto", text: s.overview }) : null,
-          eps.length ? el("ol", { class: "d-eps" }, eps.map((e) => el("li", {},
-            el("div", { class: "eh" }, el("b", { dir: "auto", text: `${e.e}. ${e.name || t("episode", e.e)}` }), el("span", { text: [e.airDate, e.rating ? `★ ${e.rating}` : null].filter(Boolean).join(" · ") })),
-            e.overview ? el("p", { dir: "auto", text: e.overview }) : null))) : el("p", { class: "d-note", text: t("noEps") })));
-      }
-      parts.push(section(t("seasons"), box));
-    }
+    const extra = [];
     if (r && r.collection && r.collection.name) {
-      parts.push(el("a", { class: "d-col", href: `https://www.themoviedb.org/collection/${r.collection.id}`, target: "_blank", rel: "noopener", style: bg ? `background-image:url("${String(bg).replace(/"/g, "%22")}")` : null },
+      extra.push(el("a", { class: "d-col", href: `https://www.themoviedb.org/collection/${r.collection.id}`, target: "_blank", rel: "noopener", style: bg ? `background-image:url("${String(bg).replace(/"/g, "%22")}")` : null },
         el("span", { class: "kicker", text: t("collection") }), el("b", { dir: "auto", text: t("collectionOf", r.collection.name) })));
     }
     const simBox = el("div", { class: "strip", id: "similar" });
-    const simSec = section(t("similar", type), simBox);
+    const simSec = tsec("more", t("similar", type), rowWrap(simBox));
     simSec.hidden = true;
-    parts.push(simSec);
+    sections.push(simSec);
     if (r) {
       const fact = (k, v) => (v === null || v === undefined || v === "" ? null : el("div", { class: "fact" }, el("b", { text: t(k) }), el("span", { dir: "auto", text: String(v) })));
       const money = (n) => (Number.isFinite(n) && n > 0 ? `$${nf.format(n)}` : null);
       const facts = [
         fact("status", en ? r.status : r.statusAr),
-        fact(type === "movie" ? "released" : "firstAir", r.released),
-        type === "series" ? fact("lastAir", r.lastAirDate) : null,
-        type === "series" && r.numberOfSeasons ? fact("seasonsCount", `${r.numberOfSeasons} / ${r.numberOfEpisodes ?? "?"}`) : null,
-        fact("countries", (r.countries || []).join("، ")),
+        fact(type === "movie" ? "released" : "firstAir", fmtDate(r.released)),
+        type === "series" ? fact("lastAir", fmtDate(r.lastAirDate)) : null,
+        type === "series" && r.numberOfSeasons ? fact("seasonsCount", [t("nSeasons", r.numberOfSeasons), r.numberOfEpisodes ? t("eps", r.numberOfEpisodes) : null].filter(Boolean).join("  ·  ")) : null,
+        fact("runtimeK", runtime),
+        fact("countries", (r.countries || []).join(en ? ", " : "، ")),
         fact("language", r.originalLanguage),
         fact("age", r.certification),
         type === "movie" ? fact("budget", money(r.money && r.money.budget)) : null,
         type === "movie" ? fact("revenue", money(r.money && r.money.revenue)) : null,
-        fact("companies", (r.companies || []).map((c) => c.name).join("، ")),
-        type === "series" ? fact("networks", (r.networks || []).map((n) => n.name).join("، ")) : null,
-        fact("awards", r.awards),
+        fact("companies", (r.companies || []).map((c) => c.name).join(en ? ", " : "، ")),
+        type === "series" ? fact("networks", (r.networks || []).map((n) => n.name).join(en ? ", " : "، ")) : null,
       ].filter(Boolean);
-      parts.push(section(t("info"), el("div", { class: "facts" }, facts)));
       const links = [
         r.sources && r.sources.imdb ? ["IMDb", r.sources.imdb] : null,
         r.sources && r.sources.tmdb ? ["TMDB", r.sources.tmdb] : null,
         r.pages && r.pages.homepage ? [t("homepage"), r.pages.homepage] : null,
         r.pages && r.pages.wikidata ? [t("wiki"), `https://www.wikidata.org/wiki/Special:GoToLinkedPage/${en ? "enwiki" : "arwiki"}/${r.pages.wikidata}`] : null,
       ].filter(Boolean);
-      if (links.length) parts.push(el("div", { class: "d-links" }, links.map(([n, u]) => el("a", { class: "btn sm", href: u, target: "_blank", rel: "noopener", text: n }))));
-    } else if (enr.enabled) {
-      parts.push(el("p", { class: "d-note", text: t("noEnrich") }));
+      sections.push(tsec("details", t("info"), el("div", { class: "facts" }, facts),
+        links.length ? el("div", { class: "d-links" }, links.map(([n, u]) => el("a", { class: "btn sm", href: u, target: "_blank", rel: "noopener", text: n }))) : null));
     }
-    parts.push(el("p", { class: "d-credit", text: t("credit") }));
-    root.replaceChildren(...parts);
-    loadSimilar(simSec, simBox);
+    const parts = [];
+    if (!r && enr.enabled) parts.push(el("p", { class: "d-note", text: t("noEnrich") }));
+    const nav = tabs(sections.filter((s) => s !== simSec));
+    const body = el("div", { class: "wrap" }, sections.slice(0, sections.indexOf(simSec)), extra, sections.slice(sections.indexOf(simSec)), parts, el("p", { class: "d-credit", text: t("credit") }));
+    root.replaceChildren(nav, body);
+    root.querySelectorAll(".t-sec").forEach((s) => S.arrows(s));
+    loadSimilar(simSec, simBox, nav, sections);
   }
   let similar = null;
-  function loadSimilar(sec, box) {
-    const show = (metas) => { if (!metas.length) return; box.replaceChildren(...metas.map((m) => S.poster(m))); sec.hidden = false; };
+  function loadSimilar(sec, box, nav, sections) {
+    const show = (metas) => {
+      if (!metas.length) return;
+      box.replaceChildren(...metas.map((m) => S.poster(m)));
+      sec.hidden = false;
+      nav.replaceWith(tabs(sections));
+      S.arrows(sec);
+    };
     if (similar) return show(similar);
     S.catalog(type, "cbx-similar", `similar=${id}`).then((metas) => { similar = metas.slice(0, 20); show(similar); }).catch(() => {});
   }
