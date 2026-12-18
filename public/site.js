@@ -12,14 +12,14 @@ window.CBXSite = (() => {
   const TEXT = {
     ar: {
       navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English",
-      footAbout: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio.", footData: "البيانات من TMDB وIMDb.", menu: "القائمة",
+      footAbout: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio.", footData: "البيانات من TMDB وIMDb.", menu: "القائمة", scrollPrev: "السابق", scrollNext: "التالي",
       copied: "تم نسخ الرابط.", opening: "جاري فتح Nuvio...",
       movie: "فيلم", series: "مسلسل",
       openNuvio: "افتح في Nuvio", details: "التفاصيل الكاملة", imdb: "IMDb", close: "إغلاق",
     },
     en: {
       navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install", navSearch: "Search", navStatus: "Status", getApp: "Install", langSwitch: "عربي",
-      footAbout: "CinemaBox movies and series library for Nuvio.", footData: "Data from TMDB and IMDb.", menu: "Menu",
+      footAbout: "CinemaBox movies and series library for Nuvio.", footData: "Data from TMDB and IMDb.", menu: "Menu", scrollPrev: "Previous", scrollNext: "Next",
       copied: "Link copied.", opening: "Opening Nuvio...",
       movie: "Movie", series: "Series",
       openNuvio: "Open in Nuvio", details: "Full details", imdb: "IMDb", close: "Close",
@@ -277,6 +277,33 @@ window.CBXSite = (() => {
     return b;
   }
 
+  // Row scroll buttons (3.46.0) on the sides of a row (mouse users; touch swipes).
+  function arrows(sec, labels = {}) {
+    const strip = sec.querySelector(".strip, [data-strip]");
+    if (!strip || sec.querySelector(".s-arrow")) return;
+    const wrap = strip.parentElement.classList.contains("strip-wrap") ? strip.parentElement : null;
+    if (!wrap) return;
+    const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+    const go = (dir) => strip.scrollBy({ left: dir * strip.clientWidth * 0.85, behavior: "smooth" });
+    const l = el("button", { type: "button", class: "s-arrow s-left", "aria-label": labels.left || t("scrollPrev"), html: icon("m15 6-6 6 6 6"), onclick: () => go(-1) });
+    const r = el("button", { type: "button", class: "s-arrow s-right", "aria-label": labels.right || t("scrollNext"), html: icon("m9 6 6 6-6 6"), onclick: () => go(1) });
+    const paint = () => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      const x = Math.abs(strip.scrollLeft);
+      // RTL rows scroll to negative offsets: "start" is the right side.
+      const rtl = getComputedStyle(strip).direction === "rtl";
+      const atStart = x < 4;
+      const atEnd = x > max - 4;
+      l.hidden = rtl ? atEnd : atStart;
+      r.hidden = rtl ? atStart : atEnd;
+    };
+    strip.addEventListener("scroll", paint, { passive: true });
+    addEventListener("resize", paint);
+    wrap.append(l, r);
+    requestAnimationFrame(paint);
+    setTimeout(paint, 600);
+  }
+
   // "فاجئني": a random well rated title of the library.
   const SURPRISE_ROWS = [["movie", "cbx-top-imdb-movies"], ["movie", "cbx-top-imdb-series"], ["movie", "trending-movies"], ["movie", "cbx-new-movies"]];
   async function surprise() {
@@ -347,5 +374,5 @@ window.CBXSite = (() => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply, { once: true });
   else setTimeout(apply, 0);
 
-  return { t, add, el, onLang, get lang() { return lang; }, setLang, toast, config, saveConfig, settings, hidden, prefix, manifestUrl, deep, copyText, install, poster, details, catalog, origin: ORIGIN, params, my, myButton, surprise, store };
+  return { t, add, el, onLang, get lang() { return lang; }, setLang, toast, config, saveConfig, settings, hidden, prefix, manifestUrl, deep, copyText, install, poster, details, catalog, arrows, origin: ORIGIN, params, my, myButton, surprise, store };
 })();
