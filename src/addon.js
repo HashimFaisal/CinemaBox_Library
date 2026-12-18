@@ -106,7 +106,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
         if (options.length) extra.push({ name: "genre", isRequired: true, options });
         extra.push({ name: "skip", isRequired: false });
       }
-      return { type: c.type, id: c.id, name: c.name, extra, ...(hiddenNuvioHomeIds.has(c.id) ? { showInHome: false } : {}) };
+      return { type: c.type, id: c.id, name: c.name, extra, ...(hiddenNuvioHomeIds.has(c.id) || c.showInHome === false ? { showInHome: false } : {}) };
     }).filter((c) => {
       const genre = c.extra.find((e) => e.name === "genre");
       return !genre || genre.options.length > 0;

@@ -75,18 +75,11 @@ test("only Popular Movies and Popular Series expose the official search extra", 
   ]);
 });
 
-test("Nuvio Home row order follows user configuration", () => {
-  const config = { order: ["popular-series", "trending-movies"], hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
+test("home row order follows user configuration; Nuvio shelves stay in Discover", () => {
+  const config = { order: ["horror-movies", "series-arabic"], hidden: ["latest-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
   const manifest = buildManifest("https://example.test", { imdb: true, config });
-  const rows = manifest.catalogs.filter((c) => expectedIds.includes(c.id));
-  assert.deepEqual(rows.slice(0, 2).map((c) => c.id), ["popular-series", "trending-movies"]);
-  const hidden = rows.find((c) => c.id === "popular-movies");
-  assert.equal(hidden.showInHome, false);
-});
-
-test("Nuvio shelves can be hidden from Home without losing their Discover catalog", () => {
-  const config = { order: null, hidden: ["popular-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
-  const manifest = buildManifest("https://example.test", { imdb: true, config });
+  assert.deepEqual(manifest.catalogs.slice(0, 2).map((c) => c.id), ["cbx-horror-movies", "cbx-series-arabic"]);
+  assert.equal(manifest.catalogs.some((c) => c.id === "cbx-latest-movies"), false);
   const popular = manifest.catalogs.filter((c) => c.id === "popular-movies");
   assert.equal(popular.length, 1);
   assert.equal(popular[0].showInHome, false);
@@ -94,13 +87,13 @@ test("Nuvio shelves can be hidden from Home without losing their Discover catalo
   assert.ok(popular[0].extra.some((e) => e.name === "genre"));
 });
 
-test("Nuvio catalog manifest is versioned and every official shelf is eligible for Home", () => {
+test("Nuvio catalog manifest is versioned; TMDB shelves are Discover only (3.45.0)", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.44.0");
+  assert.equal(ADDON_VERSION, "3.45.0");
   assert.equal(DATA_VERSION, "3.20.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
-    assert.notEqual(row.showInHome, false, row.id);
+    assert.equal(row.showInHome, false, row.id);
   }
 });
 
