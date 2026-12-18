@@ -61,15 +61,22 @@ export function providerIds(results) {
   return out;
 }
 
-// hits: [{ t: "m"|"s", cbx, pop }] -> items, most popular first, no repeats.
-export function rankItems(hits, max = PROVIDER_MAX) {
+// hits: [{ t: "m"|"s", cbx, pop, date? }] -> items, most popular first, no repeats.
+// newest: the max most popular titles are kept, then shown newest release
+// date first (3.45.1: streaming rows; undated titles last, by popularity).
+export function rankItems(hits, max = PROVIDER_MAX, { newest = false } = {}) {
   const best = new Map();
   for (const h of hits) {
     const k = `${h.t}${h.cbx}`;
     const pop = Number(h.pop) || 0;
-    if (!best.has(k) || best.get(k).pop < pop) best.set(k, { t: h.t, cbx: Number(h.cbx), pop });
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(h.date || "")) ? String(h.date) : "";
+    const old = best.get(k);
+    if (!old || old.pop < pop) best.set(k, { t: h.t, cbx: Number(h.cbx), pop, date: date || old?.date || "" });
+    else if (!old.date && date) old.date = date;
   }
-  return [...best.values()].sort((a, b) => b.pop - a.pop || a.cbx - b.cbx).slice(0, max).map((h) => [h.t, h.cbx]);
+  let kept = [...best.values()].sort((a, b) => b.pop - a.pop || a.cbx - b.cbx).slice(0, max);
+  if (newest) kept = kept.map((h, i) => ({ ...h, i })).sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : a.i - b.i));
+  return kept.map((h) => [h.t, h.cbx]);
 }
 
 let assets = null;

@@ -59,7 +59,7 @@ export async function serviceHits(tmdb, kind, ids, region, map, pages = PAGES) {
     const results = Array.isArray(body?.results) ? body.results : [];
     for (const r of results) {
       const cbx = map.get(Number(r.id));
-      if (cbx) hits.push({ t: kind === "movie" ? "m" : "s", cbx, pop: Number(r.popularity) || 0 });
+      if (cbx) hits.push({ t: kind === "movie" ? "m" : "s", cbx, pop: Number(r.popularity) || 0, date: String(r.release_date || r.first_air_date || "") });
     }
     if (!results.length || page >= Number(body?.total_pages || 0)) break;
   }
@@ -114,7 +114,7 @@ async function main() {
       }
       console.log(`${p.key}: no title in ${PROVIDER_REGIONS.join("/")}, ${hits.length} from ${PROVIDER_FALLBACK_REGION}`);
     }
-    const items = rankItems(hits, PROVIDER_MAX);
+    const items = rankItems(hits, PROVIDER_MAX, { newest: true });
     fs.writeFileSync(path.join(TMP, `${p.key}.json`), JSON.stringify({ built: info.built, regions: PROVIDER_REGIONS, items }));
     info.rows[p.key] = items.length;
     console.log(`${p.key}: ${items.length} CinemaBox titles`);

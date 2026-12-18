@@ -20,7 +20,7 @@ const sourcesOf = (c) => (c.kind === "mixed" ? c.sources : c.kind === "list" ? [
 test("home layout: new, horror, popular and streaming, then every origin, world sections, family and TV", () => {
   const ids = HOME_CATALOGS.map((c) => c.id);
   assert.deepEqual(ids.slice(0, 13), [
-    "cbx-new-movies", "cbx-latest-movies", "cbx-latest-series", "cbx-horror-movies", "cbx-horror-series",
+    "cbx-new-movies", "cbx-latest-movies", "cbx-latest-series", "cbx-world-movie-horror", "cbx-world-series-horror",
     "popular-movies", "cbx-on-netflix", "cbx-on-shahid", "cbx-on-osn", "cbx-on-disney", "cbx-on-prime", "cbx-on-apple", "cbx-on-starz",
   ]);
   assert.equal(new Set(ids).size, ids.length, "no row twice");
@@ -44,8 +44,8 @@ test("every CinemaBox category has exactly one home row (each title one section)
 test("world sections: one home row each; the world horror sections are the horror rows", () => {
   for (const type of ["movie", "series"]) {
     for (const s of WORLD_SECTIONS[type]) {
-      const on = HOME_CATALOGS.some((c) => c.id === worldRowId(type, s.key));
-      assert.equal(on, s.key !== "horror", `${type} ${s.key}`);
+      const on = HOME_CATALOGS.filter((c) => c.id === worldRowId(type, s.key));
+      assert.equal(on.length, 1, `${type} ${s.key}`);
     }
     const browse = DISCOVER_CATALOGS.find((c) => c.id === `cbx-browse-${type === "movie" ? "movies" : "series"}-world`);
     assert.equal(discoverOptions(browse.id).length, WORLD_SECTIONS[type].length);
@@ -60,13 +60,15 @@ test("new rows: newly added movies and horror movies / series", () => {
   assert.equal(added.params.newest, true, "shown newest release first");
   // Horror rows: foreign horror only (world categories 25 / 33), not Arabic,
   // Indian, Turkish or Asian horror.
-  for (const [id, type] of [["cbx-horror-movies", "movie"], ["cbx-horror-series", "series"]]) {
+  for (const [id, type] of [["cbx-world-movie-horror", "movie"], ["cbx-world-series-horror", "series"]]) {
     const row = byId.get(id);
     assert.equal(row.type, type);
     assert.equal(row.kind, "provider");
     assert.equal(row.key, worldAssetKey(type, "horror"));
     assert.equal(row.params, undefined, "no library-wide genre list");
+    assert.ok(/رعب/.test(row.name), row.name);
   }
+  assert.equal(HOME_CATALOGS.some((c) => /^cbx-horror-/.test(c.id)), false);
   // Category rows have no sort: newest release date first (catindex.js).
   for (const c of HOME_CATALOGS) if (c.kind === "list" && c.id !== "cbx-new-movies") assert.equal(c.params.sort, undefined, c.id);
 });

@@ -78,9 +78,9 @@ test("only Popular Movies and Popular Series expose the official search extra", 
 });
 
 test("home row order follows user configuration; Nuvio shelves stay in Discover", () => {
-  const config = { order: ["horror-movies", "series-arabic"], hidden: ["latest-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
+  const config = { order: ["world-movie-horror", "series-arabic"], hidden: ["latest-movies"], rowSearch: true, genreFilter: true, lists: [], lang: "ar", myList: [] };
   const manifest = buildManifest("https://example.test", { imdb: true, config });
-  assert.deepEqual(manifest.catalogs.slice(0, 2).map((c) => c.id), ["cbx-horror-movies", "cbx-series-arabic"]);
+  assert.deepEqual(manifest.catalogs.slice(0, 2).map((c) => c.id), ["cbx-world-movie-horror", "cbx-series-arabic"]);
   assert.equal(manifest.catalogs.some((c) => c.id === "cbx-latest-movies"), false);
   const popular = manifest.catalogs.filter((c) => c.id === "popular-series");
   assert.equal(popular.length, 1);
@@ -91,7 +91,7 @@ test("home row order follows user configuration; Nuvio shelves stay in Discover"
 
 test("Nuvio catalog manifest is versioned; only Popular Movies of the TMDB shelves is on Home (3.45.1)", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.45.1");
+  assert.equal(ADDON_VERSION, "3.45.2");
   assert.equal(DATA_VERSION, "3.20.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
