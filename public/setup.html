@@ -333,12 +333,12 @@
   // Presets: rows listed first, in this order; the rest follow by default order.
   const PRESETS = [
     { key: "presetDefault", order: [], hide: [] },
-    { key: "presetArabic", order: ["tonight", "on-shahid", "series-arabic", "ramadan", "movies-arabic", "arabic-comedy", "on-netflix", "trending"], hide: [] },
-    { key: "presetForeign", order: ["tonight", "on-netflix", "world-movie-action", "world-series-crime", "world-movie-scifi", "world-series-drama", "top-imdb-movies", "top-imdb-series", "trending"], hide: [] },
-    { key: "presetFamily", order: ["tonight", "cartoon", "movies-animation", "anime", "on-netflix", "on-shahid"], hide: ["world-movie-horror", "world-series-horror", "world-movie-thriller", "world-series-thriller"] },
-    { key: "presetMinimal", keep: ["tonight", "on-netflix", "on-shahid", "trending", "recently-added", "latest-movies", "latest-series", "new-episodes"] },
+    { key: "presetArabic", order: ["new-movies", "on-shahid", "series-arabic", "ramadan", "movies-arabic", "series-turkish", "movies-turkish", "on-osn"], hide: [] },
+    { key: "presetForeign", order: ["new-movies", "latest-movies", "latest-series", "on-netflix", "world-movie-action", "world-series-crime", "world-movie-scifi", "world-series-drama", "world-movie-horror", "world-series-horror", "popular-movies"], hide: [] },
+    { key: "presetFamily", order: ["cartoon", "movies-animation", "anime", "on-netflix", "on-shahid"], hide: ["world-movie-horror", "world-series-horror", "world-movie-thriller", "world-series-thriller"] },
+    { key: "presetMinimal", keep: ["new-movies", "latest-movies", "latest-series", "world-movie-horror", "world-series-horror", "popular-movies", "on-netflix", "on-shahid"] },
   ];
-  const NEW_ROWS = new Set(["tonight"]);
+  const NEW_ROWS = new Set(["new-movies", "world-movie-horror", "world-series-horror"]);
 
   const params = new URLSearchParams(location.search);
   const SITE = window.CBXSite;

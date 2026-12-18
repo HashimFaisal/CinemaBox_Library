@@ -278,7 +278,7 @@ window.CBXSite = (() => {
   }
 
   // "فاجئني": a random well rated title of the library.
-  const SURPRISE_ROWS = [["movie", "cbx-top-imdb-movies"], ["series", "cbx-top-imdb-series"], ["movie", "cbx-trending"], ["movie", "cbx-latest-movies"]];
+  const SURPRISE_ROWS = [["movie", "cbx-top-imdb-movies"], ["movie", "cbx-top-imdb-series"], ["movie", "trending-movies"], ["movie", "cbx-new-movies"]];
   async function surprise() {
     toast(t("surpriseWait"));
     for (let tries = 0; tries < 3; tries++) {

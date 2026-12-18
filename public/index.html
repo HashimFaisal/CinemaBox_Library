@@ -13,8 +13,9 @@
 <link rel="stylesheet" href="/home.css">
 </head>
 <body>
-<section class="h-hero" id="hero">
-  <div class="h-bg" id="heroBg"></div>
+<section class="h-hero" id="hero" aria-roledescription="carousel" aria-label="">
+  <div class="h-bg" id="heroBgA"></div>
+  <div class="h-bg" id="heroBgB"></div>
   <div class="wrap h-body">
     <div id="heroInfo" class="h-info">
       <span class="kicker" data-t="forNuvio"></span>
@@ -24,10 +25,25 @@
     <div class="cta" id="heroCta">
       <a class="btn white lg" href="/browse" id="heroMore"><span data-t="browseAll"></span></a>
     </div>
+    <div class="h-ctrl" id="heroCtrl" hidden>
+      <button class="h-arrow" type="button" id="heroPrev" data-title="prev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+      <div class="h-dots" id="heroDots" role="tablist"></div>
+      <button class="h-arrow" type="button" id="heroNext" data-title="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
   </div>
 </section>
 
 <main>
+  <section class="wrap h-facts" aria-label="">
+    <div class="facts" id="facts"></div>
+    <nav class="quick" id="quick" aria-label=""></nav>
+  </section>
+
+  <section class="wrap sec row-sec top10" id="top10" hidden>
+    <div class="sec-head"><h2 data-t="top10"></h2><a href="/browse?d=trending-movies" data-t="seeAll"></a></div>
+    <div class="strip-wrap"><div class="strip t10" id="top10Strip"></div></div>
+  </section>
+
   <section class="wrap sec" id="tonight">
     <div class="tn-card">
       <div class="tn-text">
@@ -59,64 +75,163 @@
   const { el, t } = S;
   S.add({
     ar: {
-      forNuvio: "إضافة لتطبيق Nuvio", heroTitle: "كل الأفلام والمسلسلات، بالعربية، في مكان واحد", heroLead: "صفوف جاهزة: الأكثر رواجاً، Netflix، شاهد، الأعلى تقييماً على IMDb، الحلقات الجديدة، وماذا أشاهد الليلة، مع أسماء وقصص بالعربية.",
+      forNuvio: "إضافة لتطبيق Nuvio", heroTitle: "كل الأفلام والمسلسلات، بالعربية، في مكان واحد", heroLead: "أكثر من 40 ألف فيلم ومسلسل في أقسام مرتبة من الأحدث إلى الأقدم: أفلام أُضيفت حديثاً، رعب، عربي، تركي، كوري، أنمي، وما يعرض على Netflix وشاهد وOSN+ وDisney+، مع أسماء وقصص بالعربية.",
       install: "ثبّت في Nuvio", browseAll: "تصفّح المكتبة", details: "التفاصيل", openNuvio: "افتح في Nuvio", seeAll: "عرض الكل",
       tonightKicker: "جديد", tonightTitle: "ماذا أشاهد الليلة؟", tonightLead: "اختر مزاجك، ونقترح عليك عملاً أجنبياً واحداً يناسب وقتك ومن معك، مع سبب اختياره.", tonightPick: "اقتراح الليلة", tryIt: "جرّبها الآن",
       moodHappy: "أريد أن أضحك", moodSad: "مزاجي حزين", moodBored: "أشعر بالملل", moodAction: "أريد أكشن",
       readyTitle: "ثبّت CinemaBox في Nuvio", readyLead: "بضغطة واحدة من هاتفك أو التلفاز، أو خصّص صفوفك أولاً.", featured: "مميّز اليوم", oneTap: "ثبّت بضغطة واحدة", customize: "خصّص الصفوف",
+      trendingNo: (n) => `رقم ${n} في الرواج اليوم`, top10: "الأكثر رواجاً اليوم", prev: "السابق", next: "التالي", slide: (n) => `العرض ${n}`,
+      factMovies: "فيلم", factSeries: "مسلسل", factRows: "قسماً مرتباً", factLang: "بالعربية والإنجليزية", factLangSub: "أسماء وقصص",
+      quickLabel: "أقسام سريعة", topImdb: "الأعلى تقييماً على IMDb", topImdbSeries: "مسلسلات الأعلى تقييماً على IMDb", left: "تمرير لليسار", right: "تمرير لليمين",
     },
     en: {
-      forNuvio: "Add-on for Nuvio", heroTitle: "Every movie and series, in one place", heroLead: "Ready rows: Trending, Netflix, Shahid, IMDb Top Rated, new episodes and What to Watch Tonight, with Arabic or English names and stories.",
+      forNuvio: "Add-on for Nuvio", heroTitle: "Every movie and series, in one place", heroLead: "Over 40,000 movies and series in sections sorted newest first: newly added movies, horror, Arabic, Turkish, Korean, anime, and what is on Netflix, Shahid, OSN+ and Disney+, with Arabic or English names and stories.",
       install: "Install in Nuvio", browseAll: "Browse the library", details: "Details", openNuvio: "Open in Nuvio", seeAll: "See all",
       tonightKicker: "New", tonightTitle: "What to Watch Tonight?", tonightLead: "Pick your mood and we suggest one foreign title that fits your time and company, with the reason why.", tonightPick: "Tonight's pick", tryIt: "Try it now",
       moodHappy: "I want to laugh", moodSad: "Feeling sad", moodBored: "Feeling bored", moodAction: "I want action",
       readyTitle: "Install CinemaBox in Nuvio", readyLead: "One tap from your phone or TV, or customize your rows first.", featured: "Featured today", oneTap: "Install in one tap", customize: "Customize rows",
+      trendingNo: (n) => `#${n} trending today`, top10: "Top 10 Today", prev: "Previous", next: "Next", slide: (n) => `Slide ${n}`,
+      factMovies: "movies", factSeries: "series", factRows: "sorted sections", factLang: "Arabic & English", factLangSub: "names and stories",
+      quickLabel: "Quick sections", topImdb: "IMDb Top Rated", topImdbSeries: "IMDb Top Rated Series", left: "Scroll left", right: "Scroll right",
     },
   });
 
-  const ROWS = ["trending", "on-netflix", "on-shahid", "top-imdb-movies", "top-imdb-series", "latest-movies", "latest-series", "new-episodes"];
+  // Library size (3.46.0, CinemaBox counts of December 2026), rounded down.
+  const FACTS = [["24,000+", "factMovies"], ["17,000+", "factSeries"], ["50+", "factRows"], [null, "factLang", "factLangSub"]];
+  // Quick sections: one tap to the busiest rows of the library.
+  const QUICK = [
+    ["new-movies", "أُضيف حديثاً", "Just added"], ["world-movie-horror", "أفلام رعب", "Horror movies"], ["world-series-horror", "مسلسلات رعب", "Horror series"],
+    ["series-arabic", "مسلسلات عربية", "Arabic series"], ["ramadan", "رمضان", "Ramadan"], ["movies-arabic", "أفلام عربية", "Arabic movies"],
+    ["series-turkish", "تركي", "Turkish"], ["series-asian", "كوري وآسيوي", "Korean & Asian"], ["movies-indian", "هندي", "Indian"],
+    ["world-movie-action", "أكشن", "Action"], ["world-movie-comedy", "كوميدي", "Comedy"], ["anime", "أنمي", "Anime"],
+    ["cartoon", "كرتون", "Cartoons"], ["documentaries", "وثائقيات", "Documentaries"], ["on-netflix", "Netflix", "Netflix"], ["on-shahid", "شاهد", "Shahid"],
+  ];
+  // Website-only rows (not in the app home): placed after the streaming rows.
+  const EXTRA = [{ id: "top-imdb-movies", catalogId: "cbx-top-imdb-movies", type: "movie", key: "topImdb", after: "on-starz" }];
+
   let homerows = [];
-  let featured = null;
+  let slides = [];
+  let current = 0;
+  let timer = null;
+  const SLIDE_MS = 8000;
+
+  const idOf = (m) => [m.cinemaboxId, m.id].map(String).find((v) => /^cbx_\d+$/.test(v)) || [m.imdb_id, m.id].map(String).find((v) => /^tt\d+$/.test(v)) || m.id;
+  const typeOf = (m) => (m.type === "series" ? "series" : "movie");
+  const hrefOf = (m) => `/title.html?type=${typeOf(m)}&id=${encodeURIComponent(idOf(m))}`;
+  const rowName = (r) => (r.key ? t(r.key) : S.lang === "en" ? r.nameEn || r.name : r.name);
+  const catalogOf = (r) => r.catalogId || (r.kind ? `cbx-${r.id}` : r.id);
 
   function renderMoods() {
     const moods = [["happy", "moodHappy"], ["sad", "moodSad"], ["bored", "moodBored"], ["action", "moodAction"]];
     document.getElementById("moods").replaceChildren(...moods.map(([m, k]) => el("a", { class: "chipbtn", href: `/tonight?mood=${m}`, text: t(k) })));
   }
+  function renderFacts() {
+    document.getElementById("facts").replaceChildren(...FACTS.map(([n, k, sub]) => el("div", { class: "fact" },
+      el("b", { text: n || t(k) }), el("span", { text: n ? t(k) : t(sub) }))));
+    const quick = document.getElementById("quick");
+    quick.setAttribute("aria-label", t("quickLabel"));
+    const off = new Set(S.hidden());
+    quick.replaceChildren(...QUICK.filter(([id]) => !off.has(id)).map(([id, ar, en]) => el("a", { class: "qk", href: `/browse?row=${id}`, text: S.lang === "en" ? en : ar })));
+  }
 
-  // Hero (3.33.0): one featured title of the day, no carousel.
-  function showFeatured() {
-    const m = featured;
-    if (!m) return;
-    const type = m.type === "series" ? "series" : "movie";
-    const id = [m.cinemaboxId, m.id].map(String).find((v) => /^cbx_\d+$/.test(v)) || [m.imdb_id, m.id].map(String).find((v) => /^tt\d+$/.test(v)) || m.id;
+  // Hero (3.46.0): a spotlight of today's most watched titles, like Netflix
+  // and Disney+: one slide every 8 s, arrows, dots, swipe and keyboard.
+  function slideInfo(m, i) {
+    const type = typeOf(m);
     const genres = Array.isArray(m.genres) ? m.genres.slice(0, 2) : [];
-    document.getElementById("heroInfo").replaceChildren(
-      el("span", { class: "kicker", text: t("featured") }),
-      m.logo && !/albox|cinemabox/i.test(m.logo) ? el("img", { class: "h-logo", src: m.logo, alt: m.name || "" }) : el("h1", { dir: "auto", text: m.name || "" }),
+    const logo = m.logo && !/albox|cinemabox/i.test(m.logo) ? m.logo : null;
+    return [
+      el("span", { class: "kicker h-rank", text: t("trendingNo", i + 1) }),
+      logo ? el("img", { class: "h-logo", src: logo, alt: m.name || "", onerror: (e) => e.target.replaceWith(el("h1", { dir: "auto", text: m.name || "" })) }) : el("h1", { dir: "auto", text: m.name || "" }),
       el("div", { class: "h-meta" },
-        el("span", { text: t(type) }),
+        el("span", { class: "h-type", text: t(type) }),
         m.imdbRating && Number(m.imdbRating) > 0 ? el("span", { class: "h-imdb" }, el("b", { text: "IMDb" }), String(m.imdbRating)) : null,
         m.releaseInfo ? el("span", { text: String(m.releaseInfo) }) : null,
         genres.length ? el("span", { text: genres.join(" · ") }) : null),
-      el("p", { class: "lead", dir: "auto", text: String(m.description || "").slice(0, 260) }));
-    const href = `/title.html?type=${type}&id=${encodeURIComponent(id)}`;
+      el("p", { class: "lead", dir: "auto", text: String(m.description || "").slice(0, 300) }),
+    ];
+  }
+  function show(i, user = false) {
+    if (!slides.length) return;
+    current = (i + slides.length) % slides.length;
+    const m = slides[current];
+    const a = document.getElementById("heroBgA");
+    const b = document.getElementById("heroBgB");
+    const [front, back] = a.classList.contains("in") ? [b, a] : [a, b];
+    const pic = new Image();
+    pic.onload = () => {
+      if (slides[current] !== m) return;
+      front.style.backgroundImage = `url("${String(m.background).replace(/"/g, "%22")}")`;
+      front.classList.add("in");
+      back.classList.remove("in");
+    };
+    pic.src = m.background;
+    const info = document.getElementById("heroInfo");
+    info.classList.remove("swap");
+    void info.offsetWidth;
+    info.replaceChildren(...slideInfo(m, current));
+    info.classList.add("swap");
+    const type = typeOf(m);
     const play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     document.getElementById("heroCta").replaceChildren(
-      el("a", { class: "btn white lg", href, html: play }, el("span", { text: t("details") })),
-      S.myButton({ type, id, name: m.name || "", poster: m.poster || null, year: m.releaseInfo || null, rating: m.imdbRating || null, genres }, { big: true }));
-    for (const b of document.querySelectorAll("#heroCta .my-big")) b.classList.add("lg");
+      el("a", { class: "btn white lg", href: hrefOf(m), html: play }, el("span", { text: t("details") })),
+      S.myButton({ type, id: idOf(m), name: m.name || "", poster: m.poster || null, year: m.releaseInfo || null, rating: m.imdbRating || null, genres: Array.isArray(m.genres) ? m.genres.slice(0, 3) : [] }, { big: true }));
+    for (const btn of document.querySelectorAll("#heroCta .my-big")) btn.classList.add("lg");
+    const dots = document.getElementById("heroDots");
+    [...dots.children].forEach((d, k) => { d.classList.toggle("on", k === current); d.setAttribute("aria-selected", String(k === current)); });
+    // Preload the next background.
+    const next = slides[(current + 1) % slides.length];
+    if (next) new Image().src = next.background;
+    restart(user);
+  }
+  function restart() {
+    clearTimeout(timer);
+    const dots = document.getElementById("heroDots");
+    for (const d of dots.children) d.style.removeProperty("--run");
+    const on = dots.children[current];
+    if (on) { on.classList.remove("run"); void on.offsetWidth; on.classList.add("run"); }
+    if (slides.length > 1 && !document.hidden && !paused) timer = setTimeout(() => show(current + 1), SLIDE_MS);
+  }
+  let paused = false;
+  function pause(v) {
+    paused = v;
+    document.getElementById("hero").classList.toggle("paused", v);
+    if (v) clearTimeout(timer); else restart();
+  }
+  function heroDots() {
+    const dots = document.getElementById("heroDots");
+    dots.replaceChildren(...slides.map((_, k) => el("button", { type: "button", class: "h-dot", role: "tab", "aria-label": t("slide", k + 1), onclick: () => show(k, true) }, el("i"))));
   }
   async function loadHero() {
-    let pool = [];
-    try { pool = (await S.catalog("movie", "cbx-trending")).filter((m) => m.background && m.name && m.description); } catch {}
+    // In the page's language (names and stories in English with "en").
+    const get = (type, id) => fetch(`${S.origin}${S.prefix(S.lang)}/catalog/${type}/${id}.json`).then((r) => (r.ok ? r.json() : null)).then((b) => (Array.isArray(b && b.metas) ? b.metas : [])).catch(() => []);
+    const lang = S.lang;
+    const [movies, series] = await Promise.all([get("movie", "trending-movies"), get("series", "trending-series")]);
+    if (lang !== S.lang) return;
+    const ok = (m) => m && m.background && m.name && m.description;
+    const mv = movies.filter(ok);
+    const sr = series.filter(ok);
+    renderTop10(movies.filter((m) => m && m.poster).slice(0, 10));
+    // Five movies and three series, interleaved.
+    const pool = [];
+    for (let i = 0; pool.length < 8 && (i < mv.length || i < sr.length); i++) {
+      if (mv[i] && pool.filter((x) => x.type !== "series").length < 5) pool.push(mv[i]);
+      if (i % 2 === 1 && sr[(i - 1) / 2] && pool.filter((x) => x.type === "series").length < 3) pool.push(sr[(i - 1) / 2]);
+    }
     if (!pool.length) return;
-    const day = Math.floor(Date.now() / 86400000);
-    featured = pool.slice(0, 10)[day % Math.min(10, pool.length)];
-    const bg = document.getElementById("heroBg");
-    const pic = new Image();
-    pic.onload = () => { bg.style.backgroundImage = `url("${String(featured.background).replace(/"/g, "%22")}")`; bg.classList.add("in"); };
-    pic.src = featured.background;
-    showFeatured();
+    slides = pool;
+    heroDots();
+    document.getElementById("heroCtrl").hidden = slides.length < 2;
+    show(0);
+  }
+
+  // Top 10 (3.46.0): big rank numbers beside the posters, like Netflix.
+  function renderTop10(list) {
+    if (!list.length) return;
+    const strip = document.getElementById("top10Strip");
+    strip.replaceChildren(...list.map((m, i) => el("div", { class: "t10-item" }, el("span", { class: "t10-n", "aria-hidden": "true", text: String(i + 1) }), S.poster(m))));
+    document.getElementById("top10").hidden = false;
+    arrows(document.getElementById("top10"));
   }
 
   async function loadPick() {
@@ -135,37 +250,75 @@
     } catch {}
   }
 
+  // Scroll buttons on the sides of a row (mouse users; touch swipes).
+  function arrows(sec) {
+    const strip = sec.querySelector(".strip");
+    if (!strip || sec.querySelector(".s-arrow")) return;
+    const wrap = strip.parentElement.classList.contains("strip-wrap") ? strip.parentElement : null;
+    if (!wrap) return;
+    const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+    const go = (dir) => strip.scrollBy({ left: dir * strip.clientWidth * 0.85, behavior: "smooth" });
+    const l = el("button", { type: "button", class: "s-arrow s-left", "aria-label": t("left"), html: icon("m15 6-6 6 6 6"), onclick: () => go(-1) });
+    const r = el("button", { type: "button", class: "s-arrow s-right", "aria-label": t("right"), html: icon("m9 6 6 6-6 6"), onclick: () => go(1) });
+    const paint = () => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      const x = Math.abs(strip.scrollLeft);
+      // RTL rows scroll to negative offsets: "start" is the right side.
+      const rtl = getComputedStyle(strip).direction === "rtl";
+      const atStart = x < 4;
+      const atEnd = x > max - 4;
+      l.hidden = rtl ? atEnd : atStart;
+      r.hidden = rtl ? atStart : atEnd;
+    };
+    strip.addEventListener("scroll", paint, { passive: true });
+    addEventListener("resize", paint);
+    wrap.append(l, r);
+    requestAnimationFrame(paint);
+    setTimeout(paint, 600);
+  }
+
   function rowSection(row) {
     const strip = el("div", { class: "strip" }, Array.from({ length: 8 }, () => el("div", { class: "skel" })));
     const sec = el("section", { class: "wrap sec row-sec", "data-row": row.id },
-      el("div", { class: "sec-head" }, el("h2", { text: S.lang === "en" ? row.nameEn || row.name : row.name }), el("a", { href: `/browse?row=${row.id}`, text: t("seeAll") })),
-      strip);
+      el("div", { class: "sec-head" }, el("h2", { text: rowName(row) }), el("a", { href: `/browse?row=${row.id}`, text: t("seeAll") })),
+      el("div", { class: "strip-wrap" }, strip));
     const io = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.isIntersecting)) return;
       io.disconnect();
-      S.catalog(row.type, `cbx-${row.id}`).then((metas) => {
+      S.catalog(row.type, catalogOf(row)).then((metas) => {
         if (!metas.length) return sec.remove();
         strip.replaceChildren(...metas.slice(0, 24).map((m) => S.poster(m)));
+        arrows(sec);
       }).catch(() => sec.remove());
-    }, { rootMargin: "400px" });
+    }, { rootMargin: "500px" });
     io.observe(sec);
     return sec;
   }
+  // Every row of the app home, in its order (3.46.0; the settings hide rows here too).
+  function rowList() {
+    const off = new Set(S.hidden());
+    const list = homerows.filter((r) => !off.has(r.id));
+    for (const x of EXTRA) {
+      const at = list.findIndex((r) => r.id === x.after);
+      list.splice(at < 0 ? list.length : at + 1, 0, x);
+    }
+    return list;
+  }
   function renderRows() {
     const box = document.getElementById("rows");
-    const byId = new Map(homerows.map((r) => [r.id, r]));
-    const off = new Set(S.hidden());
-    const list = ROWS.filter((id) => !off.has(id)).map((id) => byId.get(id)).filter(Boolean);
     if (!homerows.length) return;
     if (box.children.length) {
+      const byId = new Map(rowList().map((r) => [r.id, r]));
       for (const sec of box.children) {
         const r = byId.get(sec.dataset.row);
-        if (r) sec.querySelector("h2").textContent = S.lang === "en" ? r.nameEn || r.name : r.name;
+        if (r) sec.querySelector("h2").textContent = rowName(r);
         else if (sec.dataset.row === "my") sec.querySelector("h2").textContent = S.lang === "en" ? "My List" : "قائمتي";
       }
       return;
     }
-    box.replaceChildren(...[myRow(), ...list.map(rowSection)].filter(Boolean));
+    box.replaceChildren(...[myRow(), ...rowList().map(rowSection)].filter(Boolean));
+    const my = box.querySelector('[data-row="my"]');
+    if (my) arrows(my);
   }
   // "قائمتي" from this browser (3.31.0), first when not empty.
   function myRow() {
@@ -173,12 +326,40 @@
     if (!items.length) return null;
     return el("section", { class: "wrap sec row-sec", "data-row": "my" },
       el("div", { class: "sec-head" }, el("h2", { text: S.lang === "en" ? "My List" : "قائمتي" }), el("a", { href: "/mylist", text: t("seeAll") })),
-      el("div", { class: "strip" }, items.map((x) => S.poster({ id: x.id, type: x.type, name: x.name, poster: x.poster, releaseInfo: x.year, imdbRating: x.rating, genres: x.genres }))));
+      el("div", { class: "strip-wrap" }, el("div", { class: "strip" }, items.map((x) => S.poster({ id: x.id, type: x.type, name: x.name, poster: x.poster, releaseInfo: x.year, imdbRating: x.rating, genres: x.genres })))));
   }
 
+  // Hero controls.
+  const hero = document.getElementById("hero");
+  document.getElementById("heroPrev").onclick = () => show(current - 1, true);
+  document.getElementById("heroNext").onclick = () => show(current + 1, true);
+  hero.addEventListener("mouseenter", () => pause(true));
+  hero.addEventListener("mouseleave", () => pause(false));
+  hero.addEventListener("focusin", () => pause(true));
+  hero.addEventListener("focusout", (e) => { if (!hero.contains(e.relatedTarget)) pause(false); });
+  document.addEventListener("visibilitychange", () => restart());
+  let touchX = null;
+  hero.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  hero.addEventListener("touchend", (e) => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) < 50) return;
+    const rtl = document.documentElement.dir === "rtl";
+    show(current + ((dx < 0) !== rtl ? 1 : -1), true);
+  }, { passive: true });
+
   renderMoods();
+  renderFacts();
   document.getElementById("oneTap").onclick = () => S.install();
-  S.onLang(() => { renderMoods(); renderRows(); showFeatured(); });
+  S.onLang(() => {
+    renderMoods(); renderFacts(); renderRows();
+    if (slides.length) { const at = current; loadHero().then(() => show(at)); }
+    const h = document.getElementById("top10");
+    for (const b of document.querySelectorAll(".s-arrow.s-left")) b.setAttribute("aria-label", t("left"));
+    for (const b of document.querySelectorAll(".s-arrow.s-right")) b.setAttribute("aria-label", t("right"));
+    if (h) h.querySelector("h2").textContent = t("top10");
+  });
   fetch("/_cbx/homerows.json").then((r) => r.json()).then((b) => { homerows = (b && b.rows) || []; renderRows(); }).catch(() => {});
   loadHero();
   loadPick();

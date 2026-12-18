@@ -5,7 +5,7 @@
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 
-export const ADDON_VERSION = "3.45.2";
+export const ADDON_VERSION = "3.46.0";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
@@ -385,7 +385,8 @@ export const HOME_CATALOGS = [
   ...WORLD_ROWS("series").filter((r) => r.id.endsWith("-horror")),
   // Popular movies (Nuvio TMDB shelf) and the streaming services, after the
   // new rows (3.45.1).
-  NUVIO_BY_ID.get("popular-movies"),
+  // Arabic name on the home screen (3.46.0); English with the "en" setting.
+  { ...NUVIO_BY_ID.get("popular-movies"), name: "أفلام شائعة" },
   ...STREAMING.map(([label, key]) => provider(`cbx-on-${key}`, `على ${label}`, key)),
   // Arabic.
   series("cbx-series-arabic", "مسلسلات عربية", { categoryId: 34 }),
@@ -656,6 +657,17 @@ export function hiddenMarker(segment) {
     return "";
   }
 }
+
+// Rows the website still reads but the app no longer lists (3.46.0): the
+// release calendar (new and coming episodes), "Surprise me" and the website
+// home (IMDb top rated). Answered at /catalog/{type}/{id}.json, never in the
+// manifest, so the app home stays as it is.
+export const SITE_CATALOGS = [
+  provider("cbx-new-episodes", "حلقات جديدة هذا الأسبوع", "week"),
+  provider("cbx-coming-episodes", "حلقات قادمة هذا الأسبوع", "soon"),
+  provider("cbx-top-imdb-movies", "أفلام الأعلى تقييماً على IMDb", "top-movies"),
+  provider("cbx-top-imdb-series", "مسلسلات الأعلى تقييماً على IMDb", "top-series"),
+];
 
 export const SEARCH_CATALOGS = [
   // The search screen shows one flat list (smartsearch.js unifiedSearch):
