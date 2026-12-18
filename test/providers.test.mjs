@@ -13,7 +13,9 @@ test("services are found by their TMDB names", () => {
     { provider_id: 629, provider_name: "OSN+" },
     { provider_id: 1, provider_name: "Other" },
   ]);
-  assert.deepEqual(ids, { netflix: [8], shahid: [1715], osn: [629] });
+  // Disney+ is always looked up by its known TMDB id (3.45.1: the row was empty).
+  assert.deepEqual(ids, { netflix: [8], shahid: [1715], osn: [629], disney: [337] });
+  assert.deepEqual(providerIds([{ provider_id: 337, provider_name: "Disney Plus" }]).disney, [337]);
 });
 
 test("rank: most popular first, one entry per title across regions", () => {
@@ -55,8 +57,8 @@ test("rows: pages read from the static data, each item with its own type", async
   clearProviderCache();
 });
 
-test("catalogs: Netflix and Shahid on home, every service in Discover", () => {
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").filter((c) => !c.world).map((c) => c.key), ["netflix", "shahid", "week", "soon", "top-movies", "top-series"]);
+test("catalogs: every streaming service on home and in Discover", () => {
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").filter((c) => !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");

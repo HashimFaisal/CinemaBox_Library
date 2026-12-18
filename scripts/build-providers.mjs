@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTmdb, tmdbCredentials } from "../src/tmdb.js";
-import { PROVIDERS, PROVIDER_MAX, PROVIDER_REGIONS, SOON_KEY, WEEK_DAYS, WEEK_KEY, providerIds, rankItems, soonWindow, weekWindow } from "../src/providers.js";
+import { PROVIDERS, PROVIDER_FALLBACK_REGION, PROVIDER_MAX, PROVIDER_REGIONS, SOON_KEY, WEEK_DAYS, WEEK_KEY, providerIds, rankItems, soonWindow, weekWindow } from "../src/providers.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "pv");
@@ -104,6 +104,15 @@ async function main() {
         const list = ids[`${region}:${kind}`]?.[p.key];
         if (list?.length) hits.push(...(await serviceHits(tmdb, kind, list, region, maps[kind])));
       }
+    }
+    if (!hits.length) {
+      // Nothing in the Gulf regions: read the service's US catalogue.
+      for (const kind of ["movie", "tv"]) {
+        const body = await tmdb.get(`watch/providers/${kind}`, { watch_region: PROVIDER_FALLBACK_REGION }).catch(() => null);
+        const list = providerIds(body?.results)[p.key];
+        if (list?.length) hits.push(...(await serviceHits(tmdb, kind, list, PROVIDER_FALLBACK_REGION, maps[kind])));
+      }
+      console.log(`${p.key}: no title in ${PROVIDER_REGIONS.join("/")}, ${hits.length} from ${PROVIDER_FALLBACK_REGION}`);
     }
     const items = rankItems(hits, PROVIDER_MAX);
     fs.writeFileSync(path.join(TMP, `${p.key}.json`), JSON.stringify({ built: info.built, regions: PROVIDER_REGIONS, items }));

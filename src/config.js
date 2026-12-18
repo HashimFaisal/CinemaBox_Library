@@ -5,7 +5,7 @@
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 
-export const ADDON_VERSION = "3.45.0";
+export const ADDON_VERSION = "3.45.1";
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
 // ADDON_VERSION: a release that only changes scheduling, quota handling or the
@@ -356,20 +356,34 @@ const mixed = (id, name, mode, params) =>
 //   Arabic 24/34/50, Turkish 26/35, Asian 28/37, Indian 27/36, world 25/33
 //   (one world section each, worldsections.js), anime 31/8, animation 32/47,
 //   cartoon 39, documentaries 44, TV 9 (40-43, 45, 46).
-// Two library-wide rows sit on top of that, as on every platform: newly added
-// movies and horror (movies / series). Foreign horror titles are shown in the
-// horror rows instead of a world horror shelf, so they still appear once.
+// On top of that: newly added movies, latest movies / series, foreign horror
+// (the world horror sections, shown right after the new rows), popular
+// movies and one row per streaming service.
 // Every list row is newest release date first (catindex.js).
 const WORLD_HOME = (type) => WORLD_ROWS(type).filter((r) => !r.id.endsWith("-horror"));
+
+const STREAMING = [
+  ["Netflix", "netflix"], ["شاهد", "shahid"], ["OSN+", "osn"], ["Disney+", "disney"],
+  ["Prime Video", "prime"], ["Apple TV+", "apple"], ["STARZPLAY", "starz"],
+];
+const NUVIO_BY_ID = new Map(NUVIO_CATALOGS.map((c) => [c.id, c]));
+const NUVIO_HOME = new Set(["popular-movies"]);
 
 export const HOME_CATALOGS = [
   // New.
   movies("cbx-new-movies", "أفلام أُضيفت حديثاً", NEW_MOVIES),
   movies("cbx-latest-movies", "أحدث الأفلام", {}),
   series("cbx-latest-series", "أحدث المسلسلات", {}),
-  // Horror: every horror title of the library, whatever its origin.
-  movies("cbx-horror-movies", "أفلام رعب", { genre: "Horror" }),
-  series("cbx-horror-series", "مسلسلات رعب", { genre: "Horror" }),
+  // Horror: foreign horror only (world sections, categories 25 / 33). Arabic,
+  // Indian, Turkish and Asian horror stay in their own origin rows. These are
+  // the world "horror" sections under their own name, so every foreign title
+  // still has exactly one section.
+  row("cbx-horror-movies", "movie", "أفلام رعب", "provider", { key: worldAssetKey("movie", "horror"), world: true }),
+  row("cbx-horror-series", "series", "مسلسلات رعب", "provider", { key: worldAssetKey("series", "horror"), world: true }),
+  // Popular movies (Nuvio TMDB shelf) and the streaming services, after the
+  // new rows (3.45.1).
+  NUVIO_BY_ID.get("popular-movies"),
+  ...STREAMING.map(([label, key]) => provider(`cbx-on-${key}`, `على ${label}`, key)),
   // Arabic.
   series("cbx-series-arabic", "مسلسلات عربية", { categoryId: 34 }),
   series("cbx-ramadan", "دراما رمضان", { categoryId: 50 }),
@@ -435,10 +449,6 @@ export function yearOptions(now = new Date(), type = "movie") {
   return out;
 }
 
-const STREAMING = [
-  ["Netflix", "netflix"], ["شاهد", "shahid"], ["OSN+", "osn"], ["Disney+", "disney"],
-  ["Prime Video", "prime"], ["Apple TV+", "apple"], ["STARZPLAY", "starz"],
-];
 
 const BROWSE = [
   {
@@ -567,7 +577,7 @@ const BROWSE = [
 // home screen (showInHome: false): the home rows above list the whole library.
 export const DISCOVER_CATALOGS = [
   ...BROWSE.map(({ id, type, name }) => ({ id, type, name })),
-  ...NUVIO_CATALOGS.map((c) => ({ ...c, showInHome: false })),
+  ...NUVIO_CATALOGS.map((c) => (NUVIO_HOME.has(c.id) ? c : { ...c, showInHome: false })),
 ];
 
 const browseById = new Map(BROWSE.map((c) => [c.id, c]));

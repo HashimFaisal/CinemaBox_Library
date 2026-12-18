@@ -12,6 +12,9 @@ import { PAGE_SIZE } from "./config.js";
 import { filterNuvioItems } from "./nuvio-catalogs.js";
 
 export const PROVIDER_REGIONS = ["SA", "AE"];
+// Region read when a service has no title in PROVIDER_REGIONS (3.45.1:
+// Disney+ had an empty row; its catalogue is close to the US one).
+export const PROVIDER_FALLBACK_REGION = "US";
 // "Episodes this week" row, built by the same script.
 export const WEEK_KEY = "week";
 export const WEEK_DAYS = 7;
@@ -36,7 +39,7 @@ export const PROVIDERS = [
   { key: "netflix", names: ["Netflix"] },
   { key: "shahid", names: ["Shahid VIP", "Shahid"] },
   { key: "osn", names: ["OSN+", "OSN Plus", "OSNplus"] },
-  { key: "disney", names: ["Disney Plus", "Disney+"] },
+  { key: "disney", names: ["Disney Plus", "Disney+", "Disney+ Hotstar"], ids: [337] },
   { key: "prime", names: ["Amazon Prime Video", "Prime Video"] },
   { key: "apple", names: ["Apple TV Plus", "Apple TV+", "Apple TV"] },
   { key: "starz", names: ["STARZPLAY", "Starzplay", "STARZ PLAY", "Lionsgate Play"] },
@@ -50,6 +53,9 @@ export function providerIds(results) {
   for (const p of PROVIDERS) {
     const names = new Set(p.names.map(norm));
     const ids = (Array.isArray(results) ? results : []).filter((r) => names.has(norm(r?.provider_name))).map((r) => Number(r.provider_id)).filter((n) => n > 0);
+    // Known TMDB provider ids (Disney Plus = 337) count even when the region's
+    // provider list names the service differently or leaves it out.
+    for (const id of p.ids || []) ids.push(id);
     if (ids.length) out[p.key] = [...new Set(ids)];
   }
   return out;

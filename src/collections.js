@@ -11,6 +11,7 @@ import { WORLD_SECTIONS, worldRowId } from "./worldsections.js";
 const GROUPS = [
   ["cbx-col-discover", "الجديد", ["cbx-new-movies", "cbx-latest-movies", "cbx-latest-series"]],
   ["cbx-col-horror", "رعب", ["cbx-horror-movies", "cbx-horror-series"]],
+  ["cbx-col-streaming", "الشائع ومنصات البث", ["popular-movies", "cbx-on-netflix", "cbx-on-shahid", "cbx-on-osn", "cbx-on-disney", "cbx-on-prime", "cbx-on-apple", "cbx-on-starz"]],
   ["cbx-col-arabic", "عربي", ["cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic"]],
   ["cbx-col-world", "تركي وآسيوي وهندي", ["cbx-series-turkish", "cbx-movies-turkish", "cbx-series-asian", "cbx-movies-asian", "cbx-movies-indian", "cbx-series-indian"]],
   // World sections (worldsections.js): one folder group per type.
