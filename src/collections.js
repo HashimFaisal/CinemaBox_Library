@@ -9,16 +9,15 @@
 import { WORLD_SECTIONS, worldRowId } from "./worldsections.js";
 
 const GROUPS = [
-  ["cbx-col-discover", "اكتشف", ["cbx-tonight", "cbx-trending", "cbx-recently-added", "cbx-latest-movies", "cbx-latest-series", "cbx-new-episodes", "cbx-coming-episodes"]],
-  ["cbx-col-streaming", "منصات البث", ["cbx-on-netflix", "cbx-on-shahid"]],
-  ["cbx-col-arabic", "عربي", ["cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic", "cbx-arabic-comedy"]],
-  ["cbx-col-world", "عالمي", ["cbx-series-turkish", "cbx-series-asian", "cbx-movies-indian"]],
+  ["cbx-col-discover", "الجديد", ["cbx-new-movies", "cbx-latest-movies", "cbx-latest-series"]],
+  ["cbx-col-horror", "رعب", ["cbx-horror-movies", "cbx-horror-series"]],
+  ["cbx-col-arabic", "عربي", ["cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic"]],
+  ["cbx-col-world", "تركي وآسيوي وهندي", ["cbx-series-turkish", "cbx-movies-turkish", "cbx-series-asian", "cbx-movies-asian", "cbx-movies-indian", "cbx-series-indian"]],
   // World sections (worldsections.js): one folder group per type.
   ["cbx-col-world-movies", "أفلام عالمية", WORLD_SECTIONS.movie.map((s) => worldRowId("movie", s.key))],
   ["cbx-col-world-series", "مسلسلات عالمية", WORLD_SECTIONS.series.map((s) => worldRowId("series", s.key))],
-  ["cbx-col-shows", "وثائقيات وبرامج", ["cbx-documentaries", "cbx-tv-shows"]],
-  ["cbx-col-family", "أنمي وعائلة", ["cbx-anime", "cbx-movies-animation", "cbx-cartoon"]],
-  ["cbx-col-picks", "مختارات", ["cbx-col-marvel", "cbx-top-imdb-movies", "cbx-top-imdb-series"]],
+  ["cbx-col-family", "أنمي وعائلة", ["cbx-anime", "cbx-anime-movies", "cbx-movies-animation", "cbx-movies-dubbed", "cbx-cartoon"]],
+  ["cbx-col-shows", "وثائقيات وبرامج", ["cbx-documentaries", "cbx-tv-shows", "cbx-plays"]],
 ];
 const MORE = ["cbx-col-more", "المزيد"];
 
