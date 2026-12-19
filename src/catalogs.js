@@ -31,7 +31,7 @@ import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamTyp
 import { annotateLinks } from "./posters.js";
 import { storeParts } from "./store.js";
 import { smartSearchPage } from "./smartsearch.js";
-import { seriesSpan } from "./searchdata.js";
+import { filledYears, seriesSpan } from "./searchdata.js";
 import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
@@ -918,14 +918,32 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   }
   // Similar titles: the CinemaBox id stays readable after linking (title.html).
   if (kind === "similar") for (const m of metas) if (parseContentId(m.id)) m.cinemaboxId = m.id;
-  await applySeriesYears(metas);
+  // Series by year (3.47.1): a card keeps the year it is listed under when its
+  // run (TMDB) does not include that year (CinemaBox dates it a year apart).
+  const listedYear = def.id === "cbx-browse-series-year" && /^\d{4}$/.test(String(extra.genre || "")) ? Number(extra.genre) : null;
+  await applySeriesYears(metas, { year: listedYear });
+  await applyFilledYears(metas);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
 }
 
+// Cards CinemaBox gives no year (3.47.1): the TMDB release year of the
+// linked title from the deployed data (searchdata.js), as on the title page.
+export async function applyFilledYears(metas) {
+  const missing = (metas || []).filter((m) => m && !m.releaseInfo && /^cbx_\d+$/.test(String(m.id || "")));
+  if (!missing.length) return metas;
+  const byType = new Map();
+  for (const m of missing) {
+    if (!byType.has(m.type)) byType.set(m.type, await filledYears(m.type).catch(() => null));
+    const year = Number(byType.get(m.type)?.[String(m.id).slice(4)]);
+    if (Number.isInteger(year) && year > 1900) m.releaseInfo = String(year);
+  }
+  return metas;
+}
+
 // Series cards show the years they ran ("2020 - 2026", "2020 - مستمر") from
 // the daily /sd/spans data; cards without it keep their first year.
-export async function applySeriesYears(metas) {
+export async function applySeriesYears(metas, { year = null, now = new Date() } = {}) {
   await Promise.all((metas || []).map(async (m) => {
     if (m?.type !== "series") return;
     const id = /^cbx_(\d+)$/.exec(String(m.id || ""))?.[1];
@@ -933,6 +951,10 @@ export async function applySeriesYears(metas) {
     let span = null;
     try { span = await seriesSpan(id); } catch { return; }
     if (!span) return;
+    if (year) {
+      const end = span[2] ? Math.max(Number(span[1]) || 0, now.getUTCFullYear()) : Number(span[1]) || Number(span[0]);
+      if (!(Number(span[0]) <= year && year <= end)) return;
+    }
     const label = seriesYears(span[0], span[1], span[2]);
     if (label) m.releaseInfo = label;
   }));

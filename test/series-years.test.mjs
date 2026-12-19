@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seriesYears, ONGOING_STATUS } from "../src/text.js";
 import { resetSearchData, seriesSpan, useAssets, SPAN_SHARDS } from "../src/searchdata.js";
-import { applySeriesYears } from "../src/catalogs.js";
+import { applyFilledYears, applySeriesYears } from "../src/catalogs.js";
 import { spanOf } from "../scripts/build-search-data.mjs";
 import { applyEnrichment } from "../src/enrich-meta.js";
 
@@ -77,4 +77,41 @@ test("series years: details page from the TMDB record", () => {
   assert.equal(page({ lastAirDate: "2026-03-01", status: "Returning Series" }), "2020 - مستمر");
   assert.equal(page({ lastAirDate: "2026-03-01", status: "In Production" }), "2020 - مستمر");
   assert.equal(page({ lastAirDate: "2020-09-01", status: "Ended" }), "2020");
+});
+
+test("series by year: a card keeps the year it is listed under when its run does not include it (3.47.1)", async () => {
+  resetSearchData();
+  const files = {};
+  for (let n = 0; n < SPAN_SHARDS; n++) files[`/sd/spans/${n}.json`] = {};
+  files[`/sd/spans/${201 % SPAN_SHARDS}.json`][201] = [2019, 2019, 0];
+  files[`/sd/spans/${202 % SPAN_SHARDS}.json`][202] = [2013, 2017, 0];
+  files[`/sd/spans/${203 % SPAN_SHARDS}.json`][203] = [2021, 2023, 1];
+  useAssets(fakeAssets(files));
+  const metas = [
+    { id: "cbx_201", type: "series", releaseInfo: "2018" },
+    { id: "cbx_202", type: "series", releaseInfo: "2017" },
+    { id: "cbx_203", type: "series", releaseInfo: "2024" },
+  ];
+  await applySeriesYears(metas, { year: 2018, now: new Date("2026-12-19") });
+  assert.equal(metas[0].releaseInfo, "2018");
+  const m2 = [{ id: "cbx_202", type: "series", releaseInfo: "2017" }, { id: "cbx_203", type: "series", releaseInfo: "2024" }];
+  await applySeriesYears(m2, { year: 2017, now: new Date("2026-12-19") });
+  assert.equal(m2[0].releaseInfo, "2013 - 2017");
+  const m3 = [{ id: "cbx_203", type: "series", releaseInfo: "2024" }];
+  await applySeriesYears(m3, { year: 2024, now: new Date("2026-12-19") });
+  assert.equal(m3[0].releaseInfo, "2021 - مستمر", "an ongoing series still runs in 2024");
+  resetSearchData();
+});
+
+test("cards without a CinemaBox year read the TMDB year of the deployed data (3.47.1)", async () => {
+  resetSearchData();
+  useAssets(fakeAssets({ "/sd/years.json": { movie: { 301: 2016 }, series: {} } }));
+  const metas = [
+    { id: "cbx_301", type: "movie" },
+    { id: "cbx_302", type: "movie" },
+    { id: "cbx_303", type: "movie", releaseInfo: "2020" },
+  ];
+  await applyFilledYears(metas);
+  assert.deepEqual(metas.map((m) => m.releaseInfo), ["2016", undefined, "2020"]);
+  resetSearchData();
 });

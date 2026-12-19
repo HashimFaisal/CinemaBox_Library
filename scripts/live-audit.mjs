@@ -96,7 +96,16 @@ await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
       const yearMatch = /^(\d{4})$/.exec(option);
       if (yearMatch) {
         const metas = await auditCatalog(catalog, `genre=${enc(option)}`, `${catalog.id} [${option}]`, { mustHaveItems: Number(yearMatch[1]) >= 1980 });
-        const wrong = metas.filter((m) => m.releaseInfo !== yearMatch[1]).length;
+        // A series shows its run ("2015 - 2018", "2022 - مستمر"): a series that
+        // ran in that year belongs to it.
+        const y = Number(yearMatch[1]);
+        const inYear = (info) => {
+          const m = /^(\d{4})(?:\s*-\s*(\d{4}|\S+))?$/.exec(String(info || "").trim());
+          if (!m) return false;
+          const end = m[2] ? (/^\d{4}$/.test(m[2]) ? Number(m[2]) : new Date().getUTCFullYear()) : Number(m[1]);
+          return Number(m[1]) <= y && y <= end;
+        };
+        const wrong = metas.filter((m) => !inYear(m.releaseInfo)).length;
         check(`${catalog.id} [${option}] only that year`, wrong === 0, `${wrong} other-year items`);
         return;
       }
