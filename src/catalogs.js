@@ -174,6 +174,11 @@ async function indexedSlice(client, store, type, params, skip, ctx, year = null)
   for (let attempt = 0; attempt < 3; attempt++) {
     const got = await indexedEntries({ store, fanout: ctx.fanout, background: ctx.background, type, params, skip, year });
     if (!got) return null;
+    // A partial index (a build step failed: CinemaBox slow, D1 limit) that
+    // ends before this page (3.47.9): CinemaBox's own list answers the page
+    // instead of an empty page, which ended the row in the apps (Arabic
+    // movies stopped at 800 of 1,313).
+    if (!got.entries.length && got.head?.complete === false) return null;
     // The year in the index is the one the order is based on (list year, or the
     // details year when the list has none): the card shows the same year.
     const raw = got.entries.map(([id, y]) => ({ id, type: up, year: y || 0 }));
