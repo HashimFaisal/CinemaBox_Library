@@ -27,7 +27,7 @@ import {
 import { cardsBatch, loadCards } from "./cards.js";
 import { addHoles, indexedEntries, indexedIds, isRanked, mixedEntries, reportGone } from "./catindex.js";
 import { canonicalId } from "./ids.js";
-import { addonType, applyImdbPoster, parseContentId, toCatalogItems, upstreamType } from "./mappers.js";
+import { addonType, applyImdbPoster, parseContentId, toCatalogItem, toCatalogItems, upstreamType } from "./mappers.js";
 import { annotateLinks } from "./posters.js";
 import { storeParts } from "./store.js";
 import { smartSearchPage } from "./smartsearch.js";
@@ -958,6 +958,11 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   // Strict genre row: a match whose details lack the genre is left out (as in
   // the row itself).
   if (rowSearch && def.params?.strict) raw = raw.filter((r) => { const card = cards.get(Number(r.id)); return !card || card.gone || cardHasGenre(card, def.params.genre); });
+  // A partial page (3.47.6): Nuvio and Stremio ask for the next page at the
+  // number of titles received, so a card left out in the middle (not loaded:
+  // CinemaBox slow) made the next page repeat titles. The page now ends at the
+  // first card that did not load; the next page starts there.
+  if (!complete && kind !== "search") raw = loadedPrefix(raw, cards);
   const metas = toCatalogItems(raw, cards);
   // "ماذا أشاهد الليلة؟": every card says why it was chosen (tonight.js).
   if (def.kind === "tonight") {
@@ -976,6 +981,18 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   await applyFilledYears(metas);
   const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
+}
+
+// The titles of a page up to the first one whose card did not load (titles
+// CinemaBox reports as gone are left out, not a stop). The whole page when
+// the first card is missing (an empty page would end the row).
+export function loadedPrefix(raw, cards) {
+  const list = Array.isArray(raw) ? raw : [];
+  const at = list.findIndex((r) => {
+    const card = cards instanceof Map ? cards.get(Number(r?.id)) : null;
+    return !card?.gone && !toCatalogItem(r, card || null);
+  });
+  return at > 0 ? list.slice(0, at) : list;
 }
 
 // Cards CinemaBox gives no year (3.47.1): the TMDB release year of the
