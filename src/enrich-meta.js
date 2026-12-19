@@ -399,16 +399,22 @@ const people = (list) =>
 
 // TMDB trailers in the fields Nuvio reads (MetaDetailsParser: source/key,
 // name, type, official, published_at), plus the Stremio ones.
-const trailersOf = (list) =>
-  list.map((t) => ({
+// Stremio and Nuvio accept the type "Trailer" only (3.47.1): TMDB teasers are
+// sent as trailers; clips and featurettes only when there is no trailer.
+const TRAILER_KINDS = new Set(["Trailer", "Teaser"]);
+const trailersOf = (all) => {
+  const main = all.filter((t) => TRAILER_KINDS.has(t.type || "Trailer"));
+  return (main.length ? main : all).map((t) => ({
     source: t.key,
     ytId: t.key,
     site: "YouTube",
-    type: t.type || "Trailer",
+    type: "Trailer",
     ...(t.name ? { name: t.name } : {}),
     ...(t.official ? { official: true } : {}),
     ...(t.publishedAt ? { published_at: t.publishedAt } : {}),
   }));
+};
+
 
 // CinemaBox labels its rating "IMDb", but for many titles (new, Arabic) it
 // is TMDB's average of a few votes ("الزرفة": 6.7 from 3 TMDB votes, IMDb

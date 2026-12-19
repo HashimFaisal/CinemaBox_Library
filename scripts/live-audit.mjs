@@ -74,6 +74,12 @@ await mapLimit(manifest.catalogs, AUDIT_CONCURRENCY, async (catalog) => {
   const genre = extras.find((e) => e.name === "genre");
   const search = extras.find((e) => e.name === "search");
   const hasSkip = extras.some((e) => e.name === "skip");
+  // "Similar titles" (title pages): needs the title it is asked for.
+  if (extras.some((e) => e.name === "similar" && e.isRequired)) {
+    const sample = catalog.type === "movie" ? "cbx_42050" : "cbx_21315";
+    await auditCatalog(catalog, `similar=${sample}`, `${catalog.id} similar=${sample}`);
+    return;
+  }
   if (search) {
     await mapLimit(catalog.type === "movie" ? ["batman", "الكلاب"] : ["one piece", "حب"], 2,
       (q) => auditCatalog(catalog, `search=${enc(q)}`, `${catalog.id} search "${q}"`));

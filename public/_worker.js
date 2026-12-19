@@ -28,6 +28,7 @@ const STATIC_PATHS = new Set([
   "/site.js",
   "/home.css",
   "/detail.css",
+  "/title.css",
   "/",
   "/index.html",
   "/logo.png",

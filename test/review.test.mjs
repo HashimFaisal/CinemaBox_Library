@@ -149,3 +149,38 @@ test("applyEnrichment adds TMDB trailers only when CinemaBox has none", () => {
   applyEnrichment(bare, record(undefined));
   assert.equal(bare.trailers, undefined, "old records without trailers change nothing");
 });
+
+test("TMDB teasers and clips are sent with the type Stremio accepts (3.47.1)", () => {
+  const meta = { id: "tt4", type: "movie", name: "x" };
+  applyEnrichment(meta, record([
+    { key: "teaser00001", type: "Teaser" },
+    { key: "clip0000001", type: "Clip" },
+    { key: "trailer0001", type: "Trailer" },
+  ]));
+  assert.deepEqual(meta.trailers.map((t) => [t.source, t.type]), [["teaser00001", "Trailer"], ["trailer0001", "Trailer"]]);
+  const onlyClips = { id: "tt5", type: "movie", name: "x" };
+  applyEnrichment(onlyClips, record([{ key: "clip0000001", type: "Featurette" }]));
+  assert.deepEqual(onlyClips.trailers.map((t) => t.type), ["Trailer"]);
+});
+
+test("no genre option of a row opens an empty list (3.47.1)", async () => {
+  const { buildManifest } = await import("../src/addon.js");
+  const { EMPTY_GENRES } = await import("../src/emptygenres.js");
+  const { rowGenre } = await import("../src/config.js");
+  for (const lang of ["ar", "en"]) {
+    const m = buildManifest("", { config: { ...(await import("../src/userconfig.js")).DEFAULT_CONFIG, lang } });
+    const plays = m.catalogs.find((c) => c.id === "cbx-plays");
+    const genre = plays?.extra.find((e) => e.name === "genre");
+    assert.ok(genre, "plays has a genre filter");
+    {
+      assert.ok(!genre.options.some((o) => rowGenre("movie", o) === "Action"), lang + ": Action is empty in plays");
+      assert.ok(genre.options.some((o) => rowGenre("movie", o) === "Comedy"), lang + ": Comedy stays");
+    }
+    const docs = m.catalogs.find((c) => c.id === "documentaries");
+    const dg = docs?.extra.find((e) => e.name === "genre");
+    assert.ok(dg, "documentaries has a genre filter");
+    assert.ok(!dg.options.includes("Western") && dg.options.includes("History"));
+  }
+  assert.ok(EMPTY_GENRES["cbx-plays"].includes("Action"));
+  assert.equal(rowGenre("movie", "أكشن"), "Action", "older manifests still resolve the option");
+});
