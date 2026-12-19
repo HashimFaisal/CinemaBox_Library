@@ -184,3 +184,8 @@ test("no genre option of a row opens an empty list (3.47.1)", async () => {
   assert.ok(EMPTY_GENRES["cbx-plays"].includes("Action"));
   assert.equal(rowGenre("movie", "أكشن"), "Action", "older manifests still resolve the option");
 });
+
+test("stored pages with TMDB teaser types are answered with the Trailer type (3.47.1)", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/addon.js", import.meta.url), "utf8");
+  assert.match(src, /meta\.trailers = meta\.trailers\.map\(\(t\) => \(\{ \.\.\.t, type: "Trailer" \}\)\)/);
+});

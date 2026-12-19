@@ -112,7 +112,17 @@ export const loadAsset = (key) => load(key);
 // One page of a provider row: raw CinemaBox items [{ id, type }].
 export async function providerSlice(def, skip = 0) {
   const data = await load(def.key);
-  const items = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  const all = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  // A title listed twice in a daily file (two TMDB results of the same
+  // CinemaBox title) counts once before the page is cut (3.47.1): the page
+  // stays full and the next page does not start with a title already shown.
+  const seen = new Set();
+  const items = all.filter((x) => {
+    const id = Number(x?.[1]);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
   const raw = items.slice(skip, skip + PAGE_SIZE).map(([t, id, , , , backdrop]) => ({
     id: Number(id),
     type: t === "s" ? "SERIES" : "MOVIE",

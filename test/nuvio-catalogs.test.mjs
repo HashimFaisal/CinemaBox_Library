@@ -91,7 +91,7 @@ test("home row order follows user configuration; Nuvio shelves stay in Discover"
 
 test("Nuvio catalog manifest is versioned; only Popular Movies of the TMDB shelves is on Home (3.45.1)", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.47.1");
+  assert.equal(ADDON_VERSION, "3.47.2");
   assert.equal(DATA_VERSION, "3.20.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
@@ -145,5 +145,15 @@ test("static Nuvio asset pages apply filters before skip", async () => {
   assert.deepEqual(byYear, [{ id: 10, type: "MOVIE", style: { background_image: "https://image.tmdb.org/t/p/w1280/movie.jpg" } }, { id: 12, type: "SERIES" }]);
   const byLanguage = await providerSlice({ key: "pv/nuvio/test", filter: { language: "fr" } }, 0);
   assert.deepEqual(byLanguage, [{ id: 11, type: "MOVIE" }]);
+  clearProviderCache();
+});
+
+test("a title listed twice in a daily file counts once before the page is cut (3.47.1)", async () => {
+  clearProviderCache();
+  useProviderAssets({ fetch: async () => new Response(JSON.stringify({ items: [
+    ["m", 1, [], 2025, "en"], ["m", 2, [], 2025, "en"], ["m", 2, [], 2025, "en"], ["m", 3, [], 2025, "en"],
+  ] })) });
+  assert.deepEqual((await providerSlice({ key: "pv/dup" }, 0)).map((x) => x.id), [1, 2, 3]);
+  assert.deepEqual((await providerSlice({ key: "pv/dup" }, 2)).map((x) => x.id), [3]);
   clearProviderCache();
 });

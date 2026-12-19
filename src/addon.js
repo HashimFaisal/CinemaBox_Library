@@ -863,6 +863,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         },
         async answer(type, id, parsed, record, cbx) {
           const meta = { ...retarget(record.meta, record.publicId || id, id) };
+          // Pages stored before 3.47.1 keep TMDB's Teaser/Clip types, which the
+          // Stremio meta schema rejects: sent as Trailer, like new builds.
+          if (Array.isArray(meta.trailers) && meta.trailers.some((t) => t?.type !== "Trailer")) {
+            meta.trailers = meta.trailers.map((t) => ({ ...t, type: "Trailer" }));
+          }
           // Series page stored before 3.21.0: the seasons lines from the
           // stored TMDB record (no CinemaBox request), until it is rebuilt.
           // Coming episodes (3.22.1) on a page stored before them: added from
