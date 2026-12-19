@@ -50,12 +50,8 @@ const cacheable = (response) => response.status === 200 && !/no-store/.test(resp
 // in an error or a thinner partial page, the last good copy is answered
 // (cached LAST_GOOD.answerTtl) and the build goes on in the background.
 // Searches are not kept: their words change all the time.
-export const LAST_GOOD = { ttl: 3 * 86400, waitMs: 3500, staleWaitMs: 12000, answerTtl: 60, partialTtl: 120 };
-// A last good copy built in an earlier hour (INDEX.epoch) than now (3.47.6):
-// its row may have moved since, so next to fresh pages it repeated titles
-// (page 2 starting with titles of page 1). A slow build then gets up to
-// LAST_GOOD.staleWaitMs more before such a copy is answered; failures still
-// answer it at once.
+export const LAST_GOOD = { ttl: 3 * 86400, waitMs: 3500, answerTtl: 60, partialTtl: 120 };
+// True when a copy was built in the current hour (INDEX.epoch).
 export function sameEpoch(response, now = Date.now()) {
   const built = Number(response?.headers?.get(BUILT));
   const span = INDEX.epoch * 1000;
@@ -116,17 +112,10 @@ async function buildOrLastGood(request, env, ctx, cache, key, waitMs = LAST_GOOD
   const work = build(request, env, ctx, cache, key);
   const kept = cache.match(lastGoodKey(key)).catch(() => null);
   let timer;
-  let first = await Promise.race([work.then((r) => ({ r }), (e) => ({ e })), new Promise((resolve) => (timer = setTimeout(() => resolve(null), waitMs)))]);
+  const first = await Promise.race([work.then((r) => ({ r }), (e) => ({ e })), new Promise((resolve) => (timer = setTimeout(() => resolve(null), waitMs)))]);
   clearTimeout(timer);
   if (first?.r && (await isGood(first.r))) return first.r;
   const last = await kept;
-  if (!first && last && !sameEpoch(last)) {
-    let wait;
-    const late = await Promise.race([work.then((r) => ({ r }), (e) => ({ e })), new Promise((resolve) => (wait = setTimeout(() => resolve(null), LAST_GOOD.staleWaitMs)))]);
-    clearTimeout(wait);
-    if (late?.r && (await isGood(late.r))) return late.r;
-    if (late) first = late;
-  }
   if (!last) {
     if (first?.e) throw first.e;
     return first ? first.r : work;
@@ -202,8 +191,49 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
   return buildOrLastGood(request, env, ctx, cache, key);
 }
 
+// Prebuilt next pages of the home rows (3.47.8, scripts/build-static.mjs):
+// /catalog/<type>/<id>/skip=50|100|150.json saved at deploy with the first
+// page, read through ASSETS: answered in milliseconds, without CinemaBox, D1
+// or a build, and from the same moment as the static first page, so the
+// pages never repeat titles. Rows not prebuilt stay dynamic.
+export const STATIC_PAGES = { prefix: "/st", skips: [50, 100, 150], ttl: 300 };
+const STATIC_BUILD_UA = "cinemabox-library-static-build";
+// Prebuilt movie pages (scripts/build-static-meta.mjs): /meta/movie/<id>.json
+// of the movies on the home rows, saved once a day under /sm/.
+export const STATIC_META = { prefix: "/sm", ttl: 3600 };
+export async function staticPage(request, env) {
+  if (request.method !== "GET" || !env?.ASSETS?.fetch) return null;
+  if ((request.headers.get("User-Agent") || "").includes(STATIC_BUILD_UA)) return null;
+  const url = new URL(request.url);
+  if (url.search) return null;
+  const m = /^\/catalog\/(movie|series)\/([A-Za-z0-9_-]+)\/skip=(\d+)\.json$/.exec(url.pathname);
+  const meta = /^\/meta\/movie\/(cbx_\d+|tt\d+)\.json$/i.exec(url.pathname);
+  if (!(m && STATIC_PAGES.skips.includes(Number(m[3]))) && !meta) return null;
+  const asset = meta ? `${STATIC_META.prefix}/meta/movie/${meta[1]}.json` : `${STATIC_PAGES.prefix}${url.pathname}`;
+  const ttl = meta ? STATIC_META.ttl : STATIC_PAGES.ttl;
+  try {
+    const res = await env.ASSETS.fetch(new Request(`${url.origin}${asset}`));
+    if (!res.ok || !/json/.test(res.headers.get("Content-Type") || "")) return null;
+    const body = await res.text();
+    if (!body.startsWith(meta ? '{"meta":{' : '{"metas":[')) return null;
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "*",
+        "Cache-Control": `public, max-age=${ttl}, s-maxage=${ttl}`,
+        "X-CBX-Static": "1",
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
 export default {
-  fetch(request, env, ctx) {
-    return cachedHandle(request, env, ctx);
+  async fetch(request, env, ctx) {
+    return (await staticPage(request, env)) || cachedHandle(request, env, ctx);
   },
 };

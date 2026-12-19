@@ -36,11 +36,36 @@ const MIN_METAS = 10;
 // Paths this script manages; removed first so a stale file never lingers.
 const MARK = "/catalog/";
 const MANIFEST = "/manifest.json";
+// Next pages of each row (3.47.8), served by the Worker from ASSETS
+// (src/worker.js staticPage); saved only after a fresh first page, so all
+// pages of a row come from one moment. A short page ends the row.
+const NEXT_SKIPS = [50, 100, 150];
+const STATIC_DIR = "st";
 
-async function fetchRow(type, id, tries = 4) {
+async function nextPages(c, first) {
+  const pages = [];
+  let shown = new Set(first.map((m) => m.id));
+  let expected = first.length;
+  for (const skip of NEXT_SKIPS) {
+    if (expected < 50 || skip !== 50 * (pages.length + 1)) break;
+    const got = await fetchRow(c.type, c.id, 2, skip);
+    if (!got.metas) break;
+    // A page that repeats an earlier title (the row moved while pages were
+    // built) stays dynamic, with every page after it.
+    if (got.metas.some((m) => shown.has(m.id))) break;
+    pages.push({ skip, metas: got.metas });
+    for (const m of got.metas) shown.add(m.id);
+    expected = got.metas.length;
+  }
+  return pages;
+}
+
+async function fetchRow(type, id, tries = 4, skip = 0) {
   // "skip=0" is the same first page, but on a path that is never static, so
   // the Worker answers with the current page (never the previous static copy).
-  const url = `${BASE}/catalog/${type}/${encodeURIComponent(id)}/skip=0.json`;
+  // Next pages (skip=50...): the static-build User-Agent makes the Worker
+  // build them instead of answering the prebuilt copy.
+  const url = `${BASE}/catalog/${type}/${encodeURIComponent(id)}/skip=${skip}.json`;
   let last = "";
   for (let i = 0; i < tries; i++) {
     try {
@@ -51,7 +76,7 @@ async function fetchRow(type, id, tries = 4) {
       const refresh = Number(res.headers.get("x-cbx-refresh-ttl") || 0);
       const body = res.ok ? await res.json() : null;
       const metas = Array.isArray(body?.metas) ? body.metas : [];
-      if (res.ok && metas.length >= MIN_METAS && refresh >= CACHE.catalogLinking
+      if (res.ok && metas.length >= (skip ? 1 : MIN_METAS) && refresh >= CACHE.catalogLinking
         && metas.every((m) => m && typeof m.id === "string" && (m.type === "movie" || m.type === "series") && typeof m.name === "string")) {
         return { metas };
       }
@@ -60,8 +85,9 @@ async function fetchRow(type, id, tries = 4) {
       last = err.message;
     }
     // A partial build finishes in the background; ask again shortly.
-    await new Promise((r) => setTimeout(r, 8000 * (i + 1)));
+    if (i + 1 < tries) await new Promise((r) => setTimeout(r, 8000 * (i + 1)));
   }
+  if (skip) return { error: last };
   // 3.21.3: CinemaBox slow at deploy time. Keep the row static with its
   // current static copy (complete when written) instead of a 13 s live row.
   const previous = await previousRow(type, id);
@@ -98,6 +124,7 @@ async function main() {
   const baseExclude = routes.exclude.filter((p) => p !== MANIFEST && !p.startsWith(MARK));
   fs.rmSync(path.join(PUBLIC, "catalog"), { recursive: true, force: true });
   fs.rmSync(path.join(PUBLIC, "manifest.json"), { force: true });
+  fs.rmSync(path.join(PUBLIC, STATIC_DIR), { recursive: true, force: true });
 
   const exclude = [...baseExclude];
   // Manifest from this checkout's code, so it always matches the deployed
@@ -108,7 +135,12 @@ async function main() {
 
   // "ماذا أشاهد الليلة؟" stays dynamic: its pick changes every day (tonight.js).
   const rows = HOME_CATALOGS.filter((c) => c.kind !== "tonight" && manifest.catalogs.some((m) => m.type === c.type && m.id === c.id));
-  const results = await Promise.all(rows.map(async (c) => ({ c, ...(await fetchRow(c.type, c.id)) })));
+  const results = await Promise.all(rows.map(async (c) => {
+    const row = await fetchRow(c.type, c.id);
+    const pages = row.metas && !row.kept ? await nextPages(c, row.metas).catch(() => []) : [];
+    return { c, pages, ...row };
+  }));
+  let nextOk = 0;
   let ok = 0;
   for (const { c, metas, error, kept } of results) {
     const rel = `catalog/${c.type}/${c.id}.json`;
@@ -123,11 +155,16 @@ async function main() {
     if (!DRY) writeFile(rel, JSON.stringify({ metas }));
     exclude.push(`/${rel}`);
     ok++;
+    for (const p of results.find((r) => r.c === c).pages) {
+      if (!DRY) writeFile(`${STATIC_DIR}/catalog/${c.type}/${c.id}/skip=${p.skip}.json`, JSON.stringify({ metas: p.metas }));
+      nextOk++;
+    }
     console.log(`${kept ? "KEPT" : "OK  "} ${rel}: ${metas.length} metas${kept ? " (previous static copy, CinemaBox slow)" : ""}`);
   }
 
   routes.exclude = exclude;
   if (!DRY) fs.writeFileSync(ROUTES, `${JSON.stringify(routes, null, 2)}\n`);
+  console.log(`Prebuilt next pages: ${nextOk}`);
   console.log(`Static home rows: ${ok}/${rows.length} (+ manifest); _routes.json rules: ${routes.include.length + exclude.length}/${ROUTE_LIMIT}`);
 }
 
