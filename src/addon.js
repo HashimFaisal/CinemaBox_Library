@@ -12,6 +12,7 @@ import { useProviderAssets } from "./providers.js";
 import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { genreEmpty } from "./emptygenres.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { CALENDAR_ROWS, calendarDays, calendarEntry } from "./calendar.js";
 import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer, withoutHidden } from "./tonight.js";
@@ -62,7 +63,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     if (c.nuvio) {
       if (c.search) extra.push({ name: "search", isRequired: false });
       extra.push({ name: "skip", isRequired: false });
-      const options = discoverOptions(c.id).map((o) => o.label);
+      const options = discoverOptions(c.id).filter((o) => !genreEmpty(c.id, o.label)).map((o) => o.label);
       if (options.length) extra.push({ name: "genre", isRequired: false, options, optionsLimit: 1 });
       return { type: c.type, id: c.id, name: c.name, extra };
     }
@@ -73,7 +74,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     }
     const genres = config.genreFilter && rowHasGenreFilter(c);
     // Optional genre filter of the row (catalogs.js rowGenreSlice).
-    if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type, config.lang) });
+    if (genres) extra.push({ name: "genre", isRequired: false, options: rowGenreLabels(c.type, config.lang, c.id) });
     if (c.paged) extra.push({ name: "skip", isRequired: false });
     // No search extra: the search screen is one flat list (cbx-search).
     // Row search (catalogs.js sectionSearch) still answers older manifests.
@@ -96,7 +97,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     // Custom TMDB lists (tmdblists.js), only with TMDB enabled.
     ...(imdb ? (config.lists || []).map((l) => ({ type: "movie", id: listCatalogId(l.id), name: l.name, extra: [{ name: "skip", isRequired: false }] })) : []),
     ...DISCOVER_CATALOGS.filter((c) => !visibleNuvioHomeIds.has(c.id)).map((c) => {
-      const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding)).map((o) => o.label);
+      const options = discoverOptions(c.id).filter((o) => !optionHidden(o, c.type, hiding) && !genreEmpty(c.id, o.label)).map((o) => o.label);
       const extra = [];
       if (c.search) extra.push({ name: "search", isRequired: false });
       if (c.nuvio) {
@@ -655,12 +656,17 @@ async function resolveImdb(client, store, registry, sources, type, imdbId) {
       if (Number.isInteger(id) && id > 0) candidates.set(id, item);
     }
   }
+  // A lookup cut short by an upstream error is not a miss (3.47.1): it
+  // answers "not known yet" (undefined) and stores nothing, so the title page
+  // is asked again soon instead of staying an empty page for days.
+  let failed = false;
   for (const id of [...candidates.keys()].slice(0, 3)) {
-    const card = cardFromDetails(await client.details(id).catch(() => null));
+    const card = cardFromDetails(await client.details(id).catch(() => { failed = true; return null; }));
     if (year && card?.year && Math.abs(card.year - year) > 1) continue;
-    const { record } = await runEnrichment(client, store, registry, sources, type, id).catch(() => ({ record: null }));
+    const { record } = await runEnrichment(client, store, registry, sources, type, id).catch(() => { failed = true; return { record: null }; });
     if (record?.ids?.imdb === imdbId) return id;
   }
+  if (failed) return undefined;
   await store.put(key, { none: true }, ENRICH.ttl.none);
   return null;
 }
@@ -671,7 +677,8 @@ async function resolveExternal(client, store, registry, sources, type, parsed) {
   if (parsed.kind === "imdb") return resolveImdb(client, store, registry, sources, type, parsed.value);
   const ref = await registry.resolve("tmdb", parsed.value, type);
   if (ref?.cbx) return ref.cbx;
-  const details = await (type === "movie" ? sources.tmdb.movie(parsed.value, "en-US") : sources.tmdb.tv(parsed.value, "en-US")).catch(() => null);
+  const details = await (type === "movie" ? sources.tmdb.movie(parsed.value, "en-US") : sources.tmdb.tv(parsed.value, "en-US")).catch(() => undefined);
+  if (details === undefined) return undefined;
   const imdb = details?.external_ids?.imdb_id || details?.imdb_id;
   return imdb ? resolveImdb(client, store, registry, sources, type, imdb) : null;
 }
@@ -819,7 +826,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           // Universal id (from this library's catalogs, or from another source
           // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
           if (!sources.tmdb) return { response: json({ error: "not_found" }, 404) };
-          const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => null);
+          // An error (CinemaBox or TMDB unavailable) is "not known yet", not "not
+          // in the library": short cache, asked again (3.47.1).
+          const lookup = resolveExternal(client, store, registry, sources, type, parsed).catch(() => undefined);
           background(lookup);
           const showId = await withDeadline(lookup, ENRICH.imdbLookupWaitMs);
           if (!showId) return { response: json({ error: "not_found" }, 404, showId === undefined ? 0 : 600), pending: showId === undefined };
@@ -1073,7 +1082,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const base = result.kind === "search"
           ? (result.searchComplete === false ? CACHE.searchPartial : result.complete ? CACHE.search : CACHE.catalogPartial)
           : (result.complete ? CACHE.catalog : CACHE.catalogPartial);
-        let maxAge = result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
+        // An empty page that could not be read in full (CinemaBox slow or
+        // unavailable) is asked again within seconds instead of staying empty
+        // for minutes (3.47.1).
+        const emptyRetry = !result.complete && !(result.metas || []).length && !(extra.skip > 0);
+        let maxAge = emptyRetry ? CACHE.catalogEmptyRetry : result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
         // Stable pages: every page of a row expires at the end of the hour,
         // when the next index build is served (catindex.js servedHead).
         if (result.kind !== "search") maxAge = Math.min(maxAge, epochLeft());
@@ -1082,7 +1095,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // for refresh-ahead repeatedly rebuilds the same page near that boundary.
         const response = json({ metas: result.metas }, 200, maxAge);
         response.headers.set("X-CBX-Refresh-TTL", String(
-          result.linksPending ? Math.min(base, CACHE.catalogLinking) : base,
+          emptyRetry ? CACHE.catalogEmptyRetry : result.linksPending ? Math.min(base, CACHE.catalogLinking) : base,
         ));
         return response;
       }

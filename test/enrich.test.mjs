@@ -472,3 +472,29 @@ test("linker 5: a long Latin title one plural \"s\" apart (Alice in Borderlands)
   };
   assert.equal((await linkTitle(both, { type: "series", title: "The Last Kingdom", year: 2020, cast: [] })).tmdbId, 2, "the very title wins");
 });
+
+test("a tt lookup cut short by a CinemaBox error is not remembered as a miss (3.47.1)", async () => {
+  const cbx = fakeCinemaBox();
+  const src = fakeSources();
+  const store = memoryStore();
+  let down = true;
+  const fetchImpl = (input, init) => {
+    const u = String(input?.url || input);
+    if (down && /shows\/shows\/dynamic\//.test(u)) return Promise.reject(new Error("upstream down"));
+    return cbx.fetchImpl(input, init);
+  };
+  const addon = createAddon({ fetchImpl, sourceFetch: src.fetchImpl, store });
+  const background = [];
+  const get = async (path) => {
+    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), ENV, { waitUntil: (p) => background.push(p) });
+    return { res, body: await res.json() };
+  };
+  const first = await get("/meta/movie/tt4154796.json");
+  await Promise.allSettled(background);
+  assert.equal(await store.get("xmiss:imdb:tt4154796"), null, "no miss stored after an upstream error");
+  assert.ok(!/max-age=(?:[1-9]\d{3,})/.test(first.res.headers.get("Cache-Control") || ""), "not cached for long");
+  down = false;
+  const again = await get("/meta/movie/tt4154796.json");
+  assert.equal(again.res.status, 200);
+  assert.equal(again.body.meta.id, "tt4154796");
+});

@@ -4,8 +4,9 @@
 
 import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
+import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.0";
+export const ADDON_VERSION = "3.47.1";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
@@ -429,7 +430,10 @@ export const ROW_ALL = "الكل";
 // Genre inside a home row: longest wait for the two indexes (catalogs.js).
 export const ROW_GENRE_WAIT_MS = 6000;
 export const rowHasGenreFilter = (def) => !def?.nuvio && def?.kind === "list" && !def.params?.genre;
-export const rowGenreLabels = (type, lang = "ar") => GENRES[type].map((g) => (lang === "en" ? g : GENRE_AR[g]));
+// id (3.47.1): leaves out the genres with no title in that row (emptygenres.js).
+// rowGenre still accepts them, so older manifests keep working.
+export const rowGenreLabels = (type, lang = "ar", id = "") => GENRES[type]
+  .filter((g) => !genreEmpty(id, g)).map((g) => (lang === "en" ? g : GENRE_AR[g]));
 // "All" of a row in English settings (i18n.js); rowGenre reads any unknown label as the whole row.
 export const ROW_ALL_EN = "All";
 export function rowGenre(type, label) {
@@ -732,6 +736,8 @@ export const CACHE = {
   metaClientMovie: 3600,
   // Catalog page whose cards could not all be completed (retried soon).
   catalogPartial: 120,
+  // Empty partial page (CinemaBox unavailable): retried within seconds (3.47.1).
+  catalogEmptyRetry: 10,
   // "Similar titles" (similar.js): TMDB recommendations change slowly.
   similar: 86400,
   // Custom TMDB list rows (tmdblists.js).

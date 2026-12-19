@@ -132,7 +132,6 @@ export async function buildOne(tmdb, maps, id, now, region = REGION) {
   const kind = kindOf(def.type);
   const map = maps[kind];
   const recent = dateOnly(addDays(now, -120));
-  const yearStart = `${now.getUTCFullYear()}-01-01`;
   const future = dateOnly(addDays(now, 365));
   const oldDate = dateOnly(addDays(now, -180));
   let hits = [];
@@ -164,11 +163,18 @@ export async function buildOne(tmdb, maps, id, now, region = REGION) {
         sort_by: "vote_average.desc", "vote_average.gte": 7, "vote_count.gte": 250, include_adult: "false",
       }, MAX_PAGES);
       break;
-    case "new-and-upcoming-movies":
-      hits = await fetchPages("movie", "discover/movie", {
-        "primary_release_date.gte": yearStart, "primary_release_date.lte": future, sort_by: "primary_release_date.desc", include_adult: "false",
+    case "new-and-upcoming-movies": {
+      // 3.47.1: newest release date first over the next 365 days only gave
+      // obscure future titles (none on CinemaBox: the shelf was empty). The
+      // popular movies of the last eight months and the next three, then
+      // listed newest release first.
+      const pool = await fetchPages("movie", "discover/movie", {
+        "primary_release_date.gte": dateOnly(addDays(now, -240)), "primary_release_date.lte": dateOnly(addDays(now, 90)),
+        sort_by: "popularity.desc", include_adult: "false",
       }, MAX_PAGES);
+      hits = pool.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
       break;
+    }
     case "new-and-returning-series":
       hits = [
         ...await fetchPages("tv", "discover/tv", {
