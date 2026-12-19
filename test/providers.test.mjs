@@ -96,7 +96,30 @@ test("coming this week: the next 7 days from tomorrow (UTC), same discover query
   assert.equal(seen[0]["air_date.lte"], "2026-12-18");
 });
 
-test("rows with hidden titles: a title listed twice counts once before the page is cut (3.47.2)", async () => {
-  const src = (await import("node:fs")).readFileSync(new URL("../src/catalogs.js", import.meta.url), "utf8");
-  assert.match(src, /result = dedupe\(ordered\.filter\(keep\)\)\.slice\(skip, skip \+ PAGE_SIZE\)/);
+test("streaming rows: a title CinemaBox removed or listed twice leaves no gap or repeat between pages (3.47.3)", async () => {
+  const { createAddon } = await import("../src/addon.js");
+  const { memoryStore } = await import("../src/store.js");
+  clearProviderCache();
+  // 120 titles, one listed twice (id 13) and one CinemaBox no longer has (id 12).
+  const items = [];
+  for (let i = 0; i < 120; i++) items.push(["m", i + 1]);
+  items.splice(13, 0, ["m", 13]);
+  useProviderAssets({ async fetch() { return new Response(JSON.stringify({ items })); } });
+  const fetchImpl = async (url) => {
+    const m = /shows\/shows\/dynamic\/(\d+)$/.exec(String(url));
+    if (!m) return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    const id = Number(m[1]);
+    if (id === 12) return new Response(JSON.stringify({ message: "show not exist" }), { status: 400 });
+    return new Response(JSON.stringify({ post_info: { id, type: "MOVIE", title: `M${id}`, release_date: String(Date.UTC(2025, 0, 1)) }, sections: [] }), { status: 200 });
+  };
+  let addon;
+  addon = createAddon({ fetchImpl, store: memoryStore(), selfFetch: (req) => addon.handle(req) });
+  const page = async (skip) => (await (await addon.handle(new Request(`https://x.dev/catalog/movie/cbx-on-osn/skip=${skip}.json`))).json()).metas.map((m) => m.id);
+  const first = await page(0);
+  assert.equal(first.length, 50, "page 1 stays full");
+  assert.ok(!first.includes("cbx_12"));
+  const second = await page(first.length);
+  assert.equal(new Set([...first, ...second]).size, first.length + second.length, "no title repeated on page 2");
+  assert.equal(second[0], "cbx_52");
+  clearProviderCache();
 });

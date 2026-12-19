@@ -680,13 +680,46 @@ async function orderedRow(store, def, kind, extra, ctx) {
   if (src.key) {
     const data = await loadAsset(src.key);
     const items = filterNuvioItems(data?.items, src.filter || {});
-    return Array.isArray(data?.items) ? items.map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" })) : null;
+    if (!Array.isArray(data?.items)) return null;
+    // Titles of the daily file CinemaBox no longer has (3.47.3): left out
+    // before the page is cut, so pages stay full and the next one does not
+    // start with a title already shown.
+    const goneKey = `xgone:${src.key}`;
+    const gone = new Set(((await store.get(goneKey).catch(() => null))?.ids || []).map(Number));
+    const list = items.filter(([, id]) => !gone.has(Number(id))).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
+    list.goneKey = goneKey;
+    list.gone = gone;
+    return list;
   }
   if (!ctx.fanout) return null;
   const got = await indexedIds({ store, fanout: ctx.fanout, background: ctx.background, type: src.type, params: src.params }).catch(() => null);
   if (!got) return null;
   const up = upstreamType(src.type);
   return [...got.ids].map((id) => ({ id, type: up, year: 0 }));
+}
+
+// A row read whole from a static daily file (streaming, world and Nuvio
+// rows; Discover options of those), without a search.
+function staticRow(def, kind, extra) {
+  if (String(extra.search || "").trim()) return false;
+  if (kind === "home") return Boolean(def.nuvio || def.kind === "provider");
+  if (kind !== "discover") return false;
+  if (def.nuvio) return true;
+  const options = discoverOptions(def.id);
+  const option = extra.genre ? options.find((o) => o.label === extra.genre) : options[0];
+  return option?.kind === "provider";
+}
+
+// Titles of a daily file found gone: kept a day (the file is rebuilt daily).
+const GONE_TTL = 86400;
+
+// One page of an ordered whole list (static daily files): hidden and repeated
+// titles out before the page is cut; the list is kept to cut it again.
+function orderedPage(ordered, keep, skip) {
+  const list = dedupe(ordered.filter(keep));
+  const page = list.slice(skip, skip + PAGE_SIZE);
+  if (ordered.goneKey) Object.assign(page, { goneKey: ordered.goneKey, gone: ordered.gone, list });
+  return page;
 }
 
 // One page of a row without the hidden titles: the row is read from its start
@@ -837,6 +870,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
   const kind = rowSearch ? "search" : found.kind;
   let result;
+  let ordered0 = null;
   let searchComplete = true;
   // Whole lists (similar, my list, TMDB lists): hidden titles out, then the page.
   const onlyShown = (list) => {
@@ -871,8 +905,10 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
     // Repeated ids out before the page is cut (3.47.2): a title listed twice
     // in a daily file left page 1 one short and repeated it on page 2.
-    if (ordered) result = dedupe(ordered.filter(keep)).slice(skip, skip + PAGE_SIZE);
+    if (ordered) result = orderedPage(ordered, keep, skip);
     else ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
+  } else if (staticRow(def, kind, extra) && (ordered0 = await orderedRow(store, def, kind, extra, ctx))?.goneKey) {
+    result = orderedPage(ordered0, keep, skip);
   } else {
     ({ result, searchComplete = true } = await fetchAt(skip));
   }
@@ -901,6 +937,19 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
         complete = false;
       }
     } else ({ cards, complete } = await loading);
+    if (result.goneKey) {
+      // A title of the daily file CinemaBox reports as gone (or as the other
+      // type): remembered for this file, and the page is cut again without it.
+      const type0 = (r) => addonType(r?.type);
+      const found = raw.filter((r) => { const c = cards.get(Number(r.id)); return c?.gone || (c?.type && c.type !== type0(r)); }).map((r) => Number(r.id));
+      if (found.length) {
+        const ids = [...new Set([...result.gone, ...found])];
+        await store.put(result.goneKey, { ids }, GONE_TTL).catch(() => {});
+        const drop = new Set(found);
+        raw = dedupe(result.list.filter((r) => !drop.has(Number(r.id)))).slice(skip, skip + PAGE_SIZE);
+        ({ cards, complete } = await loadCards(client, raw, ctx));
+      }
+    }
     if (result.provisional) complete = false;
   } else {
     ({ raw, cards, complete } = result);
