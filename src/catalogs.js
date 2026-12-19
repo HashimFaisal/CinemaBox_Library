@@ -869,7 +869,9 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     if (!got.complete) result.provisional = true;
   } else if (hide && def.kind !== "tonight") {
     const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
-    if (ordered) result = ordered.filter(keep).slice(skip, skip + PAGE_SIZE);
+    // Repeated ids out before the page is cut (3.47.2): a title listed twice
+    // in a daily file left page 1 one short and repeated it on page 2.
+    if (ordered) result = dedupe(ordered.filter(keep)).slice(skip, skip + PAGE_SIZE);
     else ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
   } else {
     ({ result, searchComplete = true } = await fetchAt(skip));

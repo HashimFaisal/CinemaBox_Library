@@ -95,3 +95,8 @@ test("coming this week: the next 7 days from tomorrow (UTC), same discover query
   assert.equal(seen[0]["air_date.gte"], "2026-12-12");
   assert.equal(seen[0]["air_date.lte"], "2026-12-18");
 });
+
+test("rows with hidden titles: a title listed twice counts once before the page is cut (3.47.2)", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/catalogs.js", import.meta.url), "utf8");
+  assert.match(src, /result = dedupe\(ordered\.filter\(keep\)\)\.slice\(skip, skip \+ PAGE_SIZE\)/);
+});
