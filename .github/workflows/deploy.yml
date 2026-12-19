@@ -293,6 +293,19 @@ jobs:
           CBX_BASE: ${{ steps.deploy.outputs.url }}
           CBX_IMDB: ${{ secrets.TMDB_API_KEY != '' && '1' || '0' }}
         run: node scripts/build-static.mjs
+      # Prebuilt movie pages (scripts/build-static-meta.mjs): the details of
+      # the movies on the home rows, refreshed once a day, answered from
+      # ASSETS (src/worker.js staticPage).
+      - name: Restore prebuilt movie pages
+        uses: actions/cache@v4
+        with:
+          path: public/sm
+          key: static-meta-v1-${{ steps.day.outputs.day }}-${{ github.run_id }}
+          restore-keys: static-meta-v1-${{ steps.day.outputs.day }}-
+      - name: Prebuilt movie pages (once a day per movie)
+        continue-on-error: true
+        timeout-minutes: 12
+        run: node scripts/build-static-meta.mjs
       - name: Deploy Pages Advanced Worker and static assets
         id: deploy
         env:

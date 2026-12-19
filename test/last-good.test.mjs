@@ -53,3 +53,33 @@ test("a failed build still answers an old last good copy at once", async () => {
   assert.equal(res.headers.get("X-CBX-Last-Good"), "1");
   assert.ok(Date.now() - t < LAST_GOOD.waitMs);
 });
+
+test("prebuilt next pages are answered from ASSETS (3.47.8)", async () => {
+  const { staticPage } = await import("../src/worker.js");
+  const body = JSON.stringify({ metas: [{ id: "cbx_1", type: "movie", name: "a" }] });
+  const asked = [];
+  const env = { ASSETS: { fetch: async (r) => (asked.push(new URL(r.url).pathname), new URL(r.url).pathname === "/st/catalog/movie/cbx-latest-movies/skip=50.json" ? new Response(body, { headers: { "Content-Type": "application/json" } }) : new Response("nf", { status: 404, headers: { "Content-Type": "text/html" } })) } };
+  const B = "https://cinemabox-library.pages.dev";
+  const hit = await staticPage(new Request(`${B}/catalog/movie/cbx-latest-movies/skip=50.json`), env);
+  assert.equal(await hit.text(), body);
+  assert.equal(hit.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(await staticPage(new Request(`${B}/catalog/movie/cbx-new-movies/skip=50.json`), env), null);
+  assert.equal(await staticPage(new Request(`${B}/catalog/movie/cbx-latest-movies/skip=34.json`), env), null);
+  assert.equal(await staticPage(new Request(`${B}/catalog/movie/cbx-latest-movies/genre=x&skip=50.json`), env), null);
+  assert.equal(await staticPage(new Request(`${B}/catalog/movie/cbx-latest-movies/skip=50.json`, { headers: { "User-Agent": "cinemabox-library-static-build" } }), env), null);
+  assert.equal(asked.length, 1 + 1);
+});
+
+test("prebuilt movie pages are answered from ASSETS; series and configured addresses stay dynamic", async () => {
+  const { staticPage } = await import("../src/worker.js");
+  const body = JSON.stringify({ meta: { id: "tt1", type: "movie", name: "a" } });
+  const env = { ASSETS: { fetch: async (r) => new URL(r.url).pathname === "/sm/meta/movie/tt1.json" ? new Response(body, { headers: { "Content-Type": "application/json" } }) : new Response("nf", { status: 404 }) } };
+  const B = "https://cinemabox-library.pages.dev";
+  const hit = await staticPage(new Request(`${B}/meta/movie/tt1.json`), env);
+  assert.equal(await hit.text(), body);
+  assert.match(hit.headers.get("Cache-Control"), /max-age=3600/);
+  assert.equal(await staticPage(new Request(`${B}/meta/movie/tt2.json`), env), null);
+  assert.equal(await staticPage(new Request(`${B}/meta/series/tt1.json`), env), null);
+  assert.equal(await staticPage(new Request(`${B}/cfg_abc/meta/movie/tt1.json`), env), null);
+  assert.equal(await staticPage(new Request(`${B}/meta/movie/tt1.json?nc=1`), env), null);
+});
