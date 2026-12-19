@@ -97,8 +97,12 @@
   function entry(e) {
     const en = S.lang === "en";
     const name = (en && e.en) || e.name || "";
+    // A CinemaBox image that no longer loads: the backdrop, then the logo (3.47.4).
+    const img = el("img", { src: e.poster || e.background || "/logo.png", alt: "", loading: "lazy" });
+    const backups = [e.background, "/logo.png"].filter((u) => u && u !== img.getAttribute("src"));
+    img.onerror = () => { const next = backups.shift(); if (next) img.src = next; else img.onerror = null; };
     const a = el("a", { class: "ep", href: `/title.html?type=series&id=${e.id}` },
-      el("img", { src: e.poster || "/logo.png", alt: "", loading: "lazy" }),
+      img,
       el("div", {},
         e.season ? el("div", { class: "se", text: t("se", e.season, e.episode ?? "?") }) : null,
         el("h3", { text: name, dir: "auto" }),

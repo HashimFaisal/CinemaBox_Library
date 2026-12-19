@@ -9,6 +9,16 @@
 //   CBXSite.deep(scheme, seg)  nuvio:// or stremio:// install link
 window.CBXSite = (() => {
   const ORIGIN = location.origin;
+  // An image that no longer loads (a CinemaBox image server down, 3.47.4):
+  // the logo instead of a broken image; a title logo is hidden. Images with
+  // their own handler keep it.
+  document.addEventListener("error", (ev) => {
+    const n = ev.target;
+    if (!(n instanceof HTMLImageElement) || n.onerror || n.dataset.cbxFb) return;
+    n.dataset.cbxFb = "1";
+    if (n.classList.contains("d-logo")) n.remove();
+    else { n.src = "/logo.png"; n.classList.add("noimg"); }
+  }, true);
   const TEXT = {
     ar: {
       navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English",
