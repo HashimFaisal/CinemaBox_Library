@@ -224,9 +224,23 @@ jobs:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        id: nvbuild
+        continue-on-error: true
         run: node scripts/build-nuvio-catalogs.mjs
+      # A failed build (D1 daily read limit, TMDB outage): the last saved Nuvio
+      # data is deployed instead of stopping the whole deploy; without any saved
+      # data the deploy still stops (no empty Nuvio rows).
+      - name: Restore last saved Nuvio catalog data after a failed build
+        if: steps.nvbuild.outcome == 'failure'
+        uses: actions/cache/restore@v4
+        with:
+          path: public/pv/nuvio
+          key: nuvio-catalogs-v3-none-${{ github.run_id }}
+          restore-keys: nuvio-catalogs-v3-
+      - name: Require Nuvio catalog data
+        run: test -s public/pv/nuvio/info.json || { echo "No Nuvio catalog data (build failed and nothing saved)"; exit 1; }
       - name: Save refreshed Nuvio catalog data
-        if: github.event_name == 'push' || inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
+        if: steps.nvbuild.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: public/pv/nuvio
