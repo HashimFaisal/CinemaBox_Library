@@ -1,7 +1,7 @@
 // CinemaBox Library web app (3.31.0; network-first site files 3.33.0): pages and data from the network first,
 // the last copy when offline; the site files from the cache, refreshed in the
 // background.
-const CACHE = "cbx-site-3.47.1";
+const CACHE = "cbx-site-3.47.5";
 const SHELL = ["/", "/site.css", "/site.js", "/home.css", "/detail.css", "/title.css", "/logo.png", "/mylist", "/calendar"];
 
 self.addEventListener("install", (e) => {
