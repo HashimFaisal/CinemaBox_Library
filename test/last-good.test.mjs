@@ -83,3 +83,19 @@ test("prebuilt movie pages are answered from ASSETS; series and configured addre
   assert.equal(await staticPage(new Request(`${B}/cfg_abc/meta/movie/tt1.json`), env), null);
   assert.equal(await staticPage(new Request(`${B}/meta/movie/tt1.json?nc=1`), env), null);
 });
+
+test("the first live page after the prebuilt ones never repeats their titles (3.47.10)", async () => {
+  const { afterStatic } = await import("../src/worker.js");
+  const prev = JSON.stringify({ metas: [{ id: "cbx_1" }, { id: "cbx_2" }] });
+  const env = { ASSETS: { fetch: async (r) => (new URL(r.url).pathname === "/st/catalog/movie/cbx-latest-movies/skip=150.json" ? new Response(prev, { headers: { "Content-Type": "application/json" } }) : new Response("nf", { status: 404, headers: { "Content-Type": "text/html" } })) } };
+  const B = "https://cinemabox-library.pages.dev";
+  const live = () => new Response(JSON.stringify({ metas: [{ id: "cbx_2" }, { id: "cbx_3" }] }), { headers: { "Content-Type": "application/json" } });
+  const out = await afterStatic(new Request(`${B}/catalog/movie/cbx-latest-movies/skip=200.json`), env, live());
+  assert.deepEqual((await out.json()).metas.map((m) => m.id), ["cbx_3"]);
+  // Other pages, rows without prebuilt pages and the static build are untouched.
+  for (const u of [`${B}/catalog/movie/cbx-latest-movies/skip=250.json`, `${B}/catalog/movie/cbx-new-movies/skip=200.json`]) {
+    assert.equal((await (await afterStatic(new Request(u), env, live())).json()).metas.length, 2);
+  }
+  const build = new Request(`${B}/catalog/movie/cbx-latest-movies/skip=200.json`, { headers: { "User-Agent": "cinemabox-library-static-build" } });
+  assert.equal((await (await afterStatic(build, env, live())).json()).metas.length, 2);
+});

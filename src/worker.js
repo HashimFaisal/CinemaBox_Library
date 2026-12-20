@@ -232,8 +232,35 @@ export async function staticPage(request, env) {
   }
 }
 
+// The first live page after the prebuilt ones (skip=200): the row may have
+// moved since the deploy snapshot, so titles already on the last prebuilt
+// page (skip=150) are dropped, so the boundary never repeats a title.
+export async function afterStatic(request, env, res) {
+  try {
+    if (request.method !== "GET" || !env?.ASSETS?.fetch || !res?.ok) return res;
+    if ((request.headers.get("User-Agent") || "").includes(STATIC_BUILD_UA)) return res;
+    const url = new URL(request.url);
+    if (url.search) return res;
+    const last = STATIC_PAGES.skips[STATIC_PAGES.skips.length - 1];
+    const m = /^\/catalog\/(movie|series)\/([A-Za-z0-9_-]+)\/skip=(\d+)\.json$/.exec(url.pathname);
+    if (!m || Number(m[3]) !== last + 50) return res;
+    const prev = await env.ASSETS.fetch(new Request(`${url.origin}${STATIC_PAGES.prefix}/catalog/${m[1]}/${m[2]}/skip=${last}.json`));
+    if (!prev.ok || !/json/.test(prev.headers.get("Content-Type") || "")) return res;
+    const shown = new Set(((await prev.json())?.metas || []).map((x) => x?.id));
+    if (!shown.size) return res;
+    const body = await res.clone().json();
+    if (!Array.isArray(body?.metas) || !body.metas.some((x) => shown.has(x?.id))) return res;
+    body.metas = body.metas.filter((x) => !shown.has(x?.id));
+    const headers = new Headers(res.headers);
+    headers.delete("Content-Length");
+    return new Response(JSON.stringify(body), { status: res.status, headers });
+  } catch {
+    return res;
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
-    return (await staticPage(request, env)) || cachedHandle(request, env, ctx);
+    return (await staticPage(request, env)) || afterStatic(request, env, await cachedHandle(request, env, ctx));
   },
 };
