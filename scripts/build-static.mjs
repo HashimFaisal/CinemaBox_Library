@@ -156,7 +156,7 @@ async function main() {
     if (!DRY) writeFile(rel, JSON.stringify({ metas }));
     exclude.push(`/${rel}`);
     ok++;
-    staticRows.add(`undefined/${c.id}`);
+    staticRows.add(`${c.type}/${c.id}`);
     for (const p of results.find((r) => r.c === c).pages) {
       // Keep the next pages under /st first. After every first page has had
       // its route slot, the second pass promotes skip=50 pages into direct
