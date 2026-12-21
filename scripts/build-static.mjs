@@ -155,11 +155,23 @@ async function main() {
     if (!DRY) writeFile(rel, JSON.stringify({ metas }));
     exclude.push(`/${rel}`);
     ok++;
+    let directNext = 0;
     for (const p of results.find((r) => r.c === c).pages) {
-      if (!DRY) writeFile(`${STATIC_DIR}/catalog/${c.type}/${c.id}/skip=${p.skip}.json`, JSON.stringify({ metas: p.metas }));
+      // The first scroll page is the highest-value next-page request. Serve
+      // it as a Pages asset when one route slot remains; all other pages keep
+      // the Worker fallback so missing/stale files never break pagination.
+      const direct = p.skip === 50 && exclude.length + routes.include.length < ROUTE_LIMIT;
+      const nextRel = direct
+        ? `catalog/${c.type}/${c.id}/skip=${p.skip}.json`
+        : `${STATIC_DIR}/catalog/${c.type}/${c.id}/skip=${p.skip}.json`;
+      if (!DRY) writeFile(nextRel, JSON.stringify({ metas: p.metas }));
+      if (direct) {
+        exclude.push(`/${nextRel}`);
+        directNext++;
+      }
       nextOk++;
     }
-    console.log(`${kept ? "KEPT" : "OK  "} ${rel}: ${metas.length} metas${kept ? " (previous static copy, CinemaBox slow)" : ""}`);
+    console.log(`${kept ? "KEPT" : "OK  "} ${rel}: ${metas.length} metas${directNext ? ", skip=50 served statically" : ""}${kept ? " (previous static copy, CinemaBox slow)" : ""}`);
   }
 
   routes.exclude = exclude;
