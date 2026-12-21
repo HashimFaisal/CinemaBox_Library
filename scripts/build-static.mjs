@@ -7,9 +7,9 @@
 // The home screen is the busiest part of the addon: every app start asks
 // for the first page of each home row. This script saves those pages (and
 // the default manifest) as plain files in public/ and excludes exactly those
-// paths from the Worker in public/_routes.json. Everything else (scrolling
-// with skip, Discover filters, search, meta, configured cfg_ addresses)
-// stays dynamic and unchanged.
+// paths from the Worker in public/_routes.json. The first scroll page (skip=50)
+// is also served directly when the route budget allows; deeper pages, Discover
+// filters, search, meta and configured cfg_ addresses retain their Worker fallback.
 //
 // A row is only made static when the live response is complete (not a
 // partial build). Any row that fails stays dynamic, so a failed run only
@@ -36,9 +36,9 @@ const MIN_METAS = 10;
 // Paths this script manages; removed first so a stale file never lingers.
 const MARK = "/catalog/";
 const MANIFEST = "/manifest.json";
-// Next pages of each row (3.47.8), served by the Worker from ASSETS
-// (src/worker.js staticPage); saved only after a fresh first page, so all
-// pages of a row come from one moment. A short page ends the row.
+// Next pages of each row (3.47.8), saved only after a fresh first page, so
+// pages of a row come from one moment. Most are served by the Worker from
+// ASSETS (src/worker.js staticPage); skip=50 can be a direct Pages asset.
 const NEXT_SKIPS = [50, 100, 150];
 const STATIC_DIR = "st";
 
