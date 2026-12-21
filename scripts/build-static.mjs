@@ -142,6 +142,7 @@ async function main() {
   }));
   let nextOk = 0;
   let ok = 0;
+  const staticRows = new Set();
   for (const { c, metas, error, kept } of results) {
     const rel = `catalog/${c.type}/${c.id}.json`;
     if (!metas) {
@@ -155,24 +156,33 @@ async function main() {
     if (!DRY) writeFile(rel, JSON.stringify({ metas }));
     exclude.push(`/${rel}`);
     ok++;
-    let directNext = 0;
+    staticRows.add(`undefined/${c.id}`);
     for (const p of results.find((r) => r.c === c).pages) {
-      // The first scroll page is the highest-value next-page request. Serve
-      // it as a Pages asset when one route slot remains; all other pages keep
-      // the Worker fallback so missing/stale files never break pagination.
-      const direct = p.skip === 50 && exclude.length + routes.include.length < ROUTE_LIMIT;
-      const nextRel = direct
-        ? `catalog/${c.type}/${c.id}/skip=${p.skip}.json`
-        : `${STATIC_DIR}/catalog/${c.type}/${c.id}/skip=${p.skip}.json`;
-      if (!DRY) writeFile(nextRel, JSON.stringify({ metas: p.metas }));
-      if (direct) {
-        exclude.push(`/${nextRel}`);
-        directNext++;
-      }
+      // Keep the next pages under /st first. After every first page has had
+      // its route slot, the second pass promotes skip=50 pages into direct
+      // Pages assets using only the remaining route budget.
+      if (!DRY) writeFile(`${STATIC_DIR}/catalog/${c.type}/${c.id}/skip=${p.skip}.json`, JSON.stringify({ metas: p.metas }));
       nextOk++;
     }
-    console.log(`${kept ? "KEPT" : "OK  "} ${rel}: ${metas.length} metas${directNext ? ", skip=50 served statically" : ""}${kept ? " (previous static copy, CinemaBox slow)" : ""}`);
+    console.log(`${kept ? "KEPT" : "OK  "} ${rel}: ${metas.length} metas${kept ? " (previous static copy, CinemaBox slow)" : ""}`);
   }
+
+  // Never spend next-page route slots before all available first-page rows
+  // are excluded. This preserves the home-screen savings for every row.
+  let directNext = 0;
+  for (const { c, pages } of results) {
+    if (!staticRows.has(`${c.type}/${c.id}`)) continue;
+    const firstNext = pages.find((p) => p.skip === 50);
+    if (!firstNext || exclude.length + routes.include.length >= ROUTE_LIMIT) continue;
+    const rel = `catalog/${c.type}/${c.id}/skip=50.json`;
+    if (!DRY) {
+      writeFile(rel, JSON.stringify({ metas: firstNext.metas }));
+      fs.rmSync(path.join(PUBLIC, `${STATIC_DIR}/catalog/${c.type}/${c.id}/skip=50.json`), { force: true });
+    }
+    exclude.push(`/${rel}`);
+    directNext++;
+  }
+  console.log(`First scroll pages served directly: ${directNext}`);
 
   routes.exclude = exclude;
   if (!DRY) fs.writeFileSync(ROUTES, `${JSON.stringify(routes, null, 2)}\n`);
