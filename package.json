@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "for f in src/*.js scripts/*.mjs functions/*.js; do node --check \"$f\" || exit 1; done",
+    "check": "for f in src/*.js scripts/*.mjs functions/*.js; do node --check \"$f\" || exit 1; done && node --check \"scripts/lib/local-d1.mjs\"",
     "test": "node scripts/run-tests.mjs",
     "audit:live": "node scripts/live-audit.mjs",
     "bench:search": "node scripts/search-benchmark.mjs",
