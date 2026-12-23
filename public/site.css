@@ -10,8 +10,9 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body { margin: 0; font-family: "IBM Plex Sans Arabic", "Inter", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
-body.en { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; font-family: "IBM Plex Sans Arabic", "JetBrains Sans", "Inter", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+/* JetBrains Sans is referenced as a locally installed font only; this repo does not redistribute its font software. */
+body.en { font-family: "JetBrains Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 img { max-width: 100%; }
@@ -268,8 +269,9 @@ html { -webkit-tap-highlight-color: transparent; }
    #B8BEC5 / #969CA3, border #252A2A; posters 126 x 187 (0.675), 12px
    corners, 1px top edge (white 28%) and a 10% top sheen; row title 18px
    semibold, a 40px "view all" button (16px corners); 16px page sides,
-   24px between sections, 10px between posters. Inter is the design JetBrains
-   Sans (the app font) is drawn from; IBM Plex Sans Arabic for Arabic. */
+   24px between sections, 10px between posters. JetBrains Sans is preferred
+   for English when locally installed; Inter is the web-safe fallback. IBM
+   Plex Sans Arabic remains the Arabic font (JetBrains Sans has no Arabic). */
 :root {
   --bg: #0d0d0d; --panel: #1a1a1a; --card: #222222; --card2: #2a2a2a;
   --text: #f5f7f8; --text2: #b8bec5; --muted: #969ca3;
