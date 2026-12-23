@@ -162,7 +162,6 @@ async function buildSection(c) {
     }
     // A page cut short (CinemaBox slow) would make the app ask for a skip
     // that has no file: the section ends at the last complete page instead.
-    if (!complete && metas.length < PAGE_SIZE && metas.length) report.partial.push(`${c.id}@${skip}: ${metas.length}`);
     if (metas.some((m) => shown.has(m.id))) {
       report.partial.push(`${c.id}@${skip}: repeated title`);
       break;
