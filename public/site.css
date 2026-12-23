@@ -2,6 +2,29 @@
    page, in the spirit of Apple TV and Netflix. Header, tab bar and footer
    come from site.js. */
 @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap");
+
+/* JetBrains Sans: original Nuvio Enhanced font assets, bundled locally. */
+@font-face {
+  font-family: "JetBrains Sans";
+  src: url("/fonts/jetbrains-sans-regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Sans";
+  src: url("/fonts/jetbrains-sans-semibold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Sans";
+  src: url("/fonts/jetbrains-sans-bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
   --bg: #050506; --panel: #0f0f12; --card: #16161a; --card2: #1d1d22; --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16);
@@ -10,8 +33,8 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body { margin: 0; font-family: "IBM Plex Sans Arabic", "Inter", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
-body.en { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; font-family: "JetBrains Sans", "IBM Plex Sans Arabic", "Inter", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+body.en { font-family: "JetBrains Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 img { max-width: 100%; }
@@ -268,8 +291,8 @@ html { -webkit-tap-highlight-color: transparent; }
    #B8BEC5 / #969CA3, border #252A2A; posters 126 x 187 (0.675), 12px
    corners, 1px top edge (white 28%) and a 10% top sheen; row title 18px
    semibold, a 40px "view all" button (16px corners); 16px page sides,
-   24px between sections, 10px between posters. Inter is the design JetBrains
-   Sans (the app font) is drawn from; IBM Plex Sans Arabic for Arabic. */
+   24px between sections, 10px between posters. JetBrains Sans is bundled locally
+   from Nuvio Enhanced; IBM Plex Sans Arabic remains the Arabic fallback. */
 :root {
   --bg: #0d0d0d; --panel: #1a1a1a; --card: #222222; --card2: #2a2a2a;
   --text: #f5f7f8; --text2: #b8bec5; --muted: #969ca3;
