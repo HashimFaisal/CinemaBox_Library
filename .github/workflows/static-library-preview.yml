@@ -1,0 +1,95 @@
+name: Static library preview
+
+# Builds the static library from a recent, already-cached D1 snapshot and
+# deploys it to a preview address. This workflow never reads remote D1.
+# Run manually only after the normal production workflow has saved a fresh copy.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: static-library-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Validate
+        run: |
+          npm run check
+          npm test
+      # Daily data files of the production deploy (search, ratings, providers,
+      # world sections, anime, Nuvio rows), restored from its caches.
+      - uses: actions/cache/restore@v4
+        with: { path: public/sd, key: none-sd, restore-keys: search-data-v4- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/imr, key: none-imr, restore-keys: imdb-ratings-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/pv, key: none-pv, restore-keys: streaming-rows-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/pv/nuvio, key: none-nv, restore-keys: nuvio-catalogs-v3- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/ws, key: none-ws, restore-keys: world-sections-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/an, key: none-an, restore-keys: anime-ids-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/ex, key: none-ex, restore-keys: exclusive-v1- }
+      - name: Require exclusive-section data
+        run: test -s public/ex/exclusive.json || { echo 'Exclusive-section data is missing; refusing a preview without the section lock.'; exit 1; }
+      - name: Restore D1 copy
+        uses: actions/cache/restore@v4
+        with: { path: .cache/d1.sqlite*, key: none-d1, restore-keys: d1-snapshot-v1- }
+      - name: Require a recent cached D1 copy (no remote D1 calls)
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const db = '.cache/d1.sqlite';
+          const stamp = `${db}.json`;
+          if (!fs.existsSync(db) || !fs.existsSync(stamp)) throw new Error('No cached D1 snapshot; refusing to contact remote D1 from preview.');
+          const info = JSON.parse(fs.readFileSync(stamp, 'utf8'));
+          const age = Date.now() - Date.parse(info.at || '');
+          if (!Number.isFinite(age) || age < 0 || age > 20 * 3600 * 1000) throw new Error('Cached D1 snapshot is older than 20 hours; refusing remote D1 reads.');
+          if (fs.statSync(db).size < 4096) throw new Error('Cached D1 snapshot is unexpectedly small.');
+          console.log(`Using cached D1 snapshot (${Math.round(age / 3600000)}h old, ${info.rows ?? 'unknown'} rows); remote D1 is not queried.`);
+          NODE
+      - name: Build the static library in process
+        timeout-minutes: 90
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          CBX_INLINE_META: "1"
+          CBX_META_LIMIT: "3000"
+        run: |
+          node --experimental-sqlite --no-warnings scripts/build-library.mjs
+          echo "files in public/: $(find public -type f | wc -l) (Cloudflare Pages Free: 20000)"
+      - name: Bind KV and D1 like production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          KV=$(npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="cinemabox-library-data"||x.title.endsWith("-cinemabox-library-data"));process.stdout.write(n?n.id:"")}catch{}})')
+          DB=$(npx wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const n=a.find(x=>x.name==="cinemabox-library-ids");process.stdout.write(n?(n.uuid||n.id||""):"")}catch{}})')
+          [ -n "$KV" ] && printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$KV" >> wrangler.toml
+          [ -n "$DB" ] && printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\n' "$DB" >> wrangler.toml
+          true
+      - name: Deploy preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler pages deploy public --project-name cinemabox-library --branch static-library
+      - name: Check the preview
+        run: |
+          B=https://static-library.cinemabox-library.pages.dev
+          sleep 20
+          for p in /manifest.json /catalog/movie/cbx-new-movies.json /catalog/movie/cbx-new-movies/skip=50.json /catalog/series/cbx-latest-series/skip=100.json; do
+            printf '%-55s ' "$p"; curl -s -o /tmp/b -w '%{http_code} %{size_download}B ' "$B$p"; head -c 80 /tmp/b; echo
+          done
+          ID=$(node -e 'const d=require("/home/runner/work/CinemaBox_Library/CinemaBox_Library/public/catalog/movie/cbx-new-movies.json");process.stdout.write(d.metas[0].id)')
+          printf 'meta %s ' "$ID"; curl -s -o /tmp/b -w '%{http_code} %{size_download}B ' "$B/meta/movie/$ID.json"; head -c 100 /tmp/b; echo
