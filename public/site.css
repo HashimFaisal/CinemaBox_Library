@@ -260,3 +260,124 @@ html { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
 }
+
+/* 3.49.0: Nuvio Enhanced, copied from its source (NuvioMobile-Enhanced,
+   core/ui/Tokens.kt, ThemeColors.White, ShelfComponents.kt,
+   FloatingNavigationBar.kt, SettingsComponents.kt):
+   background #0D0D0D, surface #1A1A1A, card #222222, text #F5F7F8 /
+   #B8BEC5 / #969CA3, border #252A2A; posters 126 x 187 (0.675), 12px
+   corners, 1px top edge (white 28%) and a 10% top sheen; row title 18px
+   semibold, a 40px "view all" button (16px corners); 16px page sides,
+   24px between sections, 10px between posters. Inter is the design JetBrains
+   Sans (the app font) is drawn from; IBM Plex Sans Arabic for Arabic. */
+:root {
+  --bg: #0d0d0d; --panel: #1a1a1a; --card: #222222; --card2: #2a2a2a;
+  --text: #f5f7f8; --text2: #b8bec5; --muted: #969ca3;
+  --line: rgba(37,42,42,.55); --line2: #3a4040; --accent: #f5f5f5; --radius: 24px;
+  --side: 16px; --ease: cubic-bezier(.2,0,0,1); --head: 56px;
+}
+@media (min-width: 768px) { :root { --side: 24px; } }
+@media (min-width: 1024px) { :root { --side: 28px; } }
+@media (min-width: 1440px) { :root { --side: 32px; } }
+body { background: var(--bg); color: var(--text); font-size: 15px; line-height: 22px; }
+.wrap { max-width: none; padding: 0 var(--side); }
+.site-foot { display: none; }
+::selection { background: rgba(255,255,255,.15); }
+
+/* Tab roots have no top bar, like the app. Other pages: a back arrow and
+   the page name. */
+body:not(.sub) .top { display: none; }
+.top, .top.solid { background: var(--bg); border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.top .nav, .top .my-link, .top .get-btn, .top .brand, .top-end .lang-btn { display: none !important; }
+.top .wrap { height: 56px; gap: 8px; }
+.back-btn { display: inline-grid !important; width: 40px; height: 40px; padding: 0; border-radius: 50%; color: var(--text); background: transparent; margin-inline-start: -8px; }
+.back-btn:hover { background: rgba(255,255,255,.08); }
+.top-title { display: block !important; text-align: start; font-size: 18px; font-weight: 600; opacity: 0; }
+.top.titled .top-title { opacity: 1; }
+.top-end { margin-inline-start: 0; min-width: 0; }
+
+/* Page title of the tab screens (NuvioScreenHeader: 38px bold, -1.2px). */
+.page-head { padding: calc(10px + env(safe-area-inset-top)) 0 4px; }
+.page-head h1 { margin: 0; font-size: 38px; line-height: 42px; font-weight: 700; letter-spacing: -1.2px; }
+.page-head .kicker { display: none; }
+.page-head p, .page-head .lead { color: var(--muted); font-size: 14px; line-height: 20px; margin: 6px 0 0; }
+body.sub .page-head { padding-top: 4px; }
+
+/* Avatar of the Profile tab (the app shows the profile picture). */
+.avatar { display: block; width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #9fd8ff 0, #3d7cf2 34%, #3b2a8f 70%, #12123a 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+
+/* Phones: the floating glass bar (FloatingNavigationBar: a pill at most
+   400px wide, 28px icons, labels under them, the selected tab in a darker
+   lens with a light edge). */
+@media (max-width: 900px) {
+  .tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; grid-template-columns: none; position: fixed; z-index: 50; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; right: auto; inset-inline: auto; transform: translateX(-50%); width: min(400px, calc(100% - 32px)); height: 72px; padding: 4px; border-radius: 999px;
+    background: rgba(26,26,26,.55); backdrop-filter: saturate(160%) blur(28px); -webkit-backdrop-filter: saturate(160%) blur(28px); border: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.07), 0 12px 32px rgba(0,0,0,.5); }
+  .tabbar { left: 50%; }
+  .tabbar .rail-only { display: none; }
+  .tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; color: var(--text); font-size: 12px; line-height: 15px; font-weight: 600; padding: 0; text-decoration: none; transition: background .22s var(--ease); }
+  .tabbar a .ico { display: grid; place-items: center; width: 28px; height: 28px; background: none !important; border-radius: 0; }
+  .tabbar a .ico svg { width: 28px; height: 28px; display: block; }
+  .tabbar a.on, .tabbar a.alt-on { background: rgba(0,0,0,.34); box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
+  .tabbar a:active { background: rgba(255,255,255,.08); }
+  .tabbar a .nav-count { position: absolute; top: 6px; inset-inline-start: calc(50% + 8px); background: var(--text); color: #111; }
+  body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+}
+/* Wide screens: the side rail of Nuvio on TV and desktop. */
+@media (min-width: 901px) {
+  .tabbar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; position: fixed; z-index: 50; inset-block: 0; inset-inline-start: 0; width: 88px; background: var(--bg); }
+  .tabbar a { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; color: var(--muted); text-decoration: none; transition: color .15s, background .15s; }
+  .tabbar a:hover { color: var(--text); background: rgba(255,255,255,.08); }
+  .tabbar a.on { color: var(--text); background: rgba(255,255,255,.15); }
+  .tabbar a .ico svg { width: 26px; height: 26px; display: block; }
+  .tabbar a .avatar { width: 28px; height: 28px; }
+  .tabbar a .lbl { position: absolute; inset-inline-start: 60px; white-space: nowrap; background: var(--card); color: var(--text); font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .tabbar a:hover .lbl { opacity: 1; }
+  .tabbar a .nav-count { position: absolute; top: 4px; inset-inline-end: 2px; background: var(--text); color: #111; }
+  body { padding-inline-start: 88px; }
+}
+
+/* Poster card (NuvioPosterCard). */
+.poster .art { aspect-ratio: .675; border-radius: 12px; background: var(--panel); box-shadow: none; }
+.poster .art::before { content: ""; position: absolute; inset: 0 0 auto; height: 22%; z-index: 1; pointer-events: none; background: linear-gradient(rgba(255,255,255,.10), transparent); }
+.poster .art::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: inherit; padding: 1px; background: linear-gradient(rgba(255,255,255,.28), rgba(255,255,255,.092) 50%, rgba(255,255,255,0));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.poster:hover .art { transform: none; box-shadow: none; filter: brightness(1.08); }
+.poster:active .art { transform: scale(.97); }
+.poster .ph { color: var(--muted); font-size: 16px; font-weight: 600; padding: 14px; }
+.poster .cap { padding: 6px 0 0; line-height: 20px; }
+.poster .cap b { font-weight: 400; font-size: 14px; line-height: 20px; color: var(--text); }
+.poster .cap span { color: var(--muted); font-size: 11px; line-height: 16px; font-weight: 500; margin-top: 0; }
+.strip { grid-auto-columns: 126px; gap: 10px; padding: 0; margin: 0; scroll-padding-inline: var(--side); }
+.posters { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 18px 10px; }
+@media (min-width: 901px) { .strip { grid-auto-columns: 150px; gap: 14px; } .posters { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+.skel { aspect-ratio: .675; border-radius: 12px; background: rgba(255,255,255,.06); }
+
+/* Row (NuvioShelfSection): the title, then the posters 10px under it; the
+   rows run to the screen edge. */
+.sec { padding-top: 24px; }
+.row-sec .strip-wrap { margin-inline: calc(-1 * var(--side)); }
+.row-sec .strip { padding-inline: var(--side); }
+.sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.sec-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-head > a { flex: none; width: 40px; height: 40px; border-radius: 16px; background: var(--panel); display: grid; place-items: center; font-size: 0; color: transparent; overflow: hidden; text-decoration: none; }
+.sec-head > a::after { content: ""; width: 20px; height: 20px; background: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.42 1.41l4.59-4.59a1 1 0 0 0 0-1.41l-4.6-4.59a1 1 0 0 0-1.41.01z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.42 1.41l4.59-4.59a1 1 0 0 0 0-1.41l-4.6-4.59a1 1 0 0 0-1.41.01z'/%3E%3C/svg%3E") center / contain no-repeat; }
+[dir="rtl"] .sec-head > a::after { transform: scaleX(-1); }
+.sec-head > a:hover { background: var(--card); }
+.s-arrow { display: none !important; }
+
+/* Buttons and chips. NuvioPrimaryButton: white, 16px corners; chips are
+   pills on the surface color. */
+.btn { border-radius: 16px; background: var(--panel); color: var(--text); font-weight: 600; font-size: 14px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.btn:hover { background: var(--card); }
+.btn.white, .btn.primary { background: var(--accent); color: #111; }
+.btn.white:hover, .btn.primary:hover { background: #fff; }
+.btn.lg { border-radius: 999px; padding: 14px 32px; font-size: 16px; }
+.btn.sm { border-radius: 999px; font-size: 13px; }
+.btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--line2); }
+.chipbtn, .chips button, .tabs button, .qk { border-radius: 999px; }
+a:focus-visible, button:focus-visible, select:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.poster:focus-visible .art { box-shadow: 0 0 0 2px #fff; transform: none; }
+.toast { background: var(--card); color: var(--text); border-radius: 16px; }
