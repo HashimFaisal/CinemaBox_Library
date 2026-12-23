@@ -20,7 +20,8 @@ import { catalogNameEn, EN_DESCRIPTION } from "./i18n.js";
 import { configSegment, DEFAULT_CONFIG, homeRows as configuredRows, parseConfigSegment } from "./userconfig.js";
 import { annotateLinks, posterAvailability } from "./posters.js";
 import { cardsBatch } from "./cards.js";
-import { hiddenTitles, resolveCatalog } from "./catalogs.js";
+import { findCatalog, hiddenTitles, resolveCatalog } from "./catalogs.js";
+import { exclusiveApplies, exclusiveTitles, unionExclude } from "./exclusive.js";
 import { allLists, epochLeft, indexKey, indexPages, indexResponse, indexYears, lookupList } from "./catindex.js";
 import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
@@ -1069,7 +1070,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
-        const exclude = await excludeNow();
+        // Exclusive sections (3.49.0, exclusive.js): Arabic, Turkish, Indian,
+        // anime and cartoon titles stay out of the general rows.
+        const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
+        const exclude = unionExclude(await excludeNow(), exclusive);
         const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
