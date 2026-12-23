@@ -123,12 +123,40 @@
 
   code { background: var(--card2); border-radius: 5px; padding: 1px 6px; font-size: .85em; }
 
+  /* 3.48.0: one tab at a time, like an app's settings screen. */
+  .s-head { padding-top: clamp(22px, 4vw, 40px); }
+  .s-head h1 { margin: 0 0 6px; font-size: clamp(1.6rem, 3.4vw, 2.3rem); line-height: 1.2; }
+  .s-head p { margin: 0; color: var(--muted); max-width: 680px; font-size: .95rem; }
+  .stabs { position: sticky; top: var(--head); z-index: 30; padding: 12px 0; margin-top: 14px; background: rgba(5,5,6,.85); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--line); }
+  .stab-seg { display: flex; width: 100%; max-width: 560px; background: rgba(255,255,255,.08); border: 0; border-radius: 12px; }
+  .stab-seg button { flex: 1; padding: 8px 6px; font-weight: 600; color: rgba(245,245,247,.75); white-space: nowrap; }
+  .stab-seg button[aria-selected="true"] { background: rgba(255,255,255,.92); color: #000; box-shadow: none; }
+  .stab-install { display: none; }
+  .step { display: none; }
+  main > section.panel { display: none; animation: tabIn .22s var(--ease); }
+  main > section.panel.on { display: block; }
+  @keyframes tabIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  #options { padding-bottom: 8px; }
+  #options .opt { padding: 14px 2px; align-items: center; }
+  @media (max-width: 920px) {
+    .stab-install { display: block; }
+    .side { display: none; }
+    .side.on { display: grid; animation: tabIn .22s var(--ease); }
+    .layout { padding-top: 18px; }
+    .s-head p { display: none; }
+    #options .opt { flex-wrap: wrap; }
+    #options .opt .txt { flex: 1 1 200px; }
+    #options .select-control { max-width: none; width: 100%; }
+    .bar { bottom: calc(66px + env(safe-area-inset-bottom)); padding-bottom: 10px; }
+    body { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+    .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
+    .layout { padding-bottom: 24px; }
+  }
   @media (max-width: 920px) {
     .layout { grid-template-columns: 1fr; }
     .side { position: static; }
     .hero .wrap { grid-template-columns: 1fr; }
     .bar { display: flex; }
-    .toast { bottom: 90px; }
   }
   @media (max-width: 520px) {
     .rowi { gap: 7px; padding: 7px 8px; }
@@ -140,19 +168,18 @@
 </head>
 <body>
 
-<div class="hero">
-  <div class="wrap">
-    <div>
-      <h1 data-t="heroTitle"></h1>
-      <p data-t="heroText"></p>
-      <div class="cta">
-        <a class="btn primary" id="heroInstall" href="#install"></a>
-        <a class="btn" href="#rows" data-t="heroCustomize"></a>
-      </div>
-      <nav class="subnav"><a href="#rows" data-t="secRows"></a><a href="#lists" data-t="secLists"></a><a href="#options" data-t="secOptions"></a><a href="#install" data-t="secInstall"></a></nav>
-    </div>
-  </div>
+<div class="wrap s-head">
+  <h1 data-t="heroTitle"></h1>
+  <p data-t="heroText"></p>
 </div>
+<nav class="stabs" id="stabs" role="tablist">
+  <div class="wrap"><div class="seg stab-seg">
+    <button type="button" role="tab" data-tab="rows" data-t="secRows"></button>
+    <button type="button" role="tab" data-tab="lists" data-t="secLists"></button>
+    <button type="button" role="tab" data-tab="options" data-t="secOptions"></button>
+    <button type="button" role="tab" data-tab="install" class="stab-install" data-t="secInstall"></button>
+  </div></div>
+</nav>
 
 <div class="wrap layout">
   <main>
@@ -208,7 +235,7 @@
       <div class="field"><input id="importUrl" type="text" dir="ltr" autocomplete="off"><button class="btn" id="importBtn" type="button" data-t="load"></button></div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="tools" data-in="options">
       <div class="phead"><div class="step">4</div><div><h2 data-t="extraTitle"></h2><p data-t="extraText"></p></div></div>
       <div class="cta">
         <a class="btn" href="/tonight" data-t="extraTonight"></a>
@@ -390,7 +417,6 @@
   function applyLang() {
     document.title = t("title");
     for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
-    $("heroInstall").textContent = t("heroInstall");
     $("q").placeholder = t("search");
     $("listUrl").placeholder = t("listUrl");
     $("listName").placeholder = t("listName");
@@ -587,7 +613,6 @@
     $("url").textContent = url;
     for (const a of [$("nuvioBtn"), $("barNuvio")]) a.href = deep("nuvio");
     $("stremioBtn").href = deep("stremio");
-    $("heroInstall").href = "#install";
     $("genreFilter").checked = state.genreFilter;
     $("rowSearch").checked = state.rowSearch;
     $("region").value = state.region;
@@ -667,14 +692,25 @@
     render();
     toast(t("imported"));
   };
-  // Active section in the top bar.
-  const links = [...document.querySelectorAll(".subnav a")];
-  if ("IntersectionObserver" in window) {
-    const io = new IntersectionObserver((entries) => {
-      for (const en of entries) if (en.isIntersecting) for (const a of links) a.classList.toggle("on", a.getAttribute("href") === `#${en.target.id}`);
-    }, { rootMargin: "-40% 0px -55% 0px" });
-    for (const id of ["rows", "lists", "options", "install"]) io.observe($(id));
+  // Tabs (3.48.0): one part of the settings at a time; the tab is kept in
+  // the address (#/rows, #/lists, #/options, #/install).
+  const TABS = ["rows", "lists", "options", "install"];
+  const narrow = matchMedia("(max-width: 920px)");
+  // "#/rows" (no element has that id, so the page never jumps); old "#install" links still work.
+  const tabOf = () => location.hash.replace(/^#\/?/, "");
+  function showTab(name, scroll) {
+    if (!TABS.includes(name)) name = "rows";
+    if (name === "install" && !narrow.matches) name = "rows";
+    for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+    for (const sec of document.querySelectorAll("main > section.panel")) sec.classList.toggle("on", (sec.dataset.in || sec.id) === name);
+    $("install").classList.toggle("on", name === "install");
+    if (location.hash !== `#/${name}`) history.replaceState(null, "", `${location.pathname}${location.search}#/${name}`);
+    if (scroll) { const y = $("stabs").getBoundingClientRect().top + scrollY - (parseInt(getComputedStyle(document.documentElement).getPropertyValue("--head")) || 56); if (scrollY > y) scrollTo({ top: y }); }
   }
+  for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => showTab(b.dataset.tab, true);
+  addEventListener("hashchange", () => showTab(tabOf()));
+  narrow.addEventListener("change", () => showTab(tabOf()));
+  showTab(tabOf());
 
   fetch(`${ORIGIN}/_cbx/homerows.json`).then((r) => r.json()).then((body) => {
     rows = body.rows || [];

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050506">
+<title>CinemaBox Library • المزيد</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/site.css">
+<style>
+  /* "More" (3.48.0): the app's settings hub, grouped lists like iOS and
+     Android settings. */
+  .mo { max-width: 720px; margin: 0 auto; padding-bottom: 40px; }
+  .mo .page-head { padding-bottom: 18px; }
+  .mo-card { display: flex; align-items: center; gap: 14px; background: linear-gradient(135deg, rgba(229,9,20,.22), rgba(255,255,255,.04) 60%), var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin-bottom: 26px; }
+  .mo-card img { width: 56px; height: 56px; border-radius: 14px; flex: none; }
+  .mo-card .who { flex: 1; min-width: 0; }
+  .mo-card b { display: block; font-size: 1.05rem; }
+  .mo-card .cfgtag { margin-top: 4px; }
+  .grp { margin-bottom: 24px; }
+  .grp h2 { margin: 0 6px 8px; font-size: .8rem; font-weight: 600; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 13px; width: 100%; padding: 12px 14px; min-height: 58px; border: 0; background: none; text-align: start; text-decoration: none; cursor: pointer; color: var(--text); transition: background .15s; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .item:hover { background: rgba(255,255,255,.04); }
+  .item:active { background: rgba(255,255,255,.08); }
+  .item .ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; }
+  .item .ic svg { width: 19px; height: 19px; }
+  .item .tx { flex: 1; min-width: 0; }
+  .item .tx b { display: block; font-weight: 500; font-size: .97rem; }
+  .item .tx small { display: block; color: var(--muted); font-size: .82rem; line-height: 1.4; }
+  .item .chev { flex: none; color: #5c5c64; width: 18px; height: 18px; }
+  [dir="rtl"] .item .chev { transform: scaleX(-1); }
+  .item .seg { flex: none; }
+  .item .seg button { padding: 6px 13px; font-size: .86rem; }
+  .c-red { background: #e50914; } .c-blue { background: #0a84ff; } .c-green { background: #30d158; } .c-orange { background: #ff9f0a; }
+  .c-purple { background: #bf5af2; } .c-teal { background: #40c8e0; } .c-gray { background: #636366; } .c-pink { background: #ff375f; }
+  .mo-foot { text-align: center; color: #6e6e76; font-size: .8rem; margin-top: 8px; }
+  @media (max-width: 900px) { .mo .page-head { padding-top: 18px; } }
+</style>
+</head>
+<body>
+<main class="wrap mo">
+  <div class="page-head">
+    <h1 data-t="title"></h1>
+  </div>
+  <div class="mo-card">
+    <img src="/logo.png" alt="">
+    <div class="who"><b>CinemaBox Library</b><span class="cfgtag" id="cfgTag"></span></div>
+    <button class="btn white sm" type="button" id="install" data-t="install"></button>
+  </div>
+  <div id="groups"></div>
+  <p class="mo-foot" data-t="foot"></p>
+</main>
+<script src="/site.js"></script>
+<script>
+(() => {
+  const S = window.CBXSite;
+  const { el, t } = S;
+  const I = {
+    rows: '<rect x="3" y="4" width="18" height="4" rx="1.5"/><rect x="3" y="10" width="18" height="4" rx="1.5"/><rect x="3" y="16" width="18" height="4" rx="1.5"/>',
+    install: '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/>',
+    coll: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/>',
+    lang: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',
+    status: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    check: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>',
+  };
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  S.add({
+    ar: {
+      title: "المزيد", install: "ثبّت", cfgOn: "إعداداتك محفوظة", cfgOff: "الإعدادات الافتراضية",
+      gLibrary: "المكتبة في Nuvio", gDiscover: "اكتشف", gApp: "التطبيق", gHelp: "الدعم",
+      setup: "تخصيص المكتبة", setupSub: "ترتيب الصفوف، الإخفاء، قوائم TMDB واللغة",
+      installPage: "طريقة التثبيت", installPageSub: "خطوات لكل جهاز ورمز QR",
+      copy: "نسخ رابط الإضافة", copySub: "للإضافة اليدوية في Nuvio أو Stremio",
+      sync: "مزامنة المواسم", syncSub: "تحديث مواسم المسلسلات",
+      coll: "مجموعات Nuvio", collSub: "ملف Collections جاهز للاستيراد",
+      tonight: "ماذا أشاهد الليلة؟", tonightSub: "اقتراحات حسب مزاجك",
+      calendar: "التقويم", calendarSub: "مواعيد الحلقات والأفلام القادمة",
+      surprise: "فاجئني", surpriseSub: "عمل عشوائي بتقييم عالٍ",
+      lang: "لغة الموقع", langSub: "العربية أو الإنجليزية",
+      help: "المساعدة", helpSub: "أسئلة شائعة وحلول المشاكل",
+      status: "حالة الخدمة", statusSub: "هل المكتبة تعمل الآن؟",
+      check: "فحص عمل", checkSub: "تأكد من مواسم مسلسل معيّن",
+      foot: "البيانات من TMDB وIMDb.",
+    },
+    en: {
+      title: "More", install: "Install", cfgOn: "Your settings are saved", cfgOff: "Default settings",
+      gLibrary: "Library in Nuvio", gDiscover: "Discover", gApp: "App", gHelp: "Support",
+      setup: "Customize the library", setupSub: "Row order, hiding, TMDB lists and language",
+      installPage: "How to install", installPageSub: "Steps for every device and a QR code",
+      copy: "Copy addon link", copySub: "To add it by hand in Nuvio or Stremio",
+      sync: "Season sync", syncSub: "Refresh series seasons",
+      coll: "Nuvio Collections", collSub: "A Collections file ready to import",
+      tonight: "What to watch tonight?", tonightSub: "Picks for your mood",
+      calendar: "Calendar", calendarSub: "Upcoming episodes and movies",
+      surprise: "Surprise me", surpriseSub: "A random, well rated title",
+      lang: "Site language", langSub: "Arabic or English",
+      help: "Help", helpSub: "Questions and fixes",
+      status: "Service status", statusSub: "Is the library working now?",
+      check: "Check a title", checkSub: "Check the seasons of one series",
+      foot: "Data from TMDB and IMDb.",
+    },
+  });
+  const cfg = S.config();
+  const q = cfg ? `?c=${cfg}` : "";
+  const item = ({ key, icon, color, href, onclick, download, end }) => {
+    const kids = [el("span", { class: `ic ${color}`, html: svg(I[icon]) }),
+      el("span", { class: "tx" }, el("b", { text: t(key) }), el("small", { text: t(`${key}Sub`) })),
+      end || el("span", { class: "chev", html: svg(I.chev) })];
+    return href ? el("a", { class: "item", href, download: download ? "" : null }, kids) : el("button", { class: "item", type: "button", onclick }, kids);
+  };
+  function langSeg() {
+    const seg = el("div", { class: "seg", role: "group" });
+    for (const [v, n] of [["ar", "العربية"], ["en", "English"]]) {
+      seg.append(el("button", { type: "button", "aria-pressed": String(S.lang === v), text: n, onclick: (e) => { e.stopPropagation(); S.setLang(v); } }));
+    }
+    return seg;
+  }
+  function render() {
+    const groups = [
+      ["gLibrary", [
+        { key: "setup", icon: "rows", color: "c-red", href: `/setup${q}` },
+        { key: "installPage", icon: "install", color: "c-blue", href: `/install${q}` },
+        { key: "copy", icon: "link", color: "c-gray", onclick: () => S.copyText(S.manifestUrl()) },
+        { key: "sync", icon: "sync", color: "c-green", href: "/sync" },
+        { key: "coll", icon: "coll", color: "c-purple", href: "/nuvio-collections.json", download: true },
+      ]],
+      ["gDiscover", [
+        { key: "tonight", icon: "moon", color: "c-orange", href: "/tonight" },
+        { key: "calendar", icon: "cal", color: "c-pink", href: "/calendar" },
+        { key: "surprise", icon: "dice", color: "c-teal", onclick: () => S.surprise() },
+      ]],
+      ["gApp", [
+        { key: "lang", icon: "lang", color: "c-blue", onclick: () => S.setLang(S.lang === "ar" ? "en" : "ar"), end: langSeg() },
+      ]],
+      ["gHelp", [
+        { key: "help", icon: "help", color: "c-green", href: "/help" },
+        { key: "status", icon: "status", color: "c-gray", href: "/status" },
+        { key: "check", icon: "check", color: "c-orange", href: "/check" },
+      ]],
+    ];
+    document.getElementById("groups").replaceChildren(...groups.map(([h, items]) =>
+      el("section", { class: "grp" }, el("h2", { text: t(h) }), el("div", { class: "list" }, items.map(item)))));
+    const tag = document.getElementById("cfgTag");
+    tag.textContent = t(cfg ? "cfgOn" : "cfgOff");
+    tag.classList.toggle("on", !!cfg);
+    document.title = `CinemaBox Library • ${t("title")}`;
+  }
+  document.getElementById("install").onclick = () => S.install();
+  S.onLang(render);
+})();
+</script>
+</body>
+</html>
