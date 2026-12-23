@@ -125,7 +125,12 @@ window.CBXSite = (() => {
     onLang(() => setTimeout(setTitle, 0));
     setTimeout(setTitle, 800);
     // Glass header once the page scrolls.
-    const solid = () => { top.classList.toggle("solid", window.scrollY > 24); top.classList.toggle("titled", window.scrollY > 110); };
+    const solid = () => {
+      top.classList.toggle("solid", window.scrollY > 24);
+      const titled = window.scrollY > 110;
+      if (titled && !top.classList.contains("titled")) setTitle();
+      top.classList.toggle("titled", titled);
+    };
     window.addEventListener("scroll", solid, { passive: true });
     solid();
     // Phones: a tab bar at the bottom, like the Apple TV and Netflix apps.
