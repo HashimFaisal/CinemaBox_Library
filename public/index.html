@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#050506">
+<meta name="theme-color" content="#0d0d0d">
 <meta name="description" content="CinemaBox Library: مكتبة أفلام ومسلسلات عالمية لتطبيق Nuvio، بالعربية والإنجليزية.">
 <title>CinemaBox Library • مكتبة الأفلام والمسلسلات لتطبيق Nuvio</title>
 <link rel="icon" href="/logo.png">
@@ -16,14 +16,12 @@
 <section class="h-hero" id="hero" aria-roledescription="carousel" aria-label="">
   <div class="h-bg" id="heroBgA"></div>
   <div class="h-bg" id="heroBgB"></div>
+  <a class="h-link" id="heroLink" href="/browse"></a>
   <div class="wrap h-body">
     <div id="heroInfo" class="h-info">
       <span class="kicker" data-t="forNuvio"></span>
       <h1 data-t="heroTitle"></h1>
       <p class="lead" data-t="heroLead"></p>
-    </div>
-    <div class="cta" id="heroCta">
-      <a class="btn white lg" href="/browse" id="heroMore"><span data-t="browseAll"></span></a>
     </div>
     <div class="h-ctrl" id="heroCtrl" hidden>
       <button class="h-arrow" type="button" id="heroPrev" data-title="prev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
@@ -34,38 +32,13 @@
 </section>
 
 <main>
-  <section class="wrap h-facts" aria-label="">
-    <div class="facts" id="facts"></div>
-    <nav class="quick" id="quick" aria-label=""></nav>
-  </section>
-
   <section class="wrap sec row-sec top10" id="top10" hidden>
     <div class="sec-head"><h2 data-t="top10"></h2><a href="/browse?d=trending-movies" data-t="seeAll"></a></div>
-    <div class="strip-wrap"><div class="strip t10" id="top10Strip"></div></div>
-  </section>
-
-  <section class="wrap sec" id="tonight">
-    <div class="tn-card">
-      <div class="tn-text">
-        <h2 data-t="tonightTitle"></h2>
-        <p data-t="tonightLead"></p>
-        <div class="tn-moods" id="moods"></div>
-      </div>
-      <a class="tn-pick" id="pick" href="/tonight" hidden></a>
-    </div>
+    <div class="strip-wrap"><div class="strip" id="top10Strip"></div></div>
   </section>
 
   <div id="rows"></div>
 
-  <section class="wrap">
-    <div class="get-band">
-      <div><h2 data-t="readyTitle"></h2><p data-t="readyLead"></p></div>
-      <div class="cta">
-        <button class="btn white" type="button" id="oneTap"><span data-t="oneTap"></span></button>
-        <a class="btn" href="/setup" data-t="customize"></a>
-      </div>
-    </div>
-  </section>
 </main>
 
 <script src="/site.js"></script>
@@ -76,21 +49,21 @@
   S.add({
     ar: {
       forNuvio: "إضافة لتطبيق Nuvio", heroTitle: "كل الأفلام والمسلسلات، بالعربية، في مكان واحد", heroLead: "أكثر من 40 ألف فيلم ومسلسل في أقسام مرتبة من الأحدث إلى الأقدم: أفلام أُضيفت حديثاً، رعب، عربي، تركي، كوري، أنمي، وما يعرض على Netflix وشاهد وOSN+ وDisney+، مع أسماء وقصص بالعربية.",
-      install: "ثبّت في Nuvio", browseAll: "تصفّح المكتبة", details: "التفاصيل", openNuvio: "افتح في Nuvio", seeAll: "عرض الكل",
+      install: "ثبّت في Nuvio", browseAll: "تصفّح المكتبة", details: "عرض التفاصيل", openNuvio: "افتح في Nuvio", seeAll: "عرض الكل",
       tonightKicker: "جديد", tonightTitle: "ماذا أشاهد الليلة؟", tonightLead: "اختر مزاجك، ونقترح عليك عملاً أجنبياً واحداً يناسب وقتك ومن معك، مع سبب اختياره.", tonightPick: "اقتراح الليلة", tryIt: "جرّبها الآن",
       moodHappy: "أريد أن أضحك", moodSad: "مزاجي حزين", moodBored: "أشعر بالملل", moodAction: "أريد أكشن",
       readyTitle: "ثبّت CinemaBox في Nuvio", readyLead: "بضغطة واحدة من هاتفك أو التلفاز، أو خصّص صفوفك أولاً.", featured: "مميّز اليوم", oneTap: "ثبّت بضغطة واحدة", customize: "خصّص الصفوف",
-      trendingNo: (n) => `رقم ${n} في الرواج اليوم`, top10: "الأكثر رواجاً اليوم", prev: "السابق", next: "التالي", slide: (n) => `العرض ${n}`,
+      trendingNo: (n) => `رقم ${n} في الرواج اليوم`, top10: "الرائج - أفلام", prev: "السابق", next: "التالي", slide: (n) => `العرض ${n}`,
       factMovies: "فيلم", factSeries: "مسلسل", factRows: "قسماً مرتباً", factLang: "بالعربية والإنجليزية", factLangSub: "أسماء وقصص",
       quickLabel: "أقسام سريعة", topImdb: "الأعلى تقييماً على IMDb", topImdbSeries: "مسلسلات الأعلى تقييماً على IMDb", left: "تمرير لليسار", right: "تمرير لليمين",
     },
     en: {
       forNuvio: "Add-on for Nuvio", heroTitle: "Every movie and series, in one place", heroLead: "Over 40,000 movies and series in sections sorted newest first: newly added movies, horror, Arabic, Turkish, Korean, anime, and what is on Netflix, Shahid, OSN+ and Disney+, with Arabic or English names and stories.",
-      install: "Install in Nuvio", browseAll: "Browse the library", details: "Details", openNuvio: "Open in Nuvio", seeAll: "See all",
+      install: "Install in Nuvio", browseAll: "Browse the library", details: "View Details", openNuvio: "Open in Nuvio", seeAll: "See all",
       tonightKicker: "New", tonightTitle: "What to Watch Tonight?", tonightLead: "Pick your mood and we suggest one foreign title that fits your time and company, with the reason why.", tonightPick: "Tonight's pick", tryIt: "Try it now",
       moodHappy: "I want to laugh", moodSad: "Feeling sad", moodBored: "Feeling bored", moodAction: "I want action",
       readyTitle: "Install CinemaBox in Nuvio", readyLead: "One tap from your phone or TV, or customize your rows first.", featured: "Featured today", oneTap: "Install in one tap", customize: "Customize rows",
-      trendingNo: (n) => `#${n} trending today`, top10: "Top 10 Today", prev: "Previous", next: "Next", slide: (n) => `Slide ${n}`,
+      trendingNo: (n) => `#${n} trending today`, top10: "Trending - Movies", prev: "Previous", next: "Next", slide: (n) => `Slide ${n}`,
       factMovies: "movies", factSeries: "series", factRows: "sorted sections", factLang: "Arabic & English", factLangSub: "names and stories",
       quickLabel: "Quick sections", topImdb: "IMDb Top Rated", topImdbSeries: "IMDb Top Rated Series", left: "Scroll left", right: "Scroll right",
     },
@@ -140,16 +113,14 @@
     const type = typeOf(m);
     const genres = Array.isArray(m.genres) ? m.genres.slice(0, 2) : [];
     const logo = m.logo && !/albox|cinemabox/i.test(m.logo) ? m.logo : null;
+    // Nuvio (3.49.0): the title logo, then "Movie • Genre • Year".
+    const meta = [t(type), genres[0], m.releaseInfo ? String(m.releaseInfo).slice(0, 4) : null].filter(Boolean);
     return [
-      el("span", { class: "kicker h-rank", text: t("trendingNo", i + 1) }),
       logo ? el("img", { class: "h-logo", src: logo, alt: m.name || "", onerror: (e) => e.target.replaceWith(el("h1", { dir: "auto", text: m.name || "" })) }) : el("h1", { dir: "auto", text: m.name || "" }),
-      el("div", { class: "h-meta" },
-        el("span", { class: "h-type", text: t(type) }),
-        m.imdbRating && Number(m.imdbRating) > 0 ? el("span", { class: "h-imdb" }, el("b", { text: "IMDb" }), String(m.imdbRating)) : null,
-        m.releaseInfo ? el("span", { text: String(m.releaseInfo) }) : null,
-        genres.length ? el("span", { text: genres.join(" · ") }) : null),
-      el("p", { class: "lead", dir: "auto", text: String(m.description || "").slice(0, 300) }),
-    ];
+      el("div", { class: "h-meta" }, meta.map((x, k) => [k ? el("i", { class: "h-sep", "aria-hidden": "true" }) : null, el("span", { text: x })])),
+      m.imdbRating ? el("div", { class: "h-meta h-meta2" }, el("span", { class: "h-imdb" }, el("b", { text: "IMDb" }), el("span", { text: String(m.imdbRating) }))) : null,
+      m.description ? el("p", { class: "h-syn", dir: "auto", text: m.description }) : null,
+    ].filter(Boolean);
   }
   function show(i, user = false) {
     if (!slides.length) return;
@@ -171,12 +142,10 @@
     void info.offsetWidth;
     info.replaceChildren(...slideInfo(m, current));
     info.classList.add("swap");
-    const type = typeOf(m);
-    const play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-    document.getElementById("heroCta").replaceChildren(
-      el("a", { class: "btn white lg", href: hrefOf(m), html: play }, el("span", { text: t("details") })),
-      S.myButton({ type, id: idOf(m), name: m.name || "", poster: m.poster || null, year: m.releaseInfo || null, rating: m.imdbRating || null, genres: Array.isArray(m.genres) ? m.genres.slice(0, 3) : [] }, { big: true }));
-    for (const btn of document.querySelectorAll("#heroCta .my-big")) btn.classList.add("lg");
+    // Nuvio Enhanced has no button on the hero: the whole slide opens the title.
+    const link = document.getElementById("heroLink");
+    link.href = hrefOf(m);
+    link.setAttribute("aria-label", `${t("details")}: ${m.name || ""}`);
     const dots = document.getElementById("heroDots");
     [...dots.children].forEach((d, k) => { d.classList.toggle("on", k === current); d.setAttribute("aria-selected", String(k === current)); });
     // Preload the next background.
@@ -229,7 +198,7 @@
   function renderTop10(list) {
     if (!list.length) return;
     const strip = document.getElementById("top10Strip");
-    strip.replaceChildren(...list.map((m, i) => el("div", { class: "t10-item" }, el("span", { class: "t10-n", "aria-hidden": "true", text: String(i + 1) }), S.poster(m))));
+    strip.replaceChildren(...list.map((m) => S.poster(m)));
     document.getElementById("top10").hidden = false;
     arrows(document.getElementById("top10"));
   }
@@ -324,11 +293,8 @@
     show(current + ((dx < 0) !== rtl ? 1 : -1), true);
   }, { passive: true });
 
-  renderMoods();
-  renderFacts();
-  document.getElementById("oneTap").onclick = () => S.install();
   S.onLang(() => {
-    renderMoods(); renderFacts(); renderRows();
+    renderRows();
     if (slides.length) { const at = current; loadHero().then(() => show(at)); }
     const h = document.getElementById("top10");
     for (const b of document.querySelectorAll(".s-arrow.s-left")) b.setAttribute("aria-label", t("left"));
@@ -337,7 +303,6 @@
   });
   fetch("/_cbx/homerows.json").then((r) => r.json()).then((b) => { homerows = (b && b.rows) || []; renderRows(); }).catch(() => {});
   loadHero();
-  loadPick();
 })();
 </script>
 </body>

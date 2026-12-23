@@ -8,35 +8,38 @@
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/site.css">
 <style>
-  /* "More" (3.48.0): the app's settings hub, grouped lists like iOS and
-     Android settings. */
-  .mo { max-width: 720px; margin: 0 auto; padding-bottom: 40px; }
-  .mo .page-head { padding-bottom: 18px; }
-  .mo-card { display: flex; align-items: center; gap: 14px; background: linear-gradient(135deg, rgba(229,9,20,.22), rgba(255,255,255,.04) 60%), var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin-bottom: 26px; }
-  .mo-card img { width: 56px; height: 56px; border-radius: 14px; flex: none; }
+  /* 3.49.0: the Nuvio settings screen (features/settings/SettingsRootPage.kt
+     and SettingsComponents.kt): a profile card, then groups on #1A1A1A
+     cards with 24px corners and a hairline edge; 12px bold muted group
+     labels; rows 14px x 16px with a 36px icon tile (12px corners, white
+     12%), a 15px title and a 14px muted line. */
+  .mo { max-width: 760px; margin: 0 auto; padding-bottom: 40px; }
+  .mo .page-head { padding-bottom: 16px; }
+  .mo-card { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 16px; margin-bottom: 24px; }
+  .mo-card .avatar { width: 56px; height: 56px; flex: none; }
   .mo-card .who { flex: 1; min-width: 0; }
-  .mo-card b { display: block; font-size: 1.05rem; }
-  .mo-card .cfgtag { margin-top: 4px; }
+  .mo-card b { display: block; font-size: 18px; line-height: 24px; font-weight: 600; }
+  .mo-card .cfgtag { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; line-height: 20px; background: none; padding: 0; border: 0; }
+  .mo-card .btn { border-radius: 16px; }
   .grp { margin-bottom: 24px; }
-  .grp h2 { margin: 0 6px 8px; font-size: .8rem; font-weight: 600; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
-  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-  .item { display: flex; align-items: center; gap: 13px; width: 100%; padding: 12px 14px; min-height: 58px; border: 0; background: none; text-align: start; text-decoration: none; cursor: pointer; color: var(--text); transition: background .15s; }
+  .grp h2 { margin: 0 24px 10px; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--muted); letter-spacing: .5px; text-transform: none; }
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 24px; overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; min-height: 64px; border: 0; background: none; text-align: start; text-decoration: none; cursor: pointer; color: var(--text); font: inherit; transition: background .15s; }
   .item + .item { border-top: 1px solid var(--line); }
   .item:hover { background: rgba(255,255,255,.04); }
   .item:active { background: rgba(255,255,255,.08); }
-  .item .ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; }
-  .item .ic svg { width: 19px; height: 19px; }
+  .item .ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--accent); background: rgba(245,245,245,.12); }
+  .item .ic svg { width: 22px; height: 22px; }
   .item .tx { flex: 1; min-width: 0; }
-  .item .tx b { display: block; font-weight: 500; font-size: .97rem; }
-  .item .tx small { display: block; color: var(--muted); font-size: .82rem; line-height: 1.4; }
-  .item .chev { flex: none; color: #5c5c64; width: 18px; height: 18px; }
+  .item .tx b { display: block; font-weight: 500; font-size: 15px; line-height: 22px; }
+  .item .tx small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; line-height: 20px; opacity: .92; }
+  .item .chev { flex: none; color: var(--muted); width: 22px; height: 22px; }
   [dir="rtl"] .item .chev { transform: scaleX(-1); }
-  .item .seg { flex: none; }
-  .item .seg button { padding: 6px 13px; font-size: .86rem; }
-  .c-red { background: #e50914; } .c-blue { background: #0a84ff; } .c-green { background: #30d158; } .c-orange { background: #ff9f0a; }
-  .c-purple { background: #bf5af2; } .c-teal { background: #40c8e0; } .c-gray { background: #636366; } .c-pink { background: #ff375f; }
-  .mo-foot { text-align: center; color: #6e6e76; font-size: .8rem; margin-top: 8px; }
-  @media (max-width: 900px) { .mo .page-head { padding-top: 18px; } }
+  .item .seg { flex: none; display: flex; gap: 6px; }
+  .item .seg button { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; background: #222; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+  .item .seg button[aria-pressed="true"] { background: #2a2a2a; color: var(--text); border-color: rgba(255,255,255,.7); }
+  .mo-foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  @media (min-width: 600px) { .item { padding: 16px 20px; } .item .ic { width: 42px; height: 42px; } .item .ic svg { width: 24px; height: 24px; } }
 </style>
 </head>
 <body>
@@ -45,8 +48,8 @@
     <h1 data-t="title"></h1>
   </div>
   <div class="mo-card">
-    <img src="/logo.png" alt="">
-    <div class="who"><b>CinemaBox Library</b><span class="cfgtag" id="cfgTag"></span></div>
+    <i class="avatar" aria-hidden="true"></i>
+    <div class="who"><b data-t="profile"></b><span class="cfgtag" id="cfgTag"></span></div>
     <button class="btn white sm" type="button" id="install" data-t="install"></button>
   </div>
   <div id="groups"></div>
@@ -71,17 +74,19 @@
     status: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     check: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   };
   const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   S.add({
     ar: {
-      title: "المزيد", install: "ثبّت", cfgOn: "إعداداتك محفوظة", cfgOff: "الإعدادات الافتراضية",
+      title: "الإعدادات", profile: "CinemaBox", install: "ثبّت", cfgOn: "إعداداتك محفوظة", cfgOff: "الإعدادات الافتراضية",
       gLibrary: "المكتبة في Nuvio", gDiscover: "اكتشف", gApp: "التطبيق", gHelp: "الدعم",
       setup: "تخصيص المكتبة", setupSub: "ترتيب الصفوف، الإخفاء، قوائم TMDB واللغة",
       installPage: "طريقة التثبيت", installPageSub: "خطوات لكل جهاز ورمز QR",
       copy: "نسخ رابط الإضافة", copySub: "للإضافة اليدوية في Nuvio أو Stremio",
       sync: "مزامنة المواسم", syncSub: "تحديث مواسم المسلسلات",
       coll: "مجموعات Nuvio", collSub: "ملف Collections جاهز للاستيراد",
+      discover: "استكشف", discoverSub: "تصفح الأقسام والأنواع والفلاتر",
       tonight: "ماذا أشاهد الليلة؟", tonightSub: "اقتراحات حسب مزاجك",
       calendar: "التقويم", calendarSub: "مواعيد الحلقات والأفلام القادمة",
       surprise: "فاجئني", surpriseSub: "عمل عشوائي بتقييم عالٍ",
@@ -92,13 +97,14 @@
       foot: "البيانات من TMDB وIMDb.",
     },
     en: {
-      title: "More", install: "Install", cfgOn: "Your settings are saved", cfgOff: "Default settings",
+      title: "Settings", profile: "CinemaBox", install: "Install", cfgOn: "Your settings are saved", cfgOff: "Default settings",
       gLibrary: "Library in Nuvio", gDiscover: "Discover", gApp: "App", gHelp: "Support",
       setup: "Customize the library", setupSub: "Row order, hiding, TMDB lists and language",
       installPage: "How to install", installPageSub: "Steps for every device and a QR code",
       copy: "Copy addon link", copySub: "To add it by hand in Nuvio or Stremio",
       sync: "Season sync", syncSub: "Refresh series seasons",
       coll: "Nuvio Collections", collSub: "A Collections file ready to import",
+      discover: "Discover", discoverSub: "Browse sections, genres and filters",
       tonight: "What to watch tonight?", tonightSub: "Picks for your mood",
       calendar: "Calendar", calendarSub: "Upcoming episodes and movies",
       surprise: "Surprise me", surpriseSub: "A random, well rated title",
@@ -134,6 +140,7 @@
         { key: "coll", icon: "coll", color: "c-purple", href: "/nuvio-collections.json", download: true },
       ]],
       ["gDiscover", [
+        { key: "discover", icon: "compass", color: "", href: "/browse" },
         { key: "tonight", icon: "moon", color: "c-orange", href: "/tonight" },
         { key: "calendar", icon: "cal", color: "c-pink", href: "/calendar" },
         { key: "surprise", icon: "dice", color: "c-teal", onclick: () => S.surprise() },

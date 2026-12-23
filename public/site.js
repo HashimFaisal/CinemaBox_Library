@@ -21,14 +21,14 @@ window.CBXSite = (() => {
   }, true);
   const TEXT = {
     ar: {
-      navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English", navMore: "المزيد", back: "رجوع",
+      navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English", navMore: "المزيد", back: "رجوع", navLibrary: "المكتبة", navProfile: "حسابي", navDiscover: "استكشف",
       footAbout: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio.", footData: "البيانات من TMDB وIMDb.", menu: "القائمة", scrollPrev: "السابق", scrollNext: "التالي",
       copied: "تم نسخ الرابط.", opening: "جاري فتح Nuvio...",
       movie: "فيلم", series: "مسلسل",
       openNuvio: "افتح في Nuvio", details: "التفاصيل الكاملة", imdb: "IMDb", close: "إغلاق",
     },
     en: {
-      navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install", navSearch: "Search", navStatus: "Status", getApp: "Install", langSwitch: "عربي", navMore: "More", back: "Back",
+      navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install", navSearch: "Search", navStatus: "Status", getApp: "Install", langSwitch: "عربي", navMore: "More", back: "Back", navLibrary: "Library", navProfile: "Profile", navDiscover: "Discover",
       footAbout: "CinemaBox movies and series library for Nuvio.", footData: "Data from TMDB and IMDb.", menu: "Menu", scrollPrev: "Previous", scrollNext: "Next",
       copied: "Link copied.", opening: "Opening Nuvio...",
       movie: "Movie", series: "Series",
@@ -45,6 +45,10 @@ window.CBXSite = (() => {
     my: '<path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"/>',
     more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     back: '<path d="m15 5-7 7 7 7"/>',
+    // Nuvio (3.49.0): filled home, library box and discover compass.
+    nhome: '<path fill="currentColor" stroke="none" d="M12 2.6 2.4 10.3c-.5.4-.2 1.2.4 1.2H4.5V20c0 .8.7 1.5 1.5 1.5h3.8v-6.2h4.4v6.2H18c.8 0 1.5-.7 1.5-1.5v-8.5h1.7c.6 0 .9-.8.4-1.2z"/>',
+    library: '<path fill="currentColor" stroke="none" d="M6.5 2.5h11a1 1 0 0 1 0 2h-11a1 1 0 0 1 0-2zM4.5 6h15A2.5 2.5 0 0 1 22 8.5v1.7H2V8.5A2.5 2.5 0 0 1 4.5 6zM2 11.8h20V19a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3zm7 2.7a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2z"/>',
+    compass: '<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><path fill="#0d0d0d" stroke="none" d="m15.9 8.1-2.2 5.6-5.6 2.2 2.2-5.6z"/>',
   };
   const svg = (k, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
   const PAGES = [
@@ -53,13 +57,16 @@ window.CBXSite = (() => {
     { href: "/search", key: "navSearch", icon: "search", match: /^\/search/ },
     { href: "/setup", key: "navSetup", icon: "settings", match: /^\/(setup|configure|install)/ },
   ];
-  // App tab bar (phones, 3.48.0): five places like a real app; "More" holds
-  // the settings and every other page (more.html).
+  // App tab bar (3.49.0, the Nuvio app): Home, Search, Library and Profile
+  // in a floating glass bar on phones; a side rail with Discover on wide
+  // screens. Profile holds the settings and every other page (more.html).
   const SUB = /^\/(more|setup|configure|install|help|status|sync|calendar|tonight|check)/;
   const TABS = [
-    PAGES[0], PAGES[1], PAGES[2],
-    { href: "/mylist", key: "navMy", icon: "my", match: /^\/mylist/ },
-    { href: "/more", key: "navMore", icon: "more", match: SUB },
+    { href: "/", key: "navHome", icon: "nhome", match: PAGES[0].match },
+    { href: "/browse", key: "navDiscover", icon: "compass", match: /^\/(browse|title|person)/, rail: true },
+    { href: "/search", key: "navSearch", icon: "search", match: /^\/search/, alt: /^\/(browse|title|person)/ },
+    { href: "/mylist", key: "navLibrary", icon: "library", match: /^\/mylist/ },
+    { href: "/more", key: "navProfile", icon: "profile", match: SUB },
   ];
   // Tab roots show the brand on phones; any other page gets a back button
   // and its name in the top bar.
@@ -97,9 +104,9 @@ window.CBXSite = (() => {
 
   function header() {
     const here = location.pathname;
-    const link = (p, cls) => el("a", { href: p.href, class: [cls, p.match.test(here) ? "on" : ""].join(" ").trim(), "aria-current": p.match.test(here) ? "page" : null },
-      el("span", { class: "ico", html: svg(p.icon) }), el("span", { class: "lbl", "data-k": p.key }),
-      cls === "tab" && p.icon === "my" ? el("i", { class: "nav-count", hidden: true }) : null);
+    const link = (p, cls) => el("a", { href: p.href, class: [cls, p.match.test(here) ? "on" : "", p.alt && p.alt.test(here) ? "alt-on" : "", p.rail ? "rail-only" : ""].join(" ").trim(), "aria-current": p.match.test(here) ? "page" : null },
+      el("span", { class: "ico", html: p.icon === "profile" ? '<i class="avatar" aria-hidden="true"></i>' : svg(p.icon, p.icon === "search" ? 2.6 : 2) }), el("span", { class: "lbl", "data-k": p.key }),
+      cls === "tab" && (p.icon === "my" || p.icon === "library") ? el("i", { class: "nav-count", hidden: true }) : null);
     const nav = el("nav", { class: "nav", "aria-label": "Main" }, [...PAGES, { href: "/more", key: "navMore", icon: "more", match: /^\/more/ }].map((p) => link(p, "")));
     const lang = el("button", { class: "icon-btn lang-btn", type: "button", "data-k": "langSwitch", onclick: () => setLang(currentLang() === "ar" ? "en" : "ar") });
     const myLink = el("a", { class: "icon-btn my-link", href: "/mylist", "data-title": "navMy", html: svg("my") }, el("i", { class: "nav-count", hidden: true }));
@@ -235,8 +242,8 @@ window.CBXSite = (() => {
       art.append(img);
     }
     if (id) art.append(myButton({ type, id, name: m.name || "", poster: m.poster || null, year: m.releaseInfo || null, rating: m.imdbRating || null, genres: Array.isArray(m.genres) ? m.genres.slice(0, 3) : [] }));
-    a.append(art, el("div", { class: "cap" }, el("b", { text: m.name || "", dir: "auto" }),
-      el("span", { text: [extra.typeLabel ? t(type) : null, m.releaseInfo, m.imdbRating && Number(m.imdbRating) > 0 ? `★ ${m.imdbRating}` : null].filter(Boolean).join(" · ") })));
+    a.append(art, el("div", { class: "cap", dir: "auto" }, el("b", { text: m.name || "" }),
+      el("span", { text: [extra.typeLabel ? t(type) : null, m.releaseInfo ? String(m.releaseInfo).slice(0, 4) : null].filter(Boolean).join(" • ") })));
     return a;
   }
   let modal = null;
