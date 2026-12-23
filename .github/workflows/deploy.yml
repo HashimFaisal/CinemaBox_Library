@@ -288,6 +288,19 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: node scripts/build-anime.mjs
+      # Exclusive sections (scripts/build-exclusive.mjs, src/exclusive.js):
+      # the Arabic, Turkish, Indian, anime and cartoon titles, kept out of
+      # the general rows. Rebuilt every deploy; a failure keeps the last file.
+      - name: Restore exclusive sections
+        uses: actions/cache@v4
+        with:
+          path: public/ex
+          key: exclusive-v1-${{ github.run_id }}
+          restore-keys: exclusive-v1-
+      - name: Exclusive sections
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node scripts/build-exclusive.mjs
       - name: Static home rows (free, unlimited)
         env:
           CBX_BASE: ${{ steps.deploy.outputs.url }}

@@ -607,6 +607,7 @@ export const DISCOVER_OPTIONS = Object.fromEntries(DISCOVER_CATALOGS.map((c) => 
 // disappear themselves (hiding "latest movies" must not hide every movie).
 //   -> [{ type, params } | { provider } | { type, collection }]
 const SERVICE_KEYS = new Set(STREAMING.map(([, k]) => k));
+export const STREAMING_KEYS = SERVICE_KEYS;
 // The same content under another CinemaBox category (movies of the series row).
 const HIDE_ALSO = {
   "cbx-anime": [{ type: "movie", params: { categoryId: 31 } }],
