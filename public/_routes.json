@@ -23,6 +23,7 @@
     "/calendar",
     "/mylist",
     "/app.webmanifest",
-    "/search"
+    "/search",
+    "/more"
   ]
 }

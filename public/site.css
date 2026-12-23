@@ -224,3 +224,39 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex="0"]:focu
 .s-arrow[hidden] { display: none; }
 @media (hover: none) { .s-arrow { display: none; } }
 
+
+/* 3.48.0: app shell. Smooth page changes, a back button and page name on
+   phones, a tab bar with an active pill, and no web footer inside the app. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+.tabbar { view-transition-name: cbx-tabbar; }
+.top { view-transition-name: cbx-top; }
+html { -webkit-tap-highlight-color: transparent; }
+.back-btn, .top-title { display: none; }
+.top-title { flex: 1; min-width: 0; text-align: center; font-weight: 600; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .2s; }
+[dir="rtl"] .back-btn svg { transform: scaleX(-1); }
+@media (max-width: 900px) {
+  .top, .tabbar, .nav, .btn, .chipbtn { user-select: none; -webkit-user-select: none; }
+  .top .wrap { gap: 6px; }
+  body.sub .back-btn { display: inline-grid; margin-inline-start: -8px; }
+  body.sub .top .brand { display: none; }
+  body.sub .top-title { display: block; }
+  body.sub .top.titled .top-title { opacity: 1; }
+  body.sub .top-end .lang-btn { display: none; }
+  .top-end { margin-inline-start: 0; }
+  body:not(.sub) .top-end { margin-inline-start: auto; }
+  body.sub .top-end { min-width: 28px; }
+  .site-foot { display: none; }
+  .tabbar { padding-top: 7px; }
+  .tabbar a { position: relative; gap: 3px; transition: color .2s; }
+  .tabbar a .ico { display: grid; place-items: center; width: 56px; height: 30px; border-radius: 999px; transition: background .25s var(--ease); }
+  .tabbar a.on .ico { background: rgba(255,255,255,.14); }
+  .tabbar a.on .lbl { font-weight: 600; }
+  .tabbar a:active .ico { transform: scale(.92); }
+  .tabbar a .nav-count { position: absolute; top: 0; inset-inline-start: calc(50% + 6px); }
+  .poster:active .art { transform: scale(.97); }
+  .btn:active, .chipbtn:active { transform: scale(.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}

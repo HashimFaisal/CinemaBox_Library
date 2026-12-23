@@ -21,14 +21,14 @@ window.CBXSite = (() => {
   }, true);
   const TEXT = {
     ar: {
-      navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English",
+      navHome: "الرئيسية", navBrowse: "تصفّح", navTonight: "الليلة", navCalendar: "التقويم", navMy: "قائمتي", surprise: "فاجئني", surpriseWait: "جاري اختيار عمل لك...", myAdd: "أضف إلى قائمتي", myRemove: "أزل من قائمتي", myIn: "في قائمتي", myAdded: "أُضيف إلى قائمتي.", myRemoved: "أُزيل من قائمتي.", navSetup: "الإعدادات", navHelp: "المساعدة", navInstall: "التثبيت", navSearch: "بحث", navStatus: "حالة الخدمة", getApp: "ثبّت", langSwitch: "English", navMore: "المزيد", back: "رجوع",
       footAbout: "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio.", footData: "البيانات من TMDB وIMDb.", menu: "القائمة", scrollPrev: "السابق", scrollNext: "التالي",
       copied: "تم نسخ الرابط.", opening: "جاري فتح Nuvio...",
       movie: "فيلم", series: "مسلسل",
       openNuvio: "افتح في Nuvio", details: "التفاصيل الكاملة", imdb: "IMDb", close: "إغلاق",
     },
     en: {
-      navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install", navSearch: "Search", navStatus: "Status", getApp: "Install", langSwitch: "عربي",
+      navHome: "Home", navBrowse: "Browse", navTonight: "Tonight", navCalendar: "Calendar", navMy: "My List", surprise: "Surprise me", surpriseWait: "Picking a title for you...", myAdd: "Add to My List", myRemove: "Remove from My List", myIn: "In My List", myAdded: "Added to My List.", myRemoved: "Removed from My List.", navSetup: "Settings", navHelp: "Help", navInstall: "Install", navSearch: "Search", navStatus: "Status", getApp: "Install", langSwitch: "عربي", navMore: "More", back: "Back",
       footAbout: "CinemaBox movies and series library for Nuvio.", footData: "Data from TMDB and IMDb.", menu: "Menu", scrollPrev: "Previous", scrollNext: "Next",
       copied: "Link copied.", opening: "Opening Nuvio...",
       movie: "Movie", series: "Series",
@@ -43,6 +43,8 @@ window.CBXSite = (() => {
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
     my: '<path d="M6 3h12a1 1 0 011 1v17l-7-4-7 4V4a1 1 0 011-1z"/>',
+    more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    back: '<path d="m15 5-7 7 7 7"/>',
   };
   const svg = (k, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
   const PAGES = [
@@ -51,6 +53,17 @@ window.CBXSite = (() => {
     { href: "/search", key: "navSearch", icon: "search", match: /^\/search/ },
     { href: "/setup", key: "navSetup", icon: "settings", match: /^\/(setup|configure|install)/ },
   ];
+  // App tab bar (phones, 3.48.0): five places like a real app; "More" holds
+  // the settings and every other page (more.html).
+  const SUB = /^\/(more|setup|configure|install|help|status|sync|calendar|tonight|check)/;
+  const TABS = [
+    PAGES[0], PAGES[1], PAGES[2],
+    { href: "/mylist", key: "navMy", icon: "my", match: /^\/mylist/ },
+    { href: "/more", key: "navMore", icon: "more", match: SUB },
+  ];
+  // Tab roots show the brand on phones; any other page gets a back button
+  // and its name in the top bar.
+  const ROOT = /^\/(index(\.html)?|browse(\.html)?|search(\.html)?|mylist(\.html)?|more(\.html)?)?$/;
   // Footer: every other page.
   const MORE = [
     { href: "/tonight", key: "navTonight" }, { href: "/calendar", key: "navCalendar" }, { href: "/mylist", key: "navMy" },
@@ -85,32 +98,55 @@ window.CBXSite = (() => {
   function header() {
     const here = location.pathname;
     const link = (p, cls) => el("a", { href: p.href, class: [cls, p.match.test(here) ? "on" : ""].join(" ").trim(), "aria-current": p.match.test(here) ? "page" : null },
-      el("span", { class: "ico", html: svg(p.icon) }), el("span", { class: "lbl", "data-k": p.key }));
-    const nav = el("nav", { class: "nav", "aria-label": "Main" }, PAGES.map((p) => link(p, "")));
+      el("span", { class: "ico", html: svg(p.icon) }), el("span", { class: "lbl", "data-k": p.key }),
+      cls === "tab" && p.icon === "my" ? el("i", { class: "nav-count", hidden: true }) : null);
+    const nav = el("nav", { class: "nav", "aria-label": "Main" }, [...PAGES, { href: "/more", key: "navMore", icon: "more", match: /^\/more/ }].map((p) => link(p, "")));
     const lang = el("button", { class: "icon-btn lang-btn", type: "button", "data-k": "langSwitch", onclick: () => setLang(currentLang() === "ar" ? "en" : "ar") });
     const myLink = el("a", { class: "icon-btn my-link", href: "/mylist", "data-title": "navMy", html: svg("my") }, el("i", { class: "nav-count", hidden: true }));
     const get = el("a", { class: "btn white sm get-btn", href: "/install", "data-k": "getApp" });
+    const sub = !ROOT.test(here);
+    document.body.classList.toggle("sub", sub);
+    const back = el("button", { class: "icon-btn back-btn", type: "button", "data-title": "back", html: svg("back", 2.4), onclick: goBack });
+    const title = el("div", { class: "top-title", "aria-hidden": "true" });
     const top = el("header", { class: "top" },
       el("div", { class: "wrap" },
+        back,
         el("a", { class: "brand", href: "/", "aria-label": "CinemaBox" }, el("img", { src: "/logo.png", alt: "" }), el("span", { text: "CinemaBox" })),
+        title,
         nav, el("div", { class: "top-end" }, myLink, lang, get)));
     document.body.prepend(top);
+    // Page name in the top bar (phones): it fades in once the page's own
+    // big title scrolls away, like iOS.
+    const setTitle = () => {
+      const h1 = document.querySelector("main h1, h1");
+      const name = (h1 && h1.textContent.trim()) || String(document.title).split("•").pop().trim();
+      title.textContent = name;
+    };
+    onLang(() => setTimeout(setTitle, 0));
+    setTimeout(setTitle, 800);
     // Glass header once the page scrolls.
-    const solid = () => top.classList.toggle("solid", window.scrollY > 24);
+    const solid = () => { top.classList.toggle("solid", window.scrollY > 24); top.classList.toggle("titled", window.scrollY > 110); };
     window.addEventListener("scroll", solid, { passive: true });
     solid();
     // Phones: a tab bar at the bottom, like the Apple TV and Netflix apps.
-    const tabs = el("nav", { class: "tabbar", "aria-label": "Main" },
-      [...PAGES, { href: "/mylist", key: "navMy", icon: "my", match: /^\/mylist/ }].map((p) => link(p, "tab")));
+    const tabs = el("nav", { class: "tabbar", "aria-label": "Main" }, TABS.map((p) => link(p, "tab")));
     document.body.append(tabs);
     myChanged(countBadge);
   }
   const currentLang = () => lang;
+  // Back: the previous page of this site, or the page's natural parent.
+  function goBack() {
+    let same = false;
+    try { same = !!document.referrer && new URL(document.referrer).origin === location.origin; } catch {}
+    if (same && history.length > 1) { history.back(); return; }
+    const here = location.pathname;
+    location.href = /^\/(title|person)/.test(here) ? "/browse" : /^\/more/.test(here) ? "/" : "/more";
+  }
   function footer() {
     const foot = el("footer", { class: "site-foot" },
       el("div", { class: "wrap" },
         el("div", { class: "foot-brand" }, el("img", { src: "/logo.png", alt: "" }), el("div", {}, el("b", { text: "CinemaBox Library" }), el("span", { "data-k": "footAbout" }))),
-        el("nav", {}, [...PAGES, ...MORE].map((p) => el("a", { href: p.href, "data-k": p.key }))),
+        el("nav", {}, [...PAGES, ...MORE, { href: "/more", key: "navMore" }].map((p) => el("a", { href: p.href, "data-k": p.key }))),
         el("small", { "data-k": "footData" })));
     document.body.append(foot);
     document.body.append(el("div", { class: "toast", id: "site-toast", role: "status", "aria-live": "polite" }));
