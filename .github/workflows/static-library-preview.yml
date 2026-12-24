@@ -76,8 +76,8 @@ jobs:
         run: |
           KV=$(npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="cinemabox-library-data"||x.title.endsWith("-cinemabox-library-data"));process.stdout.write(n?n.id:"")}catch{}})')
           DB=$(npx wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const n=a.find(x=>x.name==="cinemabox-library-ids");process.stdout.write(n?(n.uuid||n.id||""):"")}catch{}})')
-          [ -n "$KV" ] && printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$KV" >> wrangler.toml
-          [ -n "$DB" ] && printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\n' "$DB" >> wrangler.toml
+          [ -n "$KV" ] && { grep -q 'binding = "CBX_DATA"' wrangler.toml || printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$KV" >> wrangler.toml; }
+          [ -n "$DB" ] && { grep -q 'binding = "CBX_IDS"' wrangler.toml || printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\n' "$DB" >> wrangler.toml; }
           true
       - name: Deploy preview
         env:

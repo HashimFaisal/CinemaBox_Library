@@ -95,7 +95,9 @@ jobs:
           }
           ID=$(find_id)
           if [ -z "$ID" ]; then npx wrangler kv namespace create cinemabox-library-data || true; ID=$(find_id); fi
-          if [ -n "$ID" ]; then
+          if grep -q 'binding = "CBX_DATA"' wrangler.toml; then
+            echo "KV namespace bound (wrangler.toml)"
+          elif [ -n "$ID" ]; then
             printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml
             echo "KV namespace bound"
           else
@@ -119,14 +121,24 @@ jobs:
           if [ -z "$DB" ]; then npx wrangler d1 create cinemabox-library-ids || true; DB=$(find_db); fi
           if [ -z "$DB" ]; then echo "D1 not available; identity stays in KV"; exit 0; fi
           cp wrangler.toml /tmp/wrangler.before-d1.toml
-          printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\nmigrations_dir = "migrations"\n' "$DB" >> wrangler.toml
+          # Declared in wrangler.toml (the schema is in place since 0001-0009).
+          if ! grep -q 'binding = "CBX_IDS"' wrangler.toml; then
+            printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\nmigrations_dir = "migrations"\n' "$DB" >> wrangler.toml
+          fi
           if npx wrangler d1 migrations apply cinemabox-library-ids --remote; then
             echo "D1 identity registry bound"
             if [ -n "$CBX_ADMIN_TOKEN" ]; then printf '%s' "$CBX_ADMIN_TOKEN" | npx wrangler pages secret put CBX_ADMIN_TOKEN --project-name cinemabox-library; fi
           else
-            # Never bind a database whose schema is not in place.
-            cp /tmp/wrangler.before-d1.toml wrangler.toml
-            echo "D1 migrations failed; identity stays in KV"
+            # A failed apply is almost always the free daily read limit (code
+            # 7500): the schema is already in place, so the binding stays and
+            # D1 answers again after 00:00 UTC without a new deploy. Only a
+            # database never declared in wrangler.toml is dropped.
+            if grep -q 'f1dd449f-4573-439a-be68-e9cce24f3994' /tmp/wrangler.before-d1.toml; then
+              echo "D1 migrations failed; binding kept (schema already applied)"
+            else
+              cp /tmp/wrangler.before-d1.toml wrangler.toml
+              echo "D1 migrations failed; identity stays in KV"
+            fi
           fi
       - name: Metadata keys (optional)
         continue-on-error: true

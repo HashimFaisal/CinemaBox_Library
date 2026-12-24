@@ -313,8 +313,12 @@ export function createMetaStore(db) {
     // titles until the store is back to 90% of it. Whole titles (page + parts).
     async upkeep(now = Date.now(), maxBytes = META_STORE.maxBytes) {
       const s = Math.floor(now / 1000);
-      const orphans = "DELETE FROM meta_parts WHERE NOT EXISTS (SELECT 1 FROM meta_store m WHERE m.type = meta_parts.type AND m.cbx = meta_parts.cbx)";
-      const [expired] = await db.batch([db.prepare("DELETE FROM meta_store WHERE expires_at <= ? RETURNING cbx").bind(s), db.prepare(orphans)]);
+      // Parts of the pages removed here only (a NOT EXISTS sweep of the whole
+      // meta_parts table read 560,000 D1 rows a day).
+      const partsOf = (rows) => rows.map((r) => db.prepare("DELETE FROM meta_parts WHERE type = ? AND cbx = ?").bind(r.type, r.cbx));
+      const expired = await db.prepare("DELETE FROM meta_store WHERE expires_at <= ? RETURNING type, cbx").bind(s).all();
+      const gone = expired?.results || [];
+      for (let i = 0; i < gone.length; i += 50) await db.batch(partsOf(gone.slice(i, i + 50)));
       let bytes = Number((await db.prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM meta_store").first())?.b) || 0;
       let evicted = 0;
       const target = Math.floor(maxBytes * META_STORE.evictTo);
@@ -331,10 +335,10 @@ export function createMetaStore(db) {
           bytes -= Number(r.bytes) || 0;
         }
         if (!out.length) break;
-        await db.batch(out.map((r) => db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(r.type, r.cbx)).concat(db.prepare(orphans)));
+        await db.batch(out.map((r) => db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(r.type, r.cbx)).concat(partsOf(out)));
         evicted += out.length;
       }
-      return { expired: expired?.results?.length || 0, evicted, bytes, maxBytes };
+      return { expired: gone.length, evicted, bytes, maxBytes };
     },
     async status() {
       try {
