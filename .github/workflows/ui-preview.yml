@@ -28,9 +28,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           ID=$(npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="cinemabox-library-data"||x.title.endsWith("-cinemabox-library-data"));process.stdout.write(n?n.id:"")}catch{}})')
-          if [ -n "$ID" ]; then printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml; fi
+          if [ -n "$ID" ]; then { grep -q 'binding = "CBX_DATA"' wrangler.toml || printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml; }; fi
           DB=$(npx wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const n=a.find(x=>x.name==="cinemabox-library-ids");process.stdout.write(n?(n.uuid||n.id||""):"")}catch{}})')
-          if [ -n "$DB" ]; then printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\nmigrations_dir = "migrations"\n' "$DB" >> wrangler.toml; fi
+          if [ -n "$DB" ]; then { grep -q 'binding = "CBX_IDS"' wrangler.toml || printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\nmigrations_dir = "migrations"\n' "$DB" >> wrangler.toml; }; fi
       - name: Deploy preview
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

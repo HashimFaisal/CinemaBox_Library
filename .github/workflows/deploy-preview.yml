@@ -50,7 +50,7 @@ jobs:
           ID=$(find_id)
           if [ -z "$ID" ]; then npx wrangler kv namespace create cinemabox-library-data || true; ID=$(find_id); fi
           if [ -n "$ID" ]; then
-            printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml
+            { grep -q 'binding = "CBX_DATA"' wrangler.toml || printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml; }
             echo "KV namespace bound"
           else
             echo "KV namespace not available; using edge cache"

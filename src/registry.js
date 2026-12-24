@@ -196,6 +196,9 @@ function isStale(row, now = Date.now()) {
 }
 
 const STATE_TTL_MS = 60 * 1000;
+// Registry counts (status()): recounted at most every 6 hours.
+const STATUS_KEY = "status_cache";
+const STATUS_TTL_S = 6 * 3600;
 
 // Migration state per database binding, kept for the life of the isolate
 // (re-read every STATE_TTL_MS) instead of once per request.
@@ -359,7 +362,24 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
         log?.error?.("registry.savePosterStatus", err?.message || err);
       }
     },
-    async status() {
+    // The counts scan titles and claims (about 225,000 rows a call); the
+    // public status page and the backfill asked for them on every visit and
+    // read 7M of the 5M free daily rows on 2026-12-23. They are counted at
+    // most once every STATUS_TTL_S and kept in registry_state (one row read).
+    async status({ now = Date.now() } = {}) {
+      try {
+        const kept = safeJson(await db.prepare("SELECT v FROM registry_state WHERE k = ?1").bind(STATUS_KEY).first("v"));
+        if (kept && kept.at > now - STATUS_TTL_S * 1000 && kept.status?.backend === "d1") return { ...kept.status, countedAt: new Date(kept.at).toISOString() };
+        const status = await this.countStatus();
+        if (!status.error) {
+          await db.prepare("INSERT INTO registry_state (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(STATUS_KEY, JSON.stringify({ at: now, status })).run().catch(() => null);
+        }
+        return { ...status, countedAt: new Date(now).toISOString() };
+      } catch (err) {
+        return { backend: "d1", error: String(err?.message || err) };
+      }
+    },
+    async countStatus() {
       try {
         const rows = (await db.prepare("SELECT type, status, COUNT(*) AS n FROM titles GROUP BY type, status").all()).results || [];
         const claims = (await db.prepare("SELECT scheme, COUNT(*) AS n FROM claims GROUP BY scheme").all()).results || [];
@@ -370,7 +390,7 @@ export function d1Registry(db, { legacy = null, log = console } = {}) {
              FROM titles t WHERE t.status = 'linked' GROUP BY t.type`,
           )
           .all()).results || [];
-        const state = (await db.prepare("SELECT k, v FROM registry_state").all()).results || [];
+        const state = ((await db.prepare("SELECT k, v FROM registry_state").all()).results || []).filter((r) => r.k !== STATUS_KEY);
         return {
           backend: "d1",
           migrated: state.some((s) => s.k === "migrated" && s.v === "1"),

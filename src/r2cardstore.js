@@ -18,7 +18,16 @@ async function pool(items, fn) {
   return out;
 }
 
-export function createCardStore(bucket) {
+const putCard = (bucket, id, card, at) => bucket.put(keyOf(Number(id)), JSON.stringify(card), {
+  httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=300" },
+  customMetadata: { fetched_at: String(at) },
+});
+
+// fallback: the D1 card store (cardstore.js). The bucket started empty
+// (2026-12-24) while D1 held every card read before: a card missing in R2 is
+// read from D1 once and copied to R2 with its original fetched_at, so the
+// cards move to R2 as they are read and D1 is no longer read for them.
+export function createCardStore(bucket, fallback = null) {
   if (!bucket || typeof bucket.get !== "function" || typeof bucket.put !== "function") return null;
   return {
     async getMany(ids) {
@@ -34,15 +43,19 @@ export function createCardStore(bucket) {
         const ttl = card.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
         out.set(id, { card, at, fresh: t - at < ttl });
       });
+      const missing = list.filter((id) => !out.has(id));
+      if (missing.length && fallback) {
+        const old = await fallback.getMany(missing).catch(() => new Map());
+        const moved = [...old];
+        for (const [id, v] of moved) out.set(id, v);
+        await pool(moved, ([id, v]) => putCard(bucket, id, v.card, v.at));
+      }
       return out;
     },
     async putMany(cards) {
       const t = now();
       const rows = Object.entries(cards || {}).filter(([id, card]) => Number(id) > 0 && card && typeof card === "object");
-      const saved = await pool(rows, async ([id, card]) => { await bucket.put(keyOf(Number(id)), JSON.stringify(card), {
-        httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=300" },
-        customMetadata: { fetched_at: String(t) },
-      }); return true; });
+      const saved = await pool(rows, async ([id, card]) => { await putCard(bucket, id, card, t); return true; });
       return saved.filter(Boolean).length;
     },
   };
