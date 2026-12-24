@@ -1,4 +1,4 @@
-// Production deploy trigger: Pages watch all repository paths for this release.
+// Production release trigger: rebuild after correcting Pages build watch paths.
 import worker from "../src/worker.js";
 import { enableBreakers } from "../src/breaker.js";
 
