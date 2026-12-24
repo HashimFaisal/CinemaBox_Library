@@ -464,6 +464,20 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     return json(result, 200, result.next === null ? CACHE.meta : 0);
   }
   if (parts[1] === "cards" && parts.length === 3) {
+    if (stripJson(parts[2]) === "migrate") {
+      if (!admin?.token || admin.given !== admin.token) return json({ error: "forbidden" }, 403);
+      if (registry.kind !== "d1" || typeof cardStore?.migrateBatch !== "function") return json({ error: "card_migration_unavailable" }, 409);
+      const key = "r2-card-migration:v1";
+      const saved = await registry.getState(key).catch(() => null);
+      if (saved?.completed) return json({ scanned: 0, copied: 0, skipped: 0, failed: 0, cursor: 0, done: true, completed: true }, 200, 0);
+      const cursor = Math.max(0, Number(searchParams.get("cursor") ?? saved?.cursor ?? 0) || 0);
+      const limit = Math.max(1, Math.min(250, Number(searchParams.get("limit")) || 100));
+      const result = await cardStore.migrateBatch(cursor, limit);
+      const next = result.failed > 0 ? cursor : (result.done ? 0 : result.cursor);
+      const completed = result.done && result.failed === 0;
+      await registry.setState(key, { cursor: next, completed, at: new Date().toISOString() });
+      return json({ ...result, nextCursor: next, completed }, 200, 0);
+    }
     const ids = stripJson(parts[2]).split(",").map(Number);
     if (!ids.length || ids.length > CARD_BATCH || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
     const { edge } = storeParts(store);
@@ -729,7 +743,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const registry = createRegistry({ d1, store: baseStore });
     // Enrichment records in D1 (global), the rest in the store (records.js).
     const store = recordStore(baseStore, d1);
-    const cardStore = createR2CardStore(env?.CBX_CARDS, createCardStore(d1)) || createCardStore(d1);
+    const cardStore = createR2CardStore(env?.CBX_CARDS, createCardStore(d1), d1) || createCardStore(d1);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 

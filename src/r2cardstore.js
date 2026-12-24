@@ -27,9 +27,39 @@ const putCard = (bucket, id, card, at) => bucket.put(keyOf(Number(id)), JSON.str
 // (2026-12-24) while D1 held every card read before: a card missing in R2 is
 // read from D1 once and copied to R2 with its original fetched_at, so the
 // cards move to R2 as they are read and D1 is no longer read for them.
-export function createCardStore(bucket, fallback = null) {
+export function createCardStore(bucket, fallback = null, db = null) {
   if (!bucket || typeof bucket.get !== "function" || typeof bucket.put !== "function") return null;
   return {
+    // Bounded one-time migration from D1. Existing R2 objects are never overwritten.
+    async migrateBatch(cursor = 0, limit = 100) {
+      if (!db || typeof db.prepare !== "function") throw new Error("d1_unavailable");
+      const take = Math.max(1, Math.min(250, Number(limit) || 100));
+      const after = Math.max(0, Number(cursor) || 0);
+      const page = await db.prepare(
+        "SELECT cbx, data, fetched_at FROM card_store WHERE cbx > ?1 ORDER BY cbx LIMIT ?2"
+      ).bind(after, take).all();
+      const rows = page?.results || [];
+      let copied = 0, skipped = 0, failed = 0, next = 0;
+      let index = 0;
+      await Promise.all(Array.from({ length: Math.min(16, rows.length) }, async () => {
+        while (index < rows.length) {
+          const row = rows[index++];
+          const id = Number(row.cbx);
+          try {
+            const key = keyOf(id);
+            const exists = await bucket.head(key);
+            if (exists) { skipped++; continue; }
+            const card = JSON.parse(row.data);
+            if (!card || typeof card !== "object") { failed++; continue; }
+            await putCard(bucket, id, card, Number(row.fetched_at) || 0);
+            copied++;
+          } catch { failed++; }
+        }
+      }));
+      return { scanned: rows.length, copied, skipped, failed,
+        cursor: rows.length ? Number(rows[rows.length - 1].cbx) : after,
+        done: rows.length < take };
+    },
     async getMany(ids) {
       const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
       const out = new Map();
