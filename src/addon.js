@@ -231,7 +231,7 @@ function stripJson(segment) {
 //                                    options of the backfill (admin token):
 //                                    link again, without OMDb, record kept in
 //                                    the edge cache only (no KV write)
-async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null, background = null) {
+async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null, background = null, cardStore = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
@@ -729,7 +729,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const registry = createRegistry({ d1, store: baseStore });
     // Enrichment records in D1 (global), the rest in the store (records.js).
     const store = recordStore(baseStore, d1);
-    const cardStore = createR2CardStore(env?.CBX_CARDS) || createCardStore(d1);
+    const cardStore = createR2CardStore(env?.CBX_CARDS) || createCardStore(store.indexDb);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
@@ -950,7 +950,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     if (parts[0] === "_cbx") {
       try {
         const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null, quotaSet: (v) => quotaGate.set(v) };
-        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background);
+        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background, cardStore);
         if (res) return res;
       } catch (err) {
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
