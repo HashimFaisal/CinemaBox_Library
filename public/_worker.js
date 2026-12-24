@@ -1,4 +1,4 @@
-// Deploy trigger: keep the Pages advanced-mode worker in sync with src/worker.js.
+// Production deploy trigger: Pages watch all repository paths for this release.
 import worker from "../src/worker.js";
 import { enableBreakers } from "../src/breaker.js";
 
