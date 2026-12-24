@@ -475,7 +475,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     // Global card store (cardstore.js): stored cards are answered at once,
     // only titles never read wait for CinemaBox; old cards are read again
     // after the answer.
-    const cardStore = cardStore;
     const stored = cardStore ? await cardStore.getMany(ids).catch(() => new Map()) : new Map();
     const missing = ids.filter((id) => !stored.has(id));
     const stale = ids.filter((id) => stored.has(id) && !stored.get(id).fresh);
