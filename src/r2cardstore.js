@@ -39,11 +39,11 @@ export function createCardStore(bucket) {
     async putMany(cards) {
       const t = now();
       const rows = Object.entries(cards || {}).filter(([id, card]) => Number(id) > 0 && card && typeof card === "object");
-      await pool(rows, async ([id, card]) => bucket.put(keyOf(Number(id)), JSON.stringify(card), {
+      const saved = await pool(rows, async ([id, card]) => { await bucket.put(keyOf(Number(id)), JSON.stringify(card), {
         httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=300" },
         customMetadata: { fetched_at: String(t) },
-      }));
-      return rows.length;
+      }); return true; });
+      return saved.filter(Boolean).length;
     },
   };
 }
