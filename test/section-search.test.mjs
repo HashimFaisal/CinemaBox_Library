@@ -117,8 +117,8 @@ test("manifest: the search screen is one flat list (no search extra on home rows
     assert.deepEqual(optional.map((c) => c.id), ["popular-movies", "popular-series"]);
     for (const def of SEARCH_CATALOGS.filter((d) => d.legacy)) assert.equal(manifest.catalogs.some((c) => c.id === def.id), false, def.id);
   }
-  assert.ok(!m.resources.includes("stream"));
-  assert.ok(!m.resources.some((r) => r?.name === "stream"));
+  assert.ok(m.resources.some((r) => r?.name === "stream"));
+  assert.ok(buildManifest("", { imdb: true }).resources.some((r) => r?.name === "stream"));
 });
 
 test("search in a category row: every match of the whole row (all pages), none of other rows", async () => {
