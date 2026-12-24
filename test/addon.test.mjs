@@ -105,13 +105,14 @@ test("manifest is valid for Nuvio; universal ids only with enrichment", () => {
   const m = buildManifest("https://example.dev");
   assert.deepEqual(validateManifest(m), []);
   assert.deepEqual(m.idPrefixes, ["cbx_"]);
-  assert.deepEqual(m.resources, ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: ["cbx_"] }]);
+  assert.deepEqual(m.resources, ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: ["cbx_"] }, { name: "stream", types: ["movie", "series"], idPrefixes: ["cbx_"] }]);
   const linked = buildManifest("https://example.dev", { imdb: true });
   assert.deepEqual(validateManifest(linked), []);
   assert.deepEqual(linked.idPrefixes, ["cbx_", "tt", "tmdb:"]);
   assert.deepEqual(linked.resources[1].idPrefixes, ["cbx_", "tt", "tmdb:"]);
-  // the library is data only: no stream resource, nothing claims playback
-  assert.ok(!linked.resources.some((r) => r === "stream" || r?.name === "stream"));
+  assert.deepEqual(linked.resources[2], { name: "stream", types: ["movie", "series"], idPrefixes: ["cbx_", "tt", "tmdb:"] });
+  // Library catalog/meta and the built-in CinemaBox stream provider are one addon.
+  assert.ok(linked.resources.some((r) => r?.name === "stream"));
   assert.equal(m.logo, "https://example.dev/logo.png");
   // home catalogs have no required extras, search catalogs only require search
   for (const c of m.catalogs.filter((c) => c.id.startsWith("cbx-search"))) {
@@ -136,6 +137,19 @@ test("every response has CORS and correct caching; OPTIONS works", async () => {
   assert.equal(missing.res.status, 404);
   assert.equal(missing.res.headers.get("cache-control"), "no-store");
   assert.equal(missing.res.headers.get("access-control-allow-origin"), "*");
+});
+
+test("built-in stream route validates movie and episode IDs before provider calls", async () => {
+  const addon = createAddon(fakeUpstream());
+  const badMovie = await get(addon, "/stream/movie/not-an-id.json");
+  assert.equal(badMovie.res.status, 400);
+  assert.deepEqual(badMovie.body, { error: "invalid_stream_id" });
+  const seriesWithoutEpisode = await get(addon, "/stream/series/cbx_123.json");
+  assert.equal(seriesWithoutEpisode.res.status, 400);
+  assert.deepEqual(seriesWithoutEpisode.body, { error: "invalid_stream_id" });
+  const movieEpisode = await get(addon, "/stream/movie/cbx_123:1:1.json");
+  assert.equal(movieEpisode.res.status, 400);
+  assert.deepEqual(movieEpisode.body, { error: "invalid_stream_id" });
 });
 
 test("home rows are a curated set; browse catalogs have one filter each", () => {
