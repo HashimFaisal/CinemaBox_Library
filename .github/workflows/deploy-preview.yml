@@ -65,6 +65,6 @@ jobs:
       - name: Benchmark search latency on the preview deployment
         timeout-minutes: 5
         env:
-          ADDON_URL: https://cinemabox-library-streams-preview.cinemabox-library.pages.dev
+          ADDON_URL: https://cinemabox-library-streams-pr.cinemabox-library.pages.dev
           SEARCH_BENCH_ROUNDS: "10"
         run: npm run bench:search
