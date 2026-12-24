@@ -68,6 +68,6 @@ export const EN_NAMES = {
   "series:cbx-similar": "Similar Series",
 };
 
-export const EN_DESCRIPTION = "CinemaBox movies and series library for Nuvio: a curated home screen, browsing by genre, origin, year and collections, search, and \"What to Watch Tonight\". Verified titles use IMDb/TMDB ids, so subtitle and other addons work with them; playback stays with the CinemaBox addon.";
+export const EN_DESCRIPTION = "CinemaBox movies and series library for Nuvio: a curated home screen, browsing by genre, origin, year and collections, search, and \"What to Watch Tonight\". Verified titles use IMDb/TMDB ids, so subtitle and other addons work with them; playback is provided by the built-in CinemaBox stream engine.";
 
 export const catalogNameEn = (c) => EN_NAMES[`${c.type}:${c.id}`] || EN_NAMES[c.id] || null;
