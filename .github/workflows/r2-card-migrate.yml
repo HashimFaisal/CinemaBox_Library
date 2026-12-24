@@ -1,0 +1,25 @@
+name: R2 card-store migration
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+concurrency:
+  group: r2-card-store-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Move a bounded batch of D1 cards into R2
+        env:
+          CBX_BASE: https://cinemabox-library.pages.dev
+          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
+        run: node scripts/r2-card-migrate.mjs
