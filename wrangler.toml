@@ -4,3 +4,8 @@ pages_build_output_dir = "./public"
 # Lets the meta handler call this addon's own internal endpoints (/_cbx/...) so
 # long series are loaded over several invocations (subrequest limit per invocation).
 compatibility_flags = ["global_fetch_strictly_public"]
+
+# Global catalog-card payloads are stored as per-title JSON objects in R2.
+[[r2_buckets]]
+binding = "CBX_CARDS"
+bucket_name = "cinemabox-library-data"
