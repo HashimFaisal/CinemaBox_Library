@@ -1,3 +1,4 @@
+// Deploy trigger: keep the Pages advanced-mode worker in sync with src/worker.js.
 import worker from "../src/worker.js";
 import { enableBreakers } from "../src/breaker.js";
 
