@@ -1,0 +1,19 @@
+name: D1 usage report
+# Read-only analytics: which queries read the most D1 rows.
+on:
+  push:
+    branches: [diag/d1-usage]
+  workflow_dispatch:
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/d1-usage.mjs 2026-12-23 || true
+          node scripts/d1-usage.mjs "$(date -u +%F)" || true
