@@ -140,7 +140,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     id: "tv.hashimfaisal.cinemabox.library",
     version: ADDON_VERSION,
     name: "CinemaBox Library",
-    description: config.lang === "en" ? EN_DESCRIPTION : "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio: واجهة رئيسية منظّمة، تصفّح حسب النوع والمنشأ والسنة والمجموعات، وبحث. الأعمال الموثّقة تُنشر بمعرّفات IMDb/TMDB فتعمل معها إضافات الترجمة والمصادر الأخرى، ويبقى التشغيل المباشر عبر إضافة CinemaBox.",
+    description: config.lang === "en" ? EN_DESCRIPTION : "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio: واجهة رئيسية منظّمة، تصفّح حسب النوع والمنشأ والسنة والمجموعات، وبحث. الأعمال الموثّقة تُنشر بمعرّفات IMDb/TMDB فتعمل معها إضافات الترجمة والمصادر الأخرى، ويتولى محرك CinemaBox المدمج توفير المصادر والتشغيل المباشر.",
     types: ["movie", "series"],
     idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX],
     resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }, { name: "stream", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }],
