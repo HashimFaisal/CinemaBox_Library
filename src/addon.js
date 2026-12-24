@@ -469,12 +469,14 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       if (registry.kind !== "d1" || typeof cardStore?.migrateBatch !== "function") return json({ error: "card_migration_unavailable" }, 409);
       const key = "r2-card-migration:v1";
       const saved = await registry.getState(key).catch(() => null);
+      if (saved?.completed) return json({ scanned: 0, copied: 0, skipped: 0, failed: 0, cursor: 0, done: true, completed: true }, 200, 0);
       const cursor = Math.max(0, Number(searchParams.get("cursor") ?? saved?.cursor ?? 0) || 0);
       const limit = Math.max(1, Math.min(250, Number(searchParams.get("limit")) || 100));
       const result = await cardStore.migrateBatch(cursor, limit);
-      const next = result.done ? 0 : result.cursor;
-      await registry.setState(key, { cursor: next, completed: result.done, at: new Date().toISOString() });
-      return json({ ...result, nextCursor: next, completed: result.done }, 200, 0);
+      const next = result.failed > 0 ? cursor : (result.done ? 0 : result.cursor);
+      const completed = result.done && result.failed === 0;
+      await registry.setState(key, { cursor: next, completed, at: new Date().toISOString() });
+      return json({ ...result, nextCursor: next, completed }, 200, 0);
     }
     const ids = stripJson(parts[2]).split(",").map(Number);
     if (!ids.length || ids.length > CARD_BATCH || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
