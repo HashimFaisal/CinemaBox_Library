@@ -39,19 +39,23 @@ export function createCardStore(bucket, fallback = null, db = null) {
         "SELECT cbx, data, fetched_at FROM card_store WHERE cbx > ?1 ORDER BY cbx LIMIT ?2"
       ).bind(after, take).all();
       const rows = page?.results || [];
-      let copied = 0, skipped = 0, failed = 0;
-      for (const row of rows) {
-        const id = Number(row.cbx);
-        try {
-          const key = keyOf(id);
-          const exists = await bucket.head(key);
-          if (exists) { skipped++; continue; }
-          const card = JSON.parse(row.data);
-          if (!card || typeof card !== "object") { failed++; continue; }
-          await putCard(bucket, id, card, Number(row.fetched_at) || 0);
-          copied++;
-        } catch { failed++; }
-      }
+      let copied = 0, skipped = 0, failed = 0, next = 0;
+      let index = 0;
+      await Promise.all(Array.from({ length: Math.min(16, rows.length) }, async () => {
+        while (index < rows.length) {
+          const row = rows[index++];
+          const id = Number(row.cbx);
+          try {
+            const key = keyOf(id);
+            const exists = await bucket.head(key);
+            if (exists) { skipped++; continue; }
+            const card = JSON.parse(row.data);
+            if (!card || typeof card !== "object") { failed++; continue; }
+            await putCard(bucket, id, card, Number(row.fetched_at) || 0);
+            copied++;
+          } catch { failed++; }
+        }
+      }));
       return { scanned: rows.length, copied, skipped, failed,
         cursor: rows.length ? Number(rows[rows.length - 1].cbx) : after,
         done: rows.length < take };
