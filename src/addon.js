@@ -33,6 +33,7 @@ import { createOmdb } from "./omdb.js";
 import { cinemetaRating } from "./imdbrating.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
+import { getStreams as getCinemaBoxStreams } from "./streams/cinemabox-provider.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { createSeasonLedger, KNOWN_MAX } from "./seasonledger.js";
 import { createStore, memoryStore, storeParts } from "./store.js";
@@ -142,7 +143,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     description: config.lang === "en" ? EN_DESCRIPTION : "مكتبة أفلام ومسلسلات CinemaBox لتطبيق Nuvio: واجهة رئيسية منظّمة، تصفّح حسب النوع والمنشأ والسنة والمجموعات، وبحث. الأعمال الموثّقة تُنشر بمعرّفات IMDb/TMDB فتعمل معها إضافات الترجمة والمصادر الأخرى، ويبقى التشغيل المباشر عبر إضافة CinemaBox.",
     types: ["movie", "series"],
     idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX],
-    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }],
+    resources: ["catalog", { name: "meta", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }, { name: "stream", types: ["movie", "series"], idPrefixes: imdb ? META_PREFIXES : [ID_PREFIX] }],
     catalogs,
     // newEpisodeNotifications: apps may tell users when a series they follow
     // gets a new episode (the episodes and their dates come from the meta).
@@ -1064,6 +1065,30 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const [resource, rawType, ...rest] = parts;
     const type = safeDecode(rawType || "");
     if (type !== "movie" && type !== "series") return json({ error: "not_found" }, 404);
+
+    // Built-in CinemaBox streams: the library's own cbx_/IMDb/TMDB identity
+    // is passed directly to the integrated provider engine. Series requests
+    // must identify one concrete episode (id:season:episode).
+    if (resource === "stream" && rest.length === 1) {
+      const id = safeDecode(stripJson(rest[0]));
+      const baseId = "(?:cbx_\\d+|tt\\d{5,10}|tmdb:\\d+)";
+      const valid = type === "movie"
+        ? new RegExp("^" + baseId + "$", "i").test(id)
+        : new RegExp("^" + baseId + ":\\d+:\\d+$", "i").test(id);
+      if (!valid) return json({ error: "invalid_stream_id" }, 400);
+      try {
+        const streams = await getCinemaBoxStreams({
+          id,
+          contentId: id,
+          tmdbId: id,
+          mediaType: type,
+          type,
+        });
+        return json({ streams: Array.isArray(streams) ? streams : [] }, 200, 0);
+      } catch {
+        return json({ error: "provider_unavailable", streams: [] }, 502);
+      }
+    }
 
     try {
       if (resource === "catalog" && (rest.length === 1 || rest.length === 2)) {
