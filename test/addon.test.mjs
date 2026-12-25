@@ -117,6 +117,18 @@ test("direct API catalog mode uses CinemaBox list data without detail or index f
   assert.deepEqual(validateCatalogResponse(searched.body, "movie"), []);
 });
 
+test("direct API meta mode builds from CinemaBox and never touches D1", async () => {
+  const up = fakeUpstream();
+  const d1 = { prepare() { throw new Error("direct meta touched D1"); }, batch() { throw new Error("direct meta touched D1"); } };
+  const addon = createAddon({ fetchImpl: up.fetchImpl, store: memoryStore(), d1 });
+  const { res, body } = await get(addon, "/meta/movie/cbx_43365.json?cbx_mode=direct");
+  assert.equal(res.status, 200);
+  assert.deepEqual(validateMetaResponse(body, "movie", "cbx_43365"), []);
+  assert.ok(up.calls.includes("shows/shows/dynamic/43365"), "details did not come from CinemaBox");
+  assert.ok(up.calls.some((path) => path === "shows/shows/dynamic/43365"), "CinemaBox detail call missing");
+  assert.equal(up.calls.some((path) => path.startsWith("_cbx/")), false, "direct meta used internal D1 fanout");
+});
+
 
 async function get(addon, path) {
   const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`));
