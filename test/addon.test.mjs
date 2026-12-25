@@ -107,6 +107,14 @@ test("direct API catalog mode uses CinemaBox list data without detail or index f
   assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false, "direct mode fetched title details");
   assert.equal(invocations.some((entry) => entry.path.startsWith("/_cbx/")), false, "direct mode used internal index/link fanout");
   assert.deepEqual(validateCatalogResponse(body, "movie"), []);
+
+  up.calls.length = 0;
+  const searched = await get(addon, "/catalog/movie/cbx-search.json?search=batman&cbx_mode=direct");
+  assert.equal(searched.res.status, 200);
+  assert.equal(searched.body.metas.length, 50);
+  assert.ok(up.calls.some((path) => path.startsWith("search?")), "unified search did not call CinemaBox directly");
+  assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false, "direct search fetched title details");
+  assert.deepEqual(validateCatalogResponse(searched.body, "movie"), []);
 });
 
 
