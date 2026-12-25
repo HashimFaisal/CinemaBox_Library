@@ -95,6 +95,20 @@ function makeAddon(up, options = {}) {
   addon = createAddon({ fetchImpl: up.fetchImpl, store, selfFetch: options.noFanout ? async () => new Response("x", { status: 500 }) : selfFetch });
   return { addon, store, invocations };
 }
+test("direct API catalog mode uses CinemaBox list data without detail or index fanout", async () => {
+  const all = release(80);
+  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
+  const { addon, invocations } = makeAddon(up);
+  const { res, body } = await get(addon, "/catalog/movie/cbx-latest-movies.json?cbx_mode=direct");
+  assert.equal(res.status, 200);
+  assert.equal(body.metas.length, 50);
+  assert.equal(body.metas[0].id, "cbx_1000");
+  assert.ok(up.calls.some((path) => path.startsWith("search?")), "CinemaBox list API was not called");
+  assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false, "direct mode fetched title details");
+  assert.equal(invocations.some((entry) => entry.path.startsWith("/_cbx/")), false, "direct mode used internal index/link fanout");
+  assert.deepEqual(validateCatalogResponse(body, "movie"), []);
+});
+
 
 async function get(addon, path) {
   const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`));
