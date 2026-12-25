@@ -76,8 +76,9 @@ test("R2 card store: repeated catalog batches use one batch edge-cache entry", a
   const first = await store.getMany([11, 12, 13]);
   assert.equal(first.size, 3);
   const beforeWarmRead = cacheMatches;
-  await store.getMany([11, 12, 13]);
-  assert.equal(cacheMatches, beforeWarmRead + 1, "a warm batch needs one cache lookup");
+  const reordered = await store.getMany([13, 11, 12]);
+  assert.equal([...reordered.keys()].join(","), "13,11,12", "batch hits preserve the caller ID order");
+  assert.equal(cacheMatches, beforeWarmRead + 1, "a reordered warm batch needs one cache lookup");
   assert.equal(r2Reads, 0, "putMany primes both per-card and batch cache");
 });
 
