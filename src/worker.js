@@ -15,7 +15,7 @@ const refreshing = new Map();
 const refreshQueue = new Map();
 let refreshDrain = null;
 
-const isCatalog = (url) => /^(\/cfg_[A-Za-z0-9_-]+)?\/catalog\//.test(new URL(url).pathname);
+const isCatalog = (url) => /^(\/cfg_[A-Za-z0-9_-]+)?(\/direct)?\/catalog\//.test(new URL(url).pathname);
 const sharedMaxAge = (response) => {
   const cc = response.headers.get("Cache-Control") || "";
   const m = /s-maxage=(\d+)/.exec(cc) || /max-age=(\d+)/.exec(cc);
