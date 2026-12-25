@@ -4,8 +4,6 @@ name: Registry audit
 # linker version, with samples, so failures are fixed by rule, never by title.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "55 4 * * 1"
 
 jobs:
   audit:
