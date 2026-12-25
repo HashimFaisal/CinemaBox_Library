@@ -471,7 +471,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       const saved = await registry.getState(key).catch(() => null);
       if (saved?.completed) return json({ scanned: 0, copied: 0, skipped: 0, failed: 0, cursor: 0, done: true, completed: true }, 200, 0);
       const cursor = Math.max(0, Number(searchParams.get("cursor") ?? saved?.cursor ?? 0) || 0);
-      const limit = Math.max(1, Math.min(250, Number(searchParams.get("limit")) || 100));
+      const limit = Math.max(1, Math.min(50, Number(searchParams.get("limit")) || 50));
       const result = await cardStore.migrateBatch(cursor, limit);
       const next = result.failed > 0 ? cursor : (result.done ? 0 : result.cursor);
       const completed = result.done && result.failed === 0;
