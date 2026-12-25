@@ -532,6 +532,14 @@ async function sourceMatches(client, store, source, q, ctx) {
   if (params.genre) delete filters.genre;
   const found = await searchCandidates(client, store, source.type, q, filters);
   if (!params.genre && !isRanked(params) && !params.pages && !params.years && !params.strict) return found;
+  // Direct API mode must not consult the prebuilt D1 index. Use CinemaBox's
+  // own filtered search results as the bounded fallback for ranked/strict rows.
+  if (ctx.directApi) {
+    const listed = params.genre
+      ? await searchCandidates(client, store, source.type, q, searchFilters(params))
+      : found;
+    return { items: listed.items, complete: false };
+  }
   // Ranked rows hold only part of the filtered list, strict rows leave some of
   // its titles out: keep the row's titles.
   const members = await indexedIds({
@@ -870,7 +878,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   const { def } = found;
   const hide = exclude && exclude.size ? exclude : null;
   const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
-  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide, directApi };
+  const ctx = { fanout: directApi ? null : fanout, background, registry: directApi ? null : registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide, directApi };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
