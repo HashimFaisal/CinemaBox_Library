@@ -1152,7 +1152,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         if (show.response) {
           // Not on CinemaBox, or still being looked up: a TMDB-only page
           // instead of an error (fallback.js), so the app opens it.
-          const fallback = sources.tmdb
+          const fallback = !directApiMode && sources.tmdb
             ? await fallbackMeta(sources.tmdb, type, id, parsed, { pending: show.pending }).catch(() => null)
             : null;
           if (fallback) {
