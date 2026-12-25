@@ -760,6 +760,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     useProviderAssets(env?.ASSETS);
     useAnimeAssets(env?.ASSETS);
     const url = new URL(request.url);
+    const directApiMode = url.searchParams.get("cbx_mode") === "direct";
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
     let parts = url.pathname.split("/").filter(Boolean);
     // Optional user settings: /cfg_.../manifest.json (userconfig.js).
@@ -802,7 +803,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const excludeNow = () => {
       if (!hidingDefs.length) return Promise.resolve(null);
       // Never a page with the hidden titles in it: a failure is an error.
-      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background, cardStore: cardStore }).catch(() => { throw new HiddenUnavailable(); });
+      // Direct API mode resolves hidden section IDs from CinemaBox pages, not the
+      // prebuilt D1 index. The resulting compact exclusion set may still use edge/KV cache.
+      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: directApiMode ? null : fanoutFor(), background, cardStore: cardStore }).catch(() => { throw new HiddenUnavailable(); });
       return excluded;
     };
 
@@ -1096,7 +1099,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // anime and cartoon titles stay out of the general rows.
         const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
         const exclude = unionExclude(await excludeNow(), exclusive);
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb) && url.searchParams.get("cbx_mode") !== "direct", registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directApi: url.searchParams.get("cbx_mode") === "direct" });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb) && !directApiMode, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directApi: directApiMode });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
