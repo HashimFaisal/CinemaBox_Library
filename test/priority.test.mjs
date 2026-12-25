@@ -173,7 +173,9 @@ test("4. movie on neither source: the CinemaBox meta exactly as without enrichme
   assert.deepEqual(enriched.body.meta, plain.body.meta, "identical to the CinemaBox-only meta");
   const m = enriched.body.meta;
   assert.equal(m.name, "قرية مجهولة");
-  assert.equal(m.description, "وصف CinemaBox فقط");
+  // The shared anniversary/highlight layer may prepend or append date-based text.
+  // The CinemaBox-only description itself must remain present and unchanged.
+  assert.ok(m.description.includes("وصف CinemaBox فقط"));
   assert.deepEqual(m.genres, ["كوميديا"]);
   assert.equal(m.imdbRating, "6.5");
   assert.deepEqual(m.cast, ["ممثل أول", "ممثل ثاني"]);
