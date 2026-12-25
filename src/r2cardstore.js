@@ -4,6 +4,7 @@ import { CARD_STORE } from "./config.js";
 
 const now = () => Math.floor(Date.now() / 1000);
 const keyOf = (id) => `cards/${id}.json`;
+// A per-card Cache API copy deduplicates overlapping batches whose ID groupings differ.
 const CONCURRENCY = 12;
 const EDGE_CACHE_TTL_MAX = 24 * 3600;
 const EDGE_CACHE_STALE_TTL = 300;
