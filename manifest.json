@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "built": "2026-12-25T14:11:05.575Z",
+  "shards": 100,
+  "counts": {
+    "imdb": 32027,
+    "tmdb:movie": 22138,
+    "tmdb:tv": 11802,
+    "skipped": 0
+  }
+}
