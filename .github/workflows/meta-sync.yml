@@ -7,9 +7,6 @@ name: Fill the global meta store
 # home rows, the most viewed, then the whole library from a saved cursor.
 # Does nothing until D1 is bound and CBX_ADMIN_TOKEN is set.
 on:
-  schedule:
-    # Run every six hours to reduce sustained requests to the Pages Function.
-    - cron: "23 */6 * * *"
   workflow_dispatch:
     inputs:
       base:

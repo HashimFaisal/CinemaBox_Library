@@ -6,8 +6,6 @@ name: Iraqi season sync
 # README: "مزامنة المواسم من العراق".
 
 on:
-  schedule:
-    - cron: "0 1 * * *"
   workflow_dispatch:
     inputs:
       mode:

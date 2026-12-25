@@ -6,11 +6,6 @@ name: Publish the ID map
 # so it works on every catalog without the library server and without
 # matching by title. Runs after every registry backfill and once a day.
 on:
-  workflow_run:
-    workflows: ["Link titles in the identity registry"]
-    types: [completed]
-  schedule:
-    - cron: "47 3 * * *"
   workflow_dispatch:
 
 concurrency:
