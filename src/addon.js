@@ -743,7 +743,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const registry = createRegistry({ d1, store: baseStore });
     // Enrichment records in D1 (global), the rest in the store (records.js).
     const store = recordStore(baseStore, d1);
-    const cardStore = createR2CardStore(env?.CBX_CARDS, createCardStore(d1), d1) || createCardStore(d1);
+    // Production has CBX_CARDS bound in wrangler.toml: R2 is the only card payload store.
+    // Keep the D1 implementation only for local/test environments without an R2 binding.
+    const cardStore = env?.CBX_CARDS
+      ? createR2CardStore(env.CBX_CARDS, null, d1)
+      : createCardStore(d1);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
