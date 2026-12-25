@@ -153,7 +153,6 @@ function dedupe(items) {
 // upstream error) would drop the title and shorten the page. Missing cards are
 // read again inside this invocation (within its subrequest budget).
 async function cardsFor(client, raw, ctx) {
-  if (ctx?.directApi) return { cards: new Map(), complete: true };
   const got = await loadCards(client, raw, ctx);
   const missing = raw.filter((r) => !got.cards.has(Number(r.id))).map((r) => Number(r.id));
   if (!missing.length || !ctx.fanout) return got;
@@ -168,7 +167,7 @@ async function cardsFor(client, raw, ctx) {
 // complete list, newest release year first, without duplicates or gone titles.
 // Returns { raw, cards, complete, params } or null (no index: live path).
 async function indexedSlice(client, store, type, params, skip, ctx, year = null) {
-  if (ctx?.directApi || !ctx.fanout) return null;
+  if (!ctx.fanout) return null;
   const up = upstreamType(type);
   // A title CinemaBox reports as gone (found while loading the cards) is
   // remembered by position and the page is read again, so it stays full.
@@ -431,7 +430,7 @@ async function searchCatalog(client, store, def, query, skip, ctx = {}) {
   if (!q) return [];
   // Smart search (TMDB results turned back into CinemaBox titles) when TMDB
   // is available; people catalogs exist only for it.
-  if (def.unified && !ctx.directApi) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, query: q, unified: true });
+  if (def.unified) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, query: q, unified: true });
   if (ctx.tmdb) return smartSearchPage({ store, skip, pageSize: PAGE_SIZE, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: q, people: Boolean(def.people) });
   if (def.people) return [];
   const type = upstreamType(def.type);
@@ -532,14 +531,6 @@ async function sourceMatches(client, store, source, q, ctx) {
   if (params.genre) delete filters.genre;
   const found = await searchCandidates(client, store, source.type, q, filters);
   if (!params.genre && !isRanked(params) && !params.pages && !params.years && !params.strict) return found;
-  // Direct API mode must not consult the prebuilt D1 index. Use CinemaBox's
-  // own filtered search results as the bounded fallback for ranked/strict rows.
-  if (ctx.directApi) {
-    const listed = params.genre
-      ? await searchCandidates(client, store, source.type, q, searchFilters(params))
-      : found;
-    return { items: listed.items, complete: false };
-  }
   // Ranked rows hold only part of the filtered list, strict rows leave some of
   // its titles out: keep the row's titles.
   const members = await indexedIds({
@@ -871,14 +862,14 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null, directApi = false } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
   const hide = exclude && exclude.size ? exclude : null;
   const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
-  const ctx = { fanout: directApi ? null : fanout, background, registry: directApi ? null : registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide, directApi };
+  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
@@ -915,14 +906,6 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const got = await listItems({ registry, tmdb, listId: def.listId });
     result = onlyShown(got.raw).slice(skip, skip + PAGE_SIZE);
     if (!got.complete) result.provisional = true;
-  } else if (directApi && ["home", "discover", "search"].includes(kind)) {
-    // Native mode: read CinemaBox's page directly, applying the existing hidden-title
-    // filter without consulting the prebuilt catalog index or card store.
-    if (hide && def.kind !== "tonight") {
-      ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
-    } else {
-      ({ result, searchComplete = true } = await fetchAt(skip));
-    }
   } else if (hide && def.kind !== "tonight") {
     const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
     // Repeated ids out before the page is cut (3.47.2): a title listed twice
@@ -946,9 +929,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
       const keys = raw.map((it) => [addonType(it?.type), Number(it?.id)]).filter(([t, n]) => t && Number.isInteger(n) && n > 0);
       links = loadLinks(keys, ctx).catch(() => ({ links: new Map(), stale: new Set() }));
     }
-    // Native mode trusts the fields supplied by CinemaBox's list endpoint.
-    // Full details are fetched only when the user opens a title.
-    const loading = directApi ? Promise.resolve({ cards: new Map(), complete: true }) : loadCards(client, raw, ctx);
+    const loading = loadCards(client, raw, ctx);
     if (kind === "search" && ctx.fanout) {
       // Search answers fast: CinemaBox search results already carry the title,
       // poster and year. Cards that take longer finish in the background (their
@@ -1001,11 +982,9 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   // Series by year (3.47.1): a card keeps the year it is listed under when its
   // run (TMDB) does not include that year (CinemaBox dates it a year apart).
   const listedYear = def.id === "cbx-browse-series-year" && /^\d{4}$/.test(String(extra.genre || "")) ? Number(extra.genre) : null;
-  if (!directApi) {
-    await applySeriesYears(metas, { year: listedYear });
-    await applyFilledYears(metas);
-  }
-  const unlinked = linking && !directApi ? await applyLinks(metas, store, ctx, links) : 0;
+  await applySeriesYears(metas, { year: listedYear });
+  await applyFilledYears(metas);
+  const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
 }
 

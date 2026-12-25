@@ -95,65 +95,6 @@ function makeAddon(up, options = {}) {
   addon = createAddon({ fetchImpl: up.fetchImpl, store, selfFetch: options.noFanout ? async () => new Response("x", { status: 500 }) : selfFetch });
   return { addon, store, invocations };
 }
-test("direct API catalog mode uses CinemaBox list data without detail or index fanout", async () => {
-  const all = release(80);
-  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
-  const { addon, invocations } = makeAddon(up);
-  const { res, body } = await get(addon, "/catalog/movie/cbx-latest-movies.json?cbx_mode=direct");
-  assert.equal(res.status, 200);
-  assert.equal(body.metas.length, 50);
-  assert.equal(body.metas[0].id, "cbx_1000");
-  assert.ok(up.calls.some((path) => path.startsWith("search?")), "CinemaBox list API was not called");
-  assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false, "direct mode fetched title details");
-  assert.equal(invocations.some((entry) => entry.path.startsWith("/_cbx/")), false, "direct mode used internal index/link fanout");
-  assert.deepEqual(validateCatalogResponse(body, "movie"), []);
-
-  up.calls.length = 0;
-  const searched = await get(addon, "/catalog/movie/cbx-search.json?search=batman&cbx_mode=direct");
-  assert.equal(searched.res.status, 200);
-  assert.equal(searched.body.metas.length, 50);
-  assert.ok(up.calls.some((path) => path.startsWith("search?")), "unified search did not call CinemaBox directly");
-  assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false, "direct search fetched title details");
-  assert.deepEqual(validateCatalogResponse(searched.body, "movie"), []);
-});
-
-test("direct API route prefix carries mode from manifest through catalog and meta", async () => {
-  const all = release(80);
-  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
-  const { addon, invocations } = makeAddon(up);
-  const manifest = await get(addon, "/direct/manifest.json");
-  assert.equal(manifest.res.status, 200);
-  assert.deepEqual(manifest.body.idPrefixes, ["cbx_"]);
-  assert.deepEqual(manifest.body.resources[1].idPrefixes, ["cbx_"]);
-
-  const catalog = await get(addon, "/direct/catalog/movie/cbx-latest-movies.json");
-  assert.equal(catalog.res.status, 200);
-  assert.equal(catalog.body.metas.length, 50);
-  assert.ok(up.calls.some((path) => path.startsWith("search?")));
-  assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false);
-  assert.equal(invocations.some((entry) => entry.path.startsWith("/_cbx/")), false);
-
-  const metaUp = fakeUpstream();
-  const d1 = { prepare() { throw new Error("direct route touched D1"); }, batch() { throw new Error("direct route touched D1"); } };
-  const metaAddon = createAddon({ fetchImpl: metaUp.fetchImpl, store: memoryStore(), d1 });
-  const meta = await get(metaAddon, "/direct/meta/movie/cbx_43365.json");
-  assert.equal(meta.res.status, 200);
-  assert.deepEqual(validateMetaResponse(meta.body, "movie", "cbx_43365"), []);
-  assert.ok(metaUp.calls.includes("shows/shows/dynamic/43365"));
-});
-
-test("direct API meta mode builds from CinemaBox and never touches D1", async () => {
-  const up = fakeUpstream();
-  const d1 = { prepare() { throw new Error("direct meta touched D1"); }, batch() { throw new Error("direct meta touched D1"); } };
-  const addon = createAddon({ fetchImpl: up.fetchImpl, store: memoryStore(), d1 });
-  const { res, body } = await get(addon, "/meta/movie/cbx_43365.json?cbx_mode=direct");
-  assert.equal(res.status, 200);
-  assert.deepEqual(validateMetaResponse(body, "movie", "cbx_43365"), []);
-  assert.ok(up.calls.includes("shows/shows/dynamic/43365"), "details did not come from CinemaBox");
-  assert.ok(up.calls.some((path) => path === "shows/shows/dynamic/43365"), "CinemaBox detail call missing");
-  assert.equal(up.calls.some((path) => path.startsWith("_cbx/")), false, "direct meta used internal D1 fanout");
-});
-
 
 async function get(addon, path) {
   const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`));

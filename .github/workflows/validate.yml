@@ -18,10 +18,6 @@ jobs:
         run: npm run check
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
-      - name: Direct API smoke against CinemaBox (experiment branch only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/cinemabox-native-api-flow'
-        timeout-minutes: 5
-        run: node scripts/direct-api-smoke.mjs
       - name: Live audit against the CinemaBox API (informational)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
