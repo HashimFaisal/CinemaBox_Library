@@ -6,7 +6,7 @@ name: Publish the ID map
 # so it works on every catalog without the library server and without
 # matching by title. Runs after every registry backfill and once a day.
 on:
-schedule:
+  schedule:
     - cron: "47 3 * * *"
   workflow_dispatch:
 
