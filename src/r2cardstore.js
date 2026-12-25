@@ -30,10 +30,10 @@ const putCard = (bucket, id, card, at) => bucket.put(keyOf(Number(id)), JSON.str
 export function createCardStore(bucket, fallback = null, db = null) {
   if (!bucket || typeof bucket.get !== "function" || typeof bucket.put !== "function") return null;
   return {
-    // Bounded one-time migration from D1. Existing R2 objects are never overwritten.
+    // Bounded one-time migration from D1. Small pages and low concurrency stay within Worker resource limits; existing R2 objects are never overwritten.
     async migrateBatch(cursor = 0, limit = 100) {
       if (!db || typeof db.prepare !== "function") throw new Error("d1_unavailable");
-      const take = Math.max(1, Math.min(250, Number(limit) || 100));
+      const take = Math.max(1, Math.min(50, Number(limit) || 50));
       const after = Math.max(0, Number(cursor) || 0);
       const page = await db.prepare(
         "SELECT cbx, data, fetched_at FROM card_store WHERE cbx > ?1 ORDER BY cbx LIMIT ?2"
@@ -41,7 +41,7 @@ export function createCardStore(bucket, fallback = null, db = null) {
       const rows = page?.results || [];
       let copied = 0, skipped = 0, failed = 0, next = 0;
       let index = 0;
-      await Promise.all(Array.from({ length: Math.min(16, rows.length) }, async () => {
+      await Promise.all(Array.from({ length: Math.min(4, rows.length) }, async () => {
         while (index < rows.length) {
           const row = rows[index++];
           const id = Number(row.cbx);
