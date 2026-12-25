@@ -16,7 +16,8 @@ function cacheKey(origin, id) {
 
 function batchCacheKey(origin, ids) {
   if (!origin || !ids.length) return null;
-  return new Request(`${origin}/_cbx/r2-card-cache/v2/batch/${ids.join(",")}.json`, { method: "GET" });
+  const canonicalIds = [...ids].sort((a, b) => a - b);
+  return new Request(`${origin}/_cbx/r2-card-cache/v2/batch/${canonicalIds.join(",")}.json`, { method: "GET" });
 }
 
 function edgeTtl(card, at, t) {
@@ -115,9 +116,10 @@ export function createCardStore(bucket, fallback = null, db = null, options = {}
           const hit = await options.cache.match(batchCacheKey(options.origin, list));
           if (hit) {
             const payload = await hit.json();
-            for (const [rawId, value] of Object.entries(payload?.cards || {})) {
-              const id = Number(rawId);
-              if (!list.includes(id) || !value?.card || typeof value.card !== "object") continue;
+            const cards = payload?.cards || {};
+            for (const id of list) {
+              const value = cards[id];
+              if (!value?.card || typeof value.card !== "object") continue;
               const at = Number(value.at) || 0;
               const ttl = value.card.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
               out.set(id, { card: value.card, at, fresh: t - at < ttl });
