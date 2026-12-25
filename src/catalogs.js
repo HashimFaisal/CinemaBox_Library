@@ -153,6 +153,7 @@ function dedupe(items) {
 // upstream error) would drop the title and shorten the page. Missing cards are
 // read again inside this invocation (within its subrequest budget).
 async function cardsFor(client, raw, ctx) {
+  if (ctx?.directApi) return { cards: new Map(), complete: true };
   const got = await loadCards(client, raw, ctx);
   const missing = raw.filter((r) => !got.cards.has(Number(r.id))).map((r) => Number(r.id));
   if (!missing.length || !ctx.fanout) return got;
@@ -167,7 +168,7 @@ async function cardsFor(client, raw, ctx) {
 // complete list, newest release year first, without duplicates or gone titles.
 // Returns { raw, cards, complete, params } or null (no index: live path).
 async function indexedSlice(client, store, type, params, skip, ctx, year = null) {
-  if (!ctx.fanout) return null;
+  if (ctx?.directApi || !ctx.fanout) return null;
   const up = upstreamType(type);
   // A title CinemaBox reports as gone (found while loading the cards) is
   // remembered by position and the page is read again, so it stays full.
