@@ -5,13 +5,19 @@ import { CARD_STORE } from "./config.js";
 const now = () => Math.floor(Date.now() / 1000);
 const keyOf = (id) => `cards/${id}.json`;
 // A per-card Cache API copy deduplicates overlapping batches whose ID groupings differ.
-const CONCURRENCY = 12;
+const CONCURRENCY = 24;
 const EDGE_CACHE_TTL_MAX = 24 * 3600;
 const EDGE_CACHE_STALE_TTL = 300;
 
 function cacheKey(origin, id) {
   if (!origin) return null;
   return new Request(`${origin}/_cbx/r2-card-cache/v1/${id}.json`, { method: "GET" });
+}
+
+function batchCacheKey(origin, ids) {
+  if (!origin || !ids.length) return null;
+  const canonicalIds = [...ids].sort((a, b) => a - b);
+  return new Request(`${origin}/_cbx/r2-card-cache/v2/batch/${canonicalIds.join(",")}.json`, { method: "GET" });
 }
 
 function edgeTtl(card, at, t) {
@@ -103,6 +109,28 @@ export function createCardStore(bucket, fallback = null, db = null, options = {}
       const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
       const out = new Map();
       const t = now();
+      // Catalog pages request the same sorted CARD_BATCH groups repeatedly.
+      // One batch cache lookup avoids N per-card Cache API lookups on warm pages.
+      if (options.cache?.match && options.origin && list.length) {
+        try {
+          const hit = await options.cache.match(batchCacheKey(options.origin, list));
+          if (hit) {
+            const payload = await hit.json();
+            const cards = payload?.cards || {};
+            for (const id of list) {
+              const value = cards[id];
+              if (!value?.card || typeof value.card !== "object") continue;
+              const at = Number(value.at) || 0;
+              const ttl = value.card.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
+              out.set(id, { card: value.card, at, fresh: t - at < ttl });
+            }
+            if (out.size === list.length) return out;
+            out.clear();
+          }
+        } catch {
+          // A malformed/expired batch entry falls through to per-card cache/R2.
+        }
+      }
       await pool(list, async (id) => {
         const cached = await cacheGet(options.cache, options.origin, id);
         if (cached) {
@@ -126,6 +154,24 @@ export function createCardStore(bucket, fallback = null, db = null, options = {}
         const moved = [...old];
         for (const [id, v] of moved) out.set(id, v);
         await pool(moved, ([id, v]) => putCard(bucket, id, v.card, v.at));
+      }
+      // Cache only complete batches: a missing card must not be hidden by a
+      // partial batch snapshot. TTL is bounded by the earliest card expiry.
+      if (out.size === list.length && options.cache?.put && options.origin && list.length) {
+        try {
+          const cards = {};
+          let ttl = EDGE_CACHE_TTL_MAX;
+          for (const id of list) {
+            const value = out.get(id);
+            cards[id] = { card: value.card, at: value.at };
+            ttl = Math.min(ttl, edgeTtl(value.card, value.at, t));
+          }
+          await options.cache.put(batchCacheKey(options.origin, list), Response.json({ cards }, {
+            headers: { "Cache-Control": `public, max-age=${Math.max(60, ttl)}` },
+          }));
+        } catch {
+          // Per-card cache and R2 remain available if batch caching fails.
+        }
       }
       return out;
     },

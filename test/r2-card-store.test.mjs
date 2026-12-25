@@ -60,6 +60,28 @@ test("R2 card store: repeated card reads use the per-card edge cache", async () 
   assert.equal(r2Reads, 1, "only the first edge miss reads R2");
 });
 
+test("R2 card store: repeated catalog batches use one batch edge-cache entry", async () => {
+  const bucket = fakeBucket();
+  let r2Reads = 0;
+  const originalGet = bucket.get.bind(bucket);
+  bucket.get = async (key) => { r2Reads++; return originalGet(key); };
+  const values = new Map();
+  let cacheMatches = 0;
+  const cache = {
+    async match(key) { cacheMatches++; const v = values.get(key.url); return v?.clone() || null; },
+    async put(key, response) { values.set(key.url, response.clone()); },
+  };
+  const store = createCardStore(bucket, null, null, { cache, origin: "https://x.dev" });
+  await store.putMany({ 11: { title: "A" }, 12: { title: "B" }, 13: { title: "C" } });
+  const first = await store.getMany([11, 12, 13]);
+  assert.equal(first.size, 3);
+  const beforeWarmRead = cacheMatches;
+  const reordered = await store.getMany([13, 11, 12]);
+  assert.equal([...reordered.keys()].join(","), "13,11,12", "batch hits preserve the caller ID order");
+  assert.equal(cacheMatches, beforeWarmRead + 1, "a reordered warm batch needs one cache lookup");
+  assert.equal(r2Reads, 0, "putMany primes both per-card and batch cache");
+});
+
 test("R2 card store: without a bucket there is no R2 store", () => {
   assert.equal(createCardStore(null, {}), null);
 });
