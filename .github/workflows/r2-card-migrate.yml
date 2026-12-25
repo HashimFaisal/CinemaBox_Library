@@ -3,7 +3,7 @@ name: R2 card-store migration
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/10 * * * *"
 
 concurrency:
   group: r2-card-store-migration
