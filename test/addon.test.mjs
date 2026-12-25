@@ -117,6 +117,31 @@ test("direct API catalog mode uses CinemaBox list data without detail or index f
   assert.deepEqual(validateCatalogResponse(searched.body, "movie"), []);
 });
 
+test("direct API route prefix carries mode from manifest through catalog and meta", async () => {
+  const all = release(80);
+  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
+  const { addon, invocations } = makeAddon(up);
+  const manifest = await get(addon, "/direct/manifest.json");
+  assert.equal(manifest.res.status, 200);
+  assert.deepEqual(manifest.body.idPrefixes, ["cbx_"]);
+  assert.deepEqual(manifest.body.resources[1].idPrefixes, ["cbx_"]);
+
+  const catalog = await get(addon, "/direct/catalog/movie/cbx-latest-movies.json");
+  assert.equal(catalog.res.status, 200);
+  assert.equal(catalog.body.metas.length, 50);
+  assert.ok(up.calls.some((path) => path.startsWith("search?")));
+  assert.equal(up.calls.some((path) => path.startsWith("shows/shows/dynamic/")), false);
+  assert.equal(invocations.some((entry) => entry.path.startsWith("/_cbx/")), false);
+
+  const metaUp = fakeUpstream();
+  const d1 = { prepare() { throw new Error("direct route touched D1"); }, batch() { throw new Error("direct route touched D1"); } };
+  const metaAddon = createAddon({ fetchImpl: metaUp.fetchImpl, store: memoryStore(), d1 });
+  const meta = await get(metaAddon, "/direct/meta/movie/cbx_43365.json");
+  assert.equal(meta.res.status, 200);
+  assert.deepEqual(validateMetaResponse(meta.body, "movie", "cbx_43365"), []);
+  assert.ok(metaUp.calls.includes("shows/shows/dynamic/43365"));
+});
+
 test("direct API meta mode builds from CinemaBox and never touches D1", async () => {
   const up = fakeUpstream();
   const d1 = { prepare() { throw new Error("direct meta touched D1"); }, batch() { throw new Error("direct meta touched D1"); } };

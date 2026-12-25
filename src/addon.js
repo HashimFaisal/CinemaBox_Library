@@ -760,7 +760,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     useProviderAssets(env?.ASSETS);
     useAnimeAssets(env?.ASSETS);
     const url = new URL(request.url);
-    const directApiMode = url.searchParams.get("cbx_mode") === "direct";
+    let directApiMode = url.searchParams.get("cbx_mode") === "direct";
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
     let parts = url.pathname.split("/").filter(Boolean);
     // Optional user settings: /cfg_.../manifest.json (userconfig.js).
@@ -776,9 +776,16 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       configured = true;
       parts = parts.slice(1);
     }
+    // A dedicated /direct/ base path lets Nuvio carry direct mode from the
+    // manifest to every catalog and meta URL. Query mode remains for tests and
+    // backwards-compatible manual requests.
+    if (parts[0] === "direct") {
+      directApiMode = true;
+      parts = parts.slice(1);
+    }
 
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "manifest.json")) {
-      return json(buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }), 200, CACHE.manifest, CACHE.manifestClient);
+      return json(buildManifest(url.origin, { imdb: !directApiMode && Boolean(sources.tmdb), config }), 200, CACHE.manifest, CACHE.manifestClient);
     }
     // Settings page (Nuvio opens {addon}/configure).
     if (parts.length === 1 && parts[0] === "configure") {
