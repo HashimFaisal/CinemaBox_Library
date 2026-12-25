@@ -908,8 +908,13 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     result = onlyShown(got.raw).slice(skip, skip + PAGE_SIZE);
     if (!got.complete) result.provisional = true;
   } else if (directApi && ["home", "discover", "search"].includes(kind)) {
-    // Experimental native mode: always ask CinemaBox for this page; never read the prebuilt catalog index.
-    ({ result, searchComplete = true } = await fetchAt(skip));
+    // Native mode: read CinemaBox's page directly, applying the existing hidden-title
+    // filter without consulting the prebuilt catalog index or card store.
+    if (hide && def.kind !== "tonight") {
+      ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
+    } else {
+      ({ result, searchComplete = true } = await fetchAt(skip));
+    }
   } else if (hide && def.kind !== "tonight") {
     const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
     // Repeated ids out before the page is cut (3.47.2): a title listed twice
@@ -988,9 +993,11 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   // Series by year (3.47.1): a card keeps the year it is listed under when its
   // run (TMDB) does not include that year (CinemaBox dates it a year apart).
   const listedYear = def.id === "cbx-browse-series-year" && /^\d{4}$/.test(String(extra.genre || "")) ? Number(extra.genre) : null;
-  await applySeriesYears(metas, { year: listedYear });
-  await applyFilledYears(metas);
-  const unlinked = linking ? await applyLinks(metas, store, ctx, links) : 0;
+  if (!directApi) {
+    await applySeriesYears(metas, { year: listedYear });
+    await applyFilledYears(metas);
+  }
+  const unlinked = linking && !directApi ? await applyLinks(metas, store, ctx, links) : 0;
   return { kind, metas, complete, searchComplete, linksPending: unlinked > 0 };
 }
 
