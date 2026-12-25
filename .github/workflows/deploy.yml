@@ -10,11 +10,12 @@ on:
         required: false
         default: false
         type: boolean
-  # Hourly refresh of the static home rows (scripts/build-static.mjs), a few
-  # minutes after the hourly index build. Wrangler direct uploads do not count
-  # toward the Pages 500 builds/month limit.
-  schedule:
-    - cron: "6 * * * *"
+      run_backfill:
+        description: Run the expensive identity backfill after deploying
+        required: false
+        default: false
+        type: boolean
+  # Automatic hourly deploys are paused to protect the Cloudflare daily request quota.
 
 # A newer deploy replaces an older one still warming the indexes (two warm-ups
 # at once only load CinemaBox twice; the indexes are shared).
@@ -394,7 +395,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.run_backfill == true
     needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 70
