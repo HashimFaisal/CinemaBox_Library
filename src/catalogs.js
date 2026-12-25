@@ -862,14 +862,14 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null, directApi = false } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
   const hide = exclude && exclude.size ? exclude : null;
   const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
-  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide };
+  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide, directApi };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
@@ -906,6 +906,9 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const got = await listItems({ registry, tmdb, listId: def.listId });
     result = onlyShown(got.raw).slice(skip, skip + PAGE_SIZE);
     if (!got.complete) result.provisional = true;
+  } else if (directApi && ["home", "discover", "search"].includes(kind)) {
+    // Experimental native mode: always ask CinemaBox for this page; never read the prebuilt catalog index.
+    ({ result, searchComplete = true } = await fetchAt(skip));
   } else if (hide && def.kind !== "tonight") {
     const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
     // Repeated ids out before the page is cut (3.47.2): a title listed twice
@@ -929,7 +932,9 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
       const keys = raw.map((it) => [addonType(it?.type), Number(it?.id)]).filter(([t, n]) => t && Number.isInteger(n) && n > 0);
       links = loadLinks(keys, ctx).catch(() => ({ links: new Map(), stale: new Set() }));
     }
-    const loading = loadCards(client, raw, ctx);
+    // Native mode trusts the fields supplied by CinemaBox's list endpoint.
+    // Full details are fetched only when the user opens a title.
+    const loading = directApi ? Promise.resolve({ cards: new Map(), complete: true }) : loadCards(client, raw, ctx);
     if (kind === "search" && ctx.fanout) {
       // Search answers fast: CinemaBox search results already carry the title,
       // poster and year. Cards that take longer finish in the background (their
