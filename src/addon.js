@@ -1096,7 +1096,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // anime and cartoon titles stay out of the general rows.
         const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
         const exclude = unionExclude(await excludeNow(), exclusive);
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directApi: url.searchParams.get("cbx_mode") === "direct" });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb) && url.searchParams.get("cbx_mode") !== "direct", registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directApi: url.searchParams.get("cbx_mode") === "direct" });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
