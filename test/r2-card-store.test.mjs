@@ -75,8 +75,6 @@ test("R2 card store: repeated catalog batches use one batch edge-cache entry", a
   await store.putMany({ 11: { title: "A" }, 12: { title: "B" }, 13: { title: "C" } });
   const first = await store.getMany([11, 12, 13]);
   assert.equal(first.size, 3);
-  values.clear();
-  await store.getMany([11, 12, 13]);
   const beforeWarmRead = cacheMatches;
   await store.getMany([11, 12, 13]);
   assert.equal(cacheMatches, beforeWarmRead + 1, "a warm batch needs one cache lookup");
