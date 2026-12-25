@@ -5,6 +5,44 @@ import { CARD_STORE } from "./config.js";
 const now = () => Math.floor(Date.now() / 1000);
 const keyOf = (id) => `cards/${id}.json`;
 const CONCURRENCY = 12;
+const EDGE_CACHE_TTL_MAX = 24 * 3600;
+const EDGE_CACHE_STALE_TTL = 300;
+
+function cacheKey(origin, id) {
+  if (!origin) return null;
+  return new Request(`${origin}/_cbx/r2-card-cache/v1/${id}.json`, { method: "GET" });
+}
+
+function edgeTtl(card, at, t) {
+  const freshFor = card?.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
+  const remaining = freshFor - (t - at);
+  return remaining > 0 ? Math.min(EDGE_CACHE_TTL_MAX, Math.max(60, remaining)) : EDGE_CACHE_STALE_TTL;
+}
+
+async function cacheGet(cache, origin, id) {
+  if (!cache?.match || !origin) return null;
+  try {
+    const response = await cache.match(cacheKey(origin, id));
+    if (!response) return null;
+    const value = await response.json();
+    if (!value?.card || typeof value.card !== "object") return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+async function cachePut(cache, origin, id, card, at, t = now()) {
+  if (!cache?.put || !origin) return;
+  try {
+    const ttl = edgeTtl(card, at, t);
+    await cache.put(cacheKey(origin, id), Response.json({ card, at }, {
+      headers: { "Cache-Control": `public, max-age=${ttl}` },
+    }));
+  } catch {
+    // The R2 object remains the source of truth if edge caching is unavailable.
+  }
+}
 
 async function pool(items, fn) {
   const out = new Array(items.length);
@@ -27,7 +65,7 @@ const putCard = (bucket, id, card, at) => bucket.put(keyOf(Number(id)), JSON.str
 // (2026-12-24) while D1 held every card read before: a card missing in R2 is
 // read from D1 once and copied to R2 with its original fetched_at, so the
 // cards move to R2 as they are read and D1 is no longer read for them.
-export function createCardStore(bucket, fallback = null, db = null) {
+export function createCardStore(bucket, fallback = null, db = null, options = {}) {
   if (!bucket || typeof bucket.get !== "function" || typeof bucket.put !== "function") return null;
   return {
     // Bounded one-time migration from D1. Small pages and low concurrency stay within Worker resource limits; existing R2 objects are never overwritten.
@@ -65,6 +103,13 @@ export function createCardStore(bucket, fallback = null, db = null) {
       const out = new Map();
       const t = now();
       await pool(list, async (id) => {
+        const cached = await cacheGet(options.cache, options.origin, id);
+        if (cached) {
+          const at = Number(cached.at) || 0;
+          const ttl = cached.card.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
+          out.set(id, { card: cached.card, at, fresh: t - at < ttl });
+          return;
+        }
         const object = await bucket.get(keyOf(id));
         if (!object) return;
         const card = JSON.parse(await object.text());
@@ -72,6 +117,7 @@ export function createCardStore(bucket, fallback = null, db = null) {
         const at = Number(object.customMetadata?.fetched_at || object.uploaded?.getTime?.() / 1000 || 0);
         const ttl = card.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
         out.set(id, { card, at, fresh: t - at < ttl });
+        await cachePut(options.cache, options.origin, id, card, at, t);
       });
       const missing = list.filter((id) => !out.has(id));
       if (missing.length && fallback) {
@@ -85,7 +131,11 @@ export function createCardStore(bucket, fallback = null, db = null) {
     async putMany(cards) {
       const t = now();
       const rows = Object.entries(cards || {}).filter(([id, card]) => Number(id) > 0 && card && typeof card === "object");
-      const saved = await pool(rows, async ([id, card]) => { await putCard(bucket, id, card, t); return true; });
+      const saved = await pool(rows, async ([id, card]) => {
+        await putCard(bucket, id, card, t);
+        await cachePut(options.cache, options.origin, Number(id), card, t, t);
+        return true;
+      });
       return saved.filter(Boolean).length;
     },
   };
