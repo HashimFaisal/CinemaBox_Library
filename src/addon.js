@@ -746,7 +746,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // Production has CBX_CARDS bound in wrangler.toml: R2 is the only card payload store.
     // Keep the D1 implementation only for local/test environments without an R2 binding.
     const cardStore = env?.CBX_CARDS
-      ? createR2CardStore(env.CBX_CARDS, null, d1)
+      ? createR2CardStore(env.CBX_CARDS, null, d1, {
+          cache: typeof caches !== "undefined" ? caches.default : null,
+          origin: new URL(request.url).origin,
+        })
       : createCardStore(d1);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
