@@ -833,9 +833,12 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // then built from CinemaBox. A stored page is answered at once; one that is
     // due for a refresh (or built by another version) is built again after the
     // answer, for the next open (stale-while-revalidate, like AIOMetadata).
-    const metaFlow = () => {
+    const metaFlow = ({ directApi = false } = {}) => {
       const { edge } = storeParts(store);
-      const metaStore = createMetaStore(d1);
+      // Direct API mode deliberately avoids the global D1 meta store. Its
+      // short-lived per-invocation helper store is only for cast/season hints.
+      const metaStore = directApi ? null : createMetaStore(d1);
+      const metaBuildStore = directApi ? memoryStore() : store;
       // Pages built with other sources (TMDB/OMDb added or removed) are not
       // used: the answer would miss what the new source adds.
       const metaSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
@@ -849,6 +852,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         usable: (r) => Boolean(r?.meta) && r.s === metaSources && Date.now() < keepUntil(r) && (hasPlayable(r.meta) || (r.v === metaVersion(r.meta.type) && Date.now() < freshUntil(r))),
         async showOf(type, parsed) {
           if (parsed.kind === "cbx") return { id: parsed.value };
+          if (directApi) return { response: json({ error: "not_found" }, 404) };
           // Universal id (from this library's catalogs, or from another source
           // such as a TMDB/IMDb page): the CinemaBox title it belongs to.
           if (!sources.tmdb) return { response: json({ error: "not_found" }, 404) };
@@ -863,23 +867,23 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // The meta keeps the requested id (Nuvio matches meta.id with it) and
         // its episodes are {id}:{season}:{episode}.
         async build(type, id, showId) {
-          const { meta, complete, hints, franchise } = await resolveMeta(client, store, type, `${ID_PREFIX}${showId}`, {
+          const { meta, complete, hints, franchise } = await resolveMeta(client, metaBuildStore, type, `${ID_PREFIX}${showId}`, {
             metaId: id,
-            fanout: fanoutFor(),
-            enrichment: enrichmentFor(),
-            titleUrl: `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
-            posterCheck: sources.posterFetch
+            fanout: directApi ? null : fanoutFor(),
+            enrichment: directApi ? null : enrichmentFor(),
+            titleUrl: directApi ? "" : `${url.origin}/title.html?type=${type}&id=${ID_PREFIX}${showId}`,
+            posterCheck: !directApi && sources.posterFetch
               ? async (tt) => (await posterAvailability([tt], { registry, fetchImpl: sources.posterFetch })).get(tt) ?? null
               : null,
-            ratingCheck: sources.posterFetch ? (t, tt) => cinemetaRating(sources.posterFetch, store, t, tt) : null,
-            imdbRatings: (tt) => imdbDatasetRating(tt),
+            ratingCheck: !directApi && sources.posterFetch ? (t, tt) => cinemetaRating(sources.posterFetch, store, t, tt) : null,
+            imdbRatings: directApi ? null : (tt) => imdbDatasetRating(tt),
           });
           // Keep the public universal id for subtitles and other addons, but
           // expose the verified CinemaBox id to the CinemaBox scraper so it can
           // skip a separate xref round trip when Nuvio passes meta to providers.
           meta.cinemaboxId = `${ID_PREFIX}${showId}`;
           // The franchise of a film (extras.js), when TMDB answers in time.
-          if (type === "movie" && franchise?.tmdb && sources.tmdb) {
+          if (!directApi && type === "movie" && franchise?.tmdb && sources.tmdb) {
             const found = await withDeadline(franchiseOf({ tmdb: sources.tmdb, registry, edge, tmdbId: franchise.tmdb, known: franchise.collection }).catch(() => null), FRANCHISE.waitMs);
             if (found) applyFranchise(meta, found);
           }
@@ -905,7 +909,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           // outside Iraq are added from the stored TMDB record at once (no
           // CinemaBox request), not only after the rebuild that follows.
           const needTmdbSeasons = ex.tmdbSeasonEpisodes === undefined;
-          if (type === "series" && cbx && (needSeasons || needUpcoming || needTmdbSeasons)) {
+          if (!directApi && type === "series" && cbx && (needSeasons || needUpcoming || needTmdbSeasons)) {
             const enriched = await store.get(enrichKey("series", cbx)).catch(() => null);
             if (enriched) {
               if (needTmdbSeasons && Array.isArray(meta.videos)) {
@@ -1138,8 +1142,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const id = safeDecode(stripJson(rest[0]));
         const parsed = parseAnyId(id);
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
-        const flow = metaFlow();
-        flow.saver = await saverNow(d1);
+        const flow = metaFlow({ directApi: directApiMode });
+        flow.saver = directApiMode ? false : await saverNow(d1);
         // 1. This data center's copy (no lookup at all).
         const kept = await flow.edgeGet(type, id);
         if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
@@ -1157,8 +1161,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           }
           return show.response;
         }
-        // 3. The global store (D1): built once, answered by every data center.
-        const stored = await flow.storeGet(type, show.id);
+        // 3. The global store (D1) is only used by the indexed path.
+        const stored = directApiMode ? null : await flow.storeGet(type, show.id);
         if (flow.usable(stored)) {
           background(flow.edgePut(type, id, stored, show.id));
           return flow.answer(type, id, parsed, stored, show.id);
