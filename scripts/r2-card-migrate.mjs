@@ -2,10 +2,10 @@ const base = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").rep
 const token = process.env.CBX_ADMIN_TOKEN;
 if (!token) throw new Error("CBX_ADMIN_TOKEN is required");
 let totals = { scanned: 0, copied: 0, skipped: 0, failed: 0, batches: 0 };
-// 40 bounded batches × 250 rows = up to 10,000 D1 rows per workflow run.
+// 40 bounded batches × 50 rows = up to 2,000 D1 rows per workflow run.
 // Each batch remains independently resumable; no large D1/R2 request is made.
 for (let i = 0; i < 40; i++) {
-  const response = await fetch(`${base}/_cbx/cards/migrate.json?limit=250`, {
+  const response = await fetch(`${base}/_cbx/cards/migrate.json?limit=50`, {
     headers: { "X-CBX-Admin": token, "Accept": "application/json" },
     signal: AbortSignal.timeout(55000),
   });
