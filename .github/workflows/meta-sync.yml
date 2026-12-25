@@ -7,6 +7,20 @@ name: Fill the global meta store
 # home rows, the most viewed, then the whole library from a saved cursor.
 # Does nothing until D1 is bound and CBX_ADMIN_TOKEN is set.
 on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Addon URL
+        default: https://cinemabox-library.pages.dev
+        required: true
+      budget:
+        description: Pages built in this run
+        default: "200"
+        required: true
+      modes:
+        description: recent,home,popular,full (any of them, in order)
+        default: recent,home,popular,full
+        required: true
 
 concurrency:
   group: meta-sync
