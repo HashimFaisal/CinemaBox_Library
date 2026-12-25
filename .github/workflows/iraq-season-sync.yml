@@ -6,15 +6,6 @@ name: Iraqi season sync
 # README: "مزامنة المواسم من العراق".
 
 on:
-  schedule:
-    - cron: "0 1 * * *"
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: "all = every series, wanted = only series waiting for a list"
-        default: all
-        type: choice
-        options: [all, wanted]
 
 concurrency:
   group: iraq-season-sync
