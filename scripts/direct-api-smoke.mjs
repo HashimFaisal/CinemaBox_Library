@@ -1,7 +1,7 @@
 // Read-only live smoke test for the experimental direct CinemaBox API mode.
 // Runs the add-on locally on the GitHub runner; it does not deploy or write to Cloudflare.
 import { createAddon } from "../src/addon.js";
-import { validateCatalogResponse, validateManifest } from "./nuvio-schema.mjs";
+import { validateCatalogResponse, validateManifest, validateMetaResponse } from "./nuvio-schema.mjs";
 
 let addon;
 addon = createAddon({ selfFetch: (request) => addon.handle(request) });
@@ -37,7 +37,7 @@ const searchProblems = validateCatalogResponse(search, "movie");
 if (searchProblems.length) throw new Error(`direct search: ${searchProblems.join("; ")}`);
 console.log(`PASS direct search: ${search.metas.length} metas`);
 
-if (!/^cbx_\\d+$/.test(latestMovieId || "")) throw new Error("latest movie did not provide a CinemaBox id");
+if (!/^cbx_\d+$/.test(latestMovieId || "")) throw new Error("latest movie did not provide a CinemaBox id");
 const meta = await call(`/meta/movie/${latestMovieId}.json?cbx_mode=direct`);
 const metaProblems = validateMetaResponse(meta, "movie", latestMovieId);
 if (metaProblems.length) throw new Error(`direct meta: ${metaProblems.join("; ")}`);
