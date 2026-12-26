@@ -412,7 +412,11 @@ async function yearSlice(client, store, type, year, skip) {
 // Without a ready index (being built) the page comes straight from CinemaBox:
 // it is marked provisional and cached briefly (the index answers soon).
 const provisional = (list, ctx) => {
-  if (ctx?.fanout && Array.isArray(list)) list.provisional = true;
+  // A self-fetch fan-out is also used by the static exporter for series
+  // metadata. In directCatalog mode there is deliberately no shared index to
+  // wait for: CinemaBox's live page is authoritative, including a real empty
+  // page at end-of-list. Do not mark it provisional merely because fanout exists.
+  if (ctx?.fanout && !ctx?.directCatalog && Array.isArray(list)) list.provisional = true;
   return list;
 };
 
