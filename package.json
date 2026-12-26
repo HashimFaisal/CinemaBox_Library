@@ -10,7 +10,8 @@
     "bench:search": "node scripts/search-benchmark.mjs",
     "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
     "smoke:live": "node scripts/live-smoke.mjs",
-    "snapshot:build": "node scripts/build-snapshot.mjs"
+    "snapshot:build": "node scripts/build-snapshot.mjs",
+    "static:addon:build": "node scripts/build-static-addon.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
