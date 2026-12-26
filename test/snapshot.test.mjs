@@ -46,3 +46,14 @@ test("incomplete home response fails instead of publishing an empty snapshot", a
     bases: ["https://api.test"],
   }), /incomplete/);
 });
+
+test("duplicate section ids are rejected before snapshot publication", async () => {
+  await assert.rejects(() => buildSnapshot({
+    outDir: new URL("../.tmp-snapshot-duplicate", import.meta.url).pathname,
+    fetchImpl: async () => new Response(JSON.stringify({ sections: [
+      { id: 10, title: "First", data: [] },
+      { id: 10, title: "Duplicate", data: [] },
+    ] }), { status: 200 }),
+    bases: ["https://api.test"],
+  }), /incomplete/);
+});
