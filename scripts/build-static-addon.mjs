@@ -35,7 +35,9 @@ export function staticManifest(source) {
   }
   const catalogs = [];
   for (const catalog of source.catalogs) {
-    const extras = (Array.isArray(catalog.extra) ? catalog.extra : []).filter((extra) => extra?.name !== "search");
+    const sourceExtras = Array.isArray(catalog.extra) ? catalog.extra : [];
+    if (sourceExtras.some((extra) => extra?.name === "search" && extra?.isRequired)) continue;
+    const extras = sourceExtras.filter((extra) => extra?.name !== "search");
     // A required, non-enumerable extra cannot be materialized into a static file.
     if (extras.some((extra) => extra?.isRequired && !Array.isArray(extra.options))) continue;
     catalogs.push({ ...catalog, extra: extras });
@@ -104,7 +106,7 @@ export function catalogRoute(plan, skip = 0) {
 
 function diskPath(root, route) {
   const parts = route.replace(/^\/+/, "").split("/").map((part) => decodeURIComponent(part));
-  if (parts.some((part) => !part || part === "." || part === ".." || part.includes("/") || part.includes("\\\\"))) {
+  if (parts.some((part) => !part || part === "." || part === ".." || part.includes("/") || part.includes("\\"))) {
     throw new Error(`Unsafe static route: ${route}`);
   }
   const file = path.resolve(root, ...parts);
@@ -113,7 +115,7 @@ function diskPath(root, route) {
 }
 
 function writeRoute(root, route, body, routeRecords) {
-  const text = `${JSON.stringify(body)}\\n`;
+  const text = `${JSON.stringify(body)}\n`;
   const file = diskPath(root, route);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
@@ -144,11 +146,11 @@ async function addonJson(addon, env, route) {
   return body;
 }
 
-async function buildCatalog(addon, env, root, plan, routeRecords) {
+async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
   const seen = new Set();
   const pages = [];
   let skip = 0;
-  for (let page = 0; page < (plan.paged ? MAX_PAGES : 1); page++) {
+  for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
     const route = catalogRoute(plan, skip);
     const body = await addonJson(addon, env, route);
     if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
@@ -166,7 +168,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords) {
     pages.push({ route: route.replace(/^\/+/, ""), count: body.metas.length });
     if (!plan.paged || body.metas.length < plan.pageSize || body.metas.length === 0) break;
     skip += body.metas.length;
-    if (page === MAX_PAGES - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${MAX_PAGES}`);
+    if (page === maxPages - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${maxPages}`);
   }
   return { plan, pages, ids: [...seen] };
 }
@@ -204,7 +206,7 @@ export async function buildStaticAddon({
 
     const catalogResults = await mapLimit(plans, concurrency, async (plan) => {
       const bounded = { ...plan, pageSize: plan.pageSize, paged: plan.paged };
-      return buildCatalog(addon, env, stage, bounded, records);
+      return buildCatalog(addon, env, stage, bounded, records, maxPages);
     });
 
     const titleMap = new Map();
@@ -252,7 +254,7 @@ export async function buildStaticAddon({
       upsert,
       removed,
     };
-    fs.writeFileSync(path.join(stage, "delta.json"), `${JSON.stringify(delta)}\\n`);
+    fs.writeFileSync(path.join(stage, "delta.json"), `${JSON.stringify(delta)}\n`);
     fs.writeFileSync(path.join(stage, "library-index.json"), `${JSON.stringify({
       schema: 1,
       version,
@@ -261,7 +263,7 @@ export async function buildStaticAddon({
       titleCount: titles.length,
       routeCount: finalRoutes.length,
       routes: finalRoutes,
-    })}\\n`);
+    })}\n`);
 
     const backup = `${outDir}.previous-${process.pid}`;
     fs.rmSync(backup, { recursive: true, force: true });
