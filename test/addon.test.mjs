@@ -1014,3 +1014,28 @@ test("direct Nuvio shelves apply genre filters and map only exact CinemaBox matc
   assert.deepEqual(rows.map((x) => x.title), ["Action Match"]);
   assert.equal(rows[0].id, 8201);
 });
+
+
+test("direct world action shelf uses exclusive genre membership and retains CinemaBox search order", async () => {
+  const { assignWorld } = await import("../src/worldsections.js");
+  assert.equal(assignWorld("movie", [1], { Action: new Set([1]), "Sci-Fi": new Set([1]) }).scifi[0], 1);
+  const movies = [
+    { id: 8201, type: "MOVIE", title: "Action Only", year: 2026, style: { image: "https://example.test/action.jpg" } },
+    { id: 8202, type: "MOVIE", title: "Adventure Only", year: 2026, style: { image: "https://example.test/adventure.jpg" } },
+    { id: 8203, type: "MOVIE", title: "Higher Priority Sci-Fi", year: 2026, style: { image: "https://example.test/scifi.jpg" } },
+  ];
+  const up = fakeUpstream({}, {
+    searchPages: (params) => {
+      const genre = params.get("genre");
+      const results = !genre ? movies
+        : genre === "Action" ? [movies[0], movies[2]]
+        : genre === "Adventure" ? [movies[1], movies[2]]
+        : genre === "Sci-Fi" ? [movies[2]]
+        : [];
+      return { pagination: { current_page: 1, total_pages: 1 }, results };
+    },
+  });
+  const addon = createAddon({ fetchImpl: up.fetchImpl });
+  const { body } = await get(addon, "/catalog/movie/cbx-browse-movies-world/genre=أفلام أكشن ومغامرات.json");
+  assert.deepEqual(body.metas.map((x) => x.name), ["Action Only", "Adventure Only"]);
+});
