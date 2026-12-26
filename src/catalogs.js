@@ -185,9 +185,13 @@ async function directWorldSlice(client, def, skip, ctx) {
     for (const item of items) {
       const id = Number(item.id);
       if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
-      seen.add(id);
       const card = cards.get(id);
-      if (!card || card.gone || card.type !== def.type) continue;
+      if (!card) {
+        complete = false;
+        continue;
+      }
+      seen.add(id);
+      if (card.gone || card.type !== def.type) continue;
       const genres = worldGenres(def.type).filter((genre) => cardHasGenre(card, genre));
       if (worldSectionOf(def.type, genres) === key) found.set(id, item);
     }
