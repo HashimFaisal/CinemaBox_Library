@@ -18,7 +18,7 @@ import { CACHE } from "../src/config.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.resolve(process.env.CBX_STATIC_ADDON_OUT || path.join(ROOT, "public", "static-addon"));
 const ORIGIN = "https://cinemabox-static-build.invalid";
-const SITE_ROOT = (process.env.CBX_STATIC_SITE_ROOT || "https://hashimfaisal.github.io/CinemaBox_Library").replace(/\\/+$/, "");
+const SITE_ROOT = (process.env.CBX_STATIC_SITE_ROOT || "https://hashimfaisal.github.io/CinemaBox_Library").replace(/\/+$/, "");
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_STATIC_CONCURRENCY || 3));
 const MAX_PAGES = Math.max(1, Number(process.env.CBX_STATIC_MAX_PAGES || 250));
 const MAX_METAS = Math.max(1, Number(process.env.CBX_STATIC_MAX_METAS || 12000));
@@ -243,10 +243,13 @@ export async function buildStaticAddon({
     const routeList = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
     const version = sha256(json(routeList)).slice(0, 16);
     manifest.version = `${sourceManifest.version || "1.0.0"}-static.${version}`;
-    // Search is deliberately not advertised: a static host cannot execute arbitrary search terms.
-    manifest.description = String(manifest.description || "CinemaBox Library")
-      .replace(/،?\\s*وبحث[.،]?/g, "")
-      .trim();
+    const sourceDescription = String(sourceManifest.description || "");
+    const english = /[A-Za-z]/.test(sourceDescription) && !/[\u0600-\u06FF]/.test(sourceDescription);
+    manifest.description = english
+      ? "CinemaBox Library: browse movie and series catalogs with full details, seasons and episodes. Search is unavailable in this static edition."
+      : "مكتبة CinemaBox لتصفح الأفلام والمسلسلات وفتح التفاصيل والمواسم والحلقات. البحث المباشر غير متاح في النسخة الثابتة.";
+    if (sourceManifest.logo) manifest.logo = SITE_ROOT + "/logo.png";
+    fs.writeFileSync(path.join(stage, ".nojekyll"), "");
     writeRoute(stage, "/manifest.json", manifest, records);
 
     const finalRoutes = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
