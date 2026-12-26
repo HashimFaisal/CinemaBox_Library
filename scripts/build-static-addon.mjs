@@ -260,7 +260,7 @@ export async function buildStaticAddon({
     const metadataResults = await mapLimit(titles, concurrency, async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const { body, response } = await addonJson(addon, env, route);
-      sharedAge = sharedMaxAge(result.response);
+      const sharedAge = sharedMaxAge(response);
       if (sharedAge < CACHE.meta) throw new Error(`${route}: incomplete metadata (s-maxage=${sharedAge}s)`);
       const meta = body.meta;
       if (!meta || meta.type !== type || typeof meta.id !== "string" || meta.id !== id || typeof meta.name !== "string" || !meta.name) {
