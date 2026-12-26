@@ -147,7 +147,7 @@ const NUVIO_KIND = (type) => type === "movie" ? "movie" : "tv";
 const dateYear = (v) => Number(String(v || "").slice(0, 4)) || 0;
 
 async function liveProviderIds(tmdb, key, kind, preferredRegion) {
-  const regions = [...new Set([preferredRegion, "IQ", "SA", "AE", "US"].filter(Boolean))];
+  const regions = [...new Set(["SA", "AE", preferredRegion, "IQ", "US"].filter(Boolean))];
   for (const region of regions) {
     const cacheKey = `${region}:${kind}`;
     let pending = providerLookupCache.get(cacheKey);
