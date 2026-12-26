@@ -157,68 +157,90 @@ async function addonJson(addon, env, route) {
 }
 
 async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
-  const seen = new Set();
-  const pages = [];
-  let skip = 0;
-  for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
-    const route = catalogRoute(plan, skip);
-    let body = null;
-    let sharedAge = 0;
-    let lastError = null;
-    // The direct API path can return a short prefix when one card detail is
-    // temporarily unavailable. Nuvio advances skip by the number actually
-    // returned, so continue from that prefix rather than treating it as EOF.
-    // Empty partial pages are retried briefly; a persistently empty partial
-    // page is a hard failure and is never published as a valid end-of-list.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      let result;
-      try {
-        result = await addonJson(addon, env, route);
-      } catch (error) {
-        lastError = error;
-        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
-        continue;
+  // CinemaBox can shift a live listing while pages are being read. If a later
+  // page overlaps an earlier one, discard the whole read and restart from page
+  // zero; never publish a mixture of two pagination states.
+  for (let snapshotAttempt = 0; snapshotAttempt < 3; snapshotAttempt++) {
+    const seen = new Set();
+    const pages = [];
+    const pendingWrites = [];
+    let skip = 0;
+    let duplicate = null;
+
+    for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
+      const route = catalogRoute(plan, skip);
+      let body = null;
+      let sharedAge = 0;
+      let lastError = null;
+      // The direct API path can return a short prefix when one card detail is
+      // temporarily unavailable. Nuvio advances skip by the number actually
+      // returned, so continue from that prefix rather than treating it as EOF.
+      // Empty partial pages are retried briefly; a persistently empty partial
+      // page is a hard failure and is never published as a valid end-of-list.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let result;
+        try {
+          result = await addonJson(addon, env, route);
+        } catch (error) {
+          lastError = error;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+          continue;
+        }
+        body = result.body;
+        if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
+        sharedAge = sharedMaxAge(result.response);
+        if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
+        lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
+        if (attempt < 2) {
+          const delay = body.metas.length === 0
+            ? CACHE.catalogEmptyRetry * 1000
+            : 1500 * (attempt + 1);
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
       }
-      body = result.body;
-      if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
-      sharedAge = sharedMaxAge(result.response);
-      if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
-      lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
-      // Empty partial pages use the addon's short empty-retry TTL. Give the
-      // upstream API that full recovery window before failing the snapshot;
-      // non-empty partial pages retain the shorter retry backoff.
-      if (attempt < 2) {
-        const delay = body.metas.length === 0
-          ? CACHE.catalogEmptyRetry * 1000
-          : 1500 * (attempt + 1);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
+          (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
+        throw lastError || new Error(`${route}: incomplete catalog page`);
       }
-    }
-    if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
-        (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
-      throw lastError || new Error(`${route}: incomplete catalog page`);
-    }
-    if (body.metas.length > plan.pageSize) {
-      throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
-    }
-    for (const meta of body.metas) {
-      if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
-        throw new Error(`${route}: malformed catalog item`);
+      if (body.metas.length > plan.pageSize) {
+        throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
       }
-      if (seen.has(meta.id)) throw new Error(`${route}: duplicate item ${meta.id} across pages; refusing inconsistent snapshot`);
-      seen.add(meta.id);
+      for (const meta of body.metas) {
+        if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
+          throw new Error(`${route}: malformed catalog item`);
+        }
+        if (seen.has(meta.id)) {
+          duplicate = { route, id: meta.id };
+          break;
+        }
+        seen.add(meta.id);
+      }
+      if (duplicate) break;
+
+      pendingWrites.push({ route, body: { metas: body.metas } });
+      pages.push({ route: route.startsWith("/") ? route.slice(1) : route, count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
+      const partial = sharedAge < CACHE.catalogLinking;
+      if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
+      if (!plan.paged || body.metas.length === 0) break;
+      if (!partial && body.metas.length < plan.pageSize) break;
+      if (body.metas.length === 0) throw new Error(`${route}: empty partial page cannot advance pagination`);
+      skip += body.metas.length;
+      if (page === maxPages - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${maxPages}`);
     }
-    writeRoute(root, route, { metas: body.metas }, routeRecords);
-    pages.push({ route: route.startsWith("/") ? route.slice(1) : route, count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
-    const partial = sharedAge < CACHE.catalogLinking;
-    if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
-    if (!plan.paged || body.metas.length === 0) break;
-    if (!partial && body.metas.length < plan.pageSize) break;
-    if (body.metas.length === 0) throw new Error(`${route}: empty partial page cannot advance pagination`);
-    skip += body.metas.length;
-    if (page === maxPages - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${maxPages}`);
+
+    if (duplicate) {
+      if (snapshotAttempt === 2) {
+        throw new Error(`${duplicate.route}: duplicate item ${duplicate.id} persisted after 3 full catalog reads; refusing inconsistent snapshot`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5000 * (snapshotAttempt + 1)));
+      continue;
+    }
+
+    // Commit page files only after the complete catalog has passed validation.
+    for (const item of pendingWrites) writeRoute(root, item.route, item.body, routeRecords);
+    return { plan, pages, ids: [...seen] };
   }
-  return { plan, pages, ids: [...seen] };
+  throw new Error(`${plan.type}/${plan.id}: unable to obtain a consistent catalog snapshot`);
 }
 
 function previousIndex(outDir) {
