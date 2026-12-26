@@ -166,63 +166,46 @@ async function directWorldSlice(client, def, skip, ctx) {
   const key = String(def.key || "").split("/").pop().replace(/^(movie|series)-/, "");
   const section = WORLD_SECTIONS[def.type]?.find((x) => x.key === key);
   if (!section) return { raw: [], cards: new Map(), complete: true };
-  const offset = Math.max(0, Number(skip) || 0);
-  const target = offset + DIRECT_CATALOG_PAGE_SIZE;
-  const found = new Map();
-  const cards = new Map();
-  const seen = new Set();
-  let complete = true;
-  const addPage = async (params) => {
-    const body = await client.search({ type: upstreamType(def.type), categoryId: WORLD_CATEGORY[def.type], pageSize: DIRECT_CATALOG_PAGE_SIZE, ...params }).catch(() => null);
+  // The API's genre-filtered lists are the source of section membership. Read
+  // one broad page for each genre, then classify the current category page by
+  // priority. This mirrors the offline world builder without a stored index or
+  // per-title detail fanout.
+  const upstreamPageSize = 100;
+  const page = Math.floor(Math.max(0, Number(skip) || 0) / upstreamPageSize) + 1;
+  const offset = Math.max(0, Number(skip) || 0) % upstreamPageSize;
+  const [category, ...genrePages] = await Promise.all([
+    client.search({ type: upstreamType(def.type), categoryId: WORLD_CATEGORY[def.type], page, pageSize: upstreamPageSize }).catch(() => null),
+    ...worldGenres(def.type).map((genre) => client.search({
+      type: upstreamType(def.type),
+      categoryId: WORLD_CATEGORY[def.type],
+      genre,
+      page: 1,
+      pageSize: upstreamPageSize,
+    }).catch(() => null)),
+  ]);
+  const categoryItems = resultsOf(category).filter(ofType(def.type));
+  const genreMembership = new Map();
+  let complete = Boolean(category && Array.isArray(category.results));
+  for (let i = 0; i < genrePages.length; i++) {
+    const body = genrePages[i];
     if (!body || !Array.isArray(body.results)) {
       complete = false;
-      return 0;
+      continue;
     }
-    const items = resultsOf(body).filter(ofType(def.type));
-    const got = await cardsFor(client, items, ctx);
-    if (!got.complete) complete = false;
-    for (const [id, card] of got.cards) cards.set(Number(id), card);
-    for (const item of items) {
+    const genre = worldGenres(def.type)[i];
+    for (const item of resultsOf(body).filter(ofType(def.type))) {
       const id = Number(item.id);
-      if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
-      const card = cards.get(id);
-      if (!card) {
-        complete = false;
-        continue;
-      }
-      seen.add(id);
-      if (card.gone || card.type !== def.type) continue;
-      const genres = worldGenres(def.type).filter((genre) => cardHasGenre(card, genre));
-      if (worldSectionOf(def.type, genres) === key) found.set(id, item);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      if (!genreMembership.has(id)) genreMembership.set(id, []);
+      genreMembership.get(id).push(genre);
     }
-    return items.length;
-  };
-
-  // The unfiltered first page catches recent titles in CinemaBox's known
-  // genre-tagging gap; deeper pages use the genre lists to stay within budget.
-  if (offset === 0) await addPage({ page: 1 });
-  if (section.genres.length) {
-    const pageBudget = Math.max(1, Math.floor((offset === 0 ? 17 : 18) / section.genres.length));
-    for (let page = 1; page <= pageBudget && found.size < target; page++) {
-      for (const genre of section.genres) {
-        await addPage({ genre, page });
-        if (found.size >= target) break;
-      }
-    }
-  } else {
-    // "More" is the set with no recognized section genre, so it is derived
-    // from the whole category rather than a single genre filter.
-    for (let page = 2; page <= 18 && found.size < target; page++) await addPage({ page });
   }
-
-  const ordered = [...found.entries()].sort((a, b) => {
-    const ca = cards.get(a[0]);
-    const cb = cards.get(b[0]);
-    return (Number(cb?.released) || 0) - (Number(ca?.released) || 0)
-      || (Number(cb?.year) || Number(b[1]?.year) || 0) - (Number(ca?.year) || Number(a[1]?.year) || 0);
-  }).map(([, item]) => item);
-  const raw = ordered.slice(offset, target);
-  return { raw, cards, complete: complete && raw.length > 0 };
+  const selected = categoryItems.filter((item) => {
+    const id = Number(item.id);
+    return worldSectionOf(def.type, genreMembership.get(id) || []) === key;
+  });
+  const raw = selected.slice(offset, offset + 50);
+  return { raw, cards: new Map(), complete };
 }
 
 // ---- indexed lists -----------------------------------------------------------
