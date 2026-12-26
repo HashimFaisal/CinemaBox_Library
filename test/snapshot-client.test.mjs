@@ -54,3 +54,11 @@ test("uses the last complete local snapshot when offline", async () => {
 test("rejects invalid storage configuration", async () => {
   await assert.rejects(() => loadSnapshot({ baseUrl: "https://static.test" }), /persistent storage/);
 });
+
+test("rejects duplicate ids in a manifest delta and falls back to current snapshot", async () => {
+  const duplicateManifest = { ...manifest, sections: [{ id: 1 }, { id: 1 }] };
+  const h = harness({ "manifest.json": duplicateManifest, "delta.json": delta, "current.json": current });
+  const result = await loadSnapshot({ baseUrl: "https://static.test", storage: h.storage, fetchImpl: h.fetchImpl });
+  assert.deepEqual(result, current);
+  assert.deepEqual(h.calls, ["manifest.json", "delta.json", "current.json"]);
+});
