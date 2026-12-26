@@ -1,0 +1,60 @@
+name: Build static CinemaBox addon
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-cinemabox-addon-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate source and tests
+        run: |
+          npm run check
+          npm test
+      - name: Build static addon directly from CinemaBox API
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          CBX_STATIC_CONCURRENCY: "2"
+          CBX_STATIC_MAX_PAGES: "250"
+          CBX_STATIC_MAX_METAS: "12000"
+        run: npm run static:addon:build
+      - name: Verify generated Nuvio resources
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const root = 'public/static-addon';
+          const manifest = JSON.parse(fs.readFileSync(root + '/manifest.json', 'utf8'));
+          const index = JSON.parse(fs.readFileSync(root + '/library-index.json', 'utf8'));
+          if (!manifest.catalogs?.length) throw new Error('No catalogs generated');
+          if (!index.routeCount || !index.titleCount) throw new Error('No static routes or titles generated');
+          if (manifest.catalogs.some(c => c.extra?.some(e => e.name === 'search'))) throw new Error('Static manifest advertises unsupported dynamic search');
+          console.log(JSON.stringify({
+            manifestVersion: manifest.version,
+            catalogs: manifest.catalogs.length,
+            titles: index.titleCount,
+            routes: index.routeCount,
+            snapshot: index.version,
+          }, null, 2));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cinemabox-static-addon
+          path: public/static-addon/
+          if-no-files-found: error
+          retention-days: 7
