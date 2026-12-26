@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - architecture/snapshot-delta-device-cache
+      - static-addon-export
   pull_request:
     branches: [main]
 
