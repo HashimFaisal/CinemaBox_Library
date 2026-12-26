@@ -13,6 +13,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createAddon } from "../src/addon.js";
+import { CACHE } from "../src/config.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.resolve(process.env.CBX_STATIC_ADDON_OUT || path.join(ROOT, "public", "static-addon"));
@@ -143,7 +144,7 @@ async function addonJson(addon, env, route) {
   if (!response.ok) throw new Error(`${route}: addon returned HTTP ${response.status}`);
   const body = await response.json();
   if (!body || typeof body !== "object") throw new Error(`${route}: invalid JSON response`);
-  return body;
+  return { body, response };
 }
 
 async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
@@ -152,7 +153,11 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
   let skip = 0;
   for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
     const route = catalogRoute(plan, skip);
-    const body = await addonJson(addon, env, route);
+    const { body, response } = await addonJson(addon, env, route);
+    const sharedAge = Number(/s-maxage=(\\d+)/i.exec(response.headers.get("Cache-Control") || "")?.[1] || 0);
+    if (sharedAge < CACHE.catalogLinking) {
+      throw new Error(`${route}: incomplete catalog page (s-maxage=${sharedAge}s)`);
+    }
     if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
     if (body.metas.length > plan.pageSize) {
       throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
@@ -199,7 +204,7 @@ export async function buildStaticAddon({
   const records = new Map();
 
   try {
-    const sourceManifest = await addonJson(addon, env, "/manifest.json");
+    const { body: sourceManifest } = await addonJson(addon, env, "/manifest.json");
     const manifest = staticManifest(sourceManifest);
     const plans = catalogPlans(manifest);
     if (!plans.length) throw new Error("No finite catalogs can be built for the static manifest");
@@ -219,7 +224,9 @@ export async function buildStaticAddon({
     let completed = 0;
     const metadataResults = await mapLimit(titles, concurrency, async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
-      const body = await addonJson(addon, env, route);
+      const { body, response } = await addonJson(addon, env, route);
+      const sharedAge = Number(/s-maxage=(\\d+)/i.exec(response.headers.get("Cache-Control") || "")?.[1] || 0);
+      if (sharedAge < CACHE.meta) throw new Error(`${route}: incomplete metadata (s-maxage=${sharedAge}s)`);
       const meta = body.meta;
       if (!meta || meta.type !== type || typeof meta.id !== "string" || meta.id !== id || typeof meta.name !== "string" || !meta.name) {
         throw new Error(`${route}: metadata is missing or does not match the catalog identity`);
