@@ -72,22 +72,30 @@ function sectionSnapshot(section) {
   };
 }
 
-export function createDelta(previous, current) {
-  const before = new Map((previous?.sections || []).map((s) => [String(s.id), s]));
-  const after = new Map((current?.sections || []).map((s) => [String(s.id), s]));
+function changedRecords(beforeList, afterList, keyOf) {
+  const before = new Map((beforeList || []).map((entry) => [String(keyOf(entry)), entry]));
+  const after = new Map((afterList || []).map((entry) => [String(keyOf(entry)), entry]));
   const upsert = [];
   const removed = [];
-  for (const [id, section] of after) {
-    if (!before.has(id) || digest(before.get(id)) !== digest(section)) upsert.push(section);
+  for (const [id, entry] of after) {
+    if (!before.has(id) || digest(before.get(id)) !== digest(entry)) upsert.push(entry);
   }
-  for (const id of before.keys()) if (!after.has(id)) removed.push(Number(id));
+  for (const id of before.keys()) if (!after.has(id)) removed.push(id);
+  return { upsert, removed };
+}
+
+export function createDelta(previous, current) {
+  const sections = changedRecords(previous?.sections, current?.sections, (s) => s.id);
+  const catalogs = changedRecords(previous?.catalogs, current?.catalogs, (c) => c.id);
   return {
     schema: 1,
     from: previous?.version || null,
     to: current.version,
     generatedAt: current.generatedAt,
-    upsert,
-    removed,
+    upsert: sections.upsert,
+    removed: sections.removed.map(Number),
+    catalogUpsert: catalogs.upsert,
+    catalogRemoved: catalogs.removed,
   };
 }
 
@@ -105,10 +113,13 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
   const generatedAt = now.toISOString();
   const sections = home.sections.map(sectionSnapshot);
   const core = { schema: 1, generatedAt, source: "CinemaBox API", sections };
-  const version = digest({ schema: 1, sections }).slice(0, 20);
-  const current = { ...core, version };
+  // Include the catalog adapter schema in the version so mapper changes cannot
+  // leave a device on an old normalized catalog while raw sections are unchanged.
+  const version = digest({ schema: 1, catalogSchema: 1, sections }).slice(0, 20);
+  const base = { ...core, version };
+  const catalogSnapshot = buildSnapshotCatalogs(base);
+  const current = { ...base, catalogs: catalogSnapshot.catalogs };
   const delta = createDelta(previous, current);
-  const catalogSnapshot = buildSnapshotCatalogs(current);
 
   // Build in a staging directory and only replace current after all validation.
   const stage = `${outDir}.staging-${process.pid}`;
@@ -137,7 +148,10 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
   writeAtomic(path.join(stage, "manifest.json"), {
     schema: 1, version, previousVersion: previous?.version || null, generatedAt,
     source: "CinemaBox API", sectionCount: sections.length,
-    files: { current: "current.json", delta: "delta.json", catalogs: "catalogs.json" }, sections: sectionIndex,
+    catalogCount: catalogSnapshot.catalogCount,
+    files: { current: "current.json", delta: "delta.json", catalogs: "catalogs.json" },
+    catalogs: catalogSnapshot.catalogs.map(({ metas, ...catalog }) => catalog),
+    sections: sectionIndex,
   });
   const backup = `${outDir}.previous-${process.pid}`;
   fs.rmSync(backup, { recursive: true, force: true });
