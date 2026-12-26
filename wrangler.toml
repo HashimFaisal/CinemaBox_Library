@@ -1,24 +1,6 @@
 name = "cinemabox-library"
 compatibility_date = "2026-11-28"
 pages_build_output_dir = "./public"
-# Lets the meta handler call this addon's own internal endpoints (/_cbx/...) so
-# long series are loaded over several invocations (subrequest limit per invocation).
+# Build and deploy from GitHub Actions. No Cloudflare storage bindings:
+# no D1, R2, or KV. Runtime uses its non-persistent fallback paths.
 compatibility_flags = ["global_fetch_strictly_public"]
-
-# Global catalog-card payloads are stored as per-title JSON objects in R2.
-[[r2_buckets]]
-binding = "CBX_CARDS"
-bucket_name = "cinemabox-library-data"
-
-# KV and D1 are declared here (not only appended by the deploy workflow): the
-# Cloudflare Pages Git build reads this file as the source of truth for
-# bindings, and a build without them ran production with no D1 and no KV.
-[[kv_namespaces]]
-binding = "CBX_DATA"
-id = "9a74f253b9af44b3ba9ea2a82f73c631"
-
-[[d1_databases]]
-binding = "CBX_IDS"
-database_name = "cinemabox-library-ids"
-database_id = "f1dd449f-4573-439a-be68-e9cce24f3994"
-migrations_dir = "migrations"
