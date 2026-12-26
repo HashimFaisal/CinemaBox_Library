@@ -6,7 +6,7 @@ import { createAddon, buildManifest, parseExtra } from "../src/addon.js";
 import { buildVideos, imageUrl, parseReleaseDate, toCatalogItem } from "../src/mappers.js";
 import { CACHE, CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
-import { epochLeft } from "../src/catindex.js";
+import { epochLeft, indexPages } from "../src/catindex.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -151,6 +151,18 @@ test("home rows are a curated set; browse catalogs have one filter each", () => 
     assert.ok(genre.isRequired && genre.options.length >= 2, c.id);
     assert.equal(new Set(genre.options).size, genre.options.length, `${c.id} duplicate options`);
   }
+});
+
+test("an ambiguous empty first API page is incomplete, not a valid empty catalog", async () => {
+  const missingPagination = await indexPages({ search: async () => ({ results: [] }) }, "movie", {}, 1, 1);
+  assert.deepEqual(missingPagination.ids, []);
+  assert.equal(missingPagination.end, true);
+  assert.equal(missingPagination.complete, false);
+
+  const explicitEmpty = await indexPages({
+    search: async () => ({ pagination: { current_page: 1, total_pages: 0 }, results: [] }),
+  }, "movie", {}, 1, 1);
+  assert.equal(explicitEmpty.complete, true);
 });
 
 const release = (n) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, type: "MOVIE", title: `Movie ${i}`, year: 2026 - Math.floor(i / 120), style: { image: `https://online02.albox.co/shows/${i}.jpg` } }));
