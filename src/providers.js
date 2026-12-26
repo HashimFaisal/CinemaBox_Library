@@ -8,7 +8,7 @@
 // as static files, read here through the Pages ASSETS binding: no TMDB call
 // and no D1 query at request time.
 
-import { PAGE_SIZE } from "./config.js";
+import { PAGE_SIZE, discoverOptions } from "./config.js";
 import { NUVIO_CATALOGS, filterNuvioItems } from "./nuvio-catalogs.js";
 import { bridgeTmdbHits } from "./smartsearch.js";
 
@@ -266,7 +266,7 @@ function nuvioRequest(id, type, now, page, filter = {}) {
       Object.assign(params, { with_genres: 10751, sort_by: "popularity.desc" });
       break;
     case "independent-and-festival-picks":
-      Object.assign(params, { with_keywords: "9673|10183|180547", sort_by: "popularity.desc" });
+      Object.assign(params, { sort_by: "popularity.desc" });
       break;
     default:
       return null;
@@ -286,12 +286,23 @@ export async function directNuvioSlice({ client, tmdb, id, type, genre = null, s
     return empty;
   }
   const def = NUVIO_CATALOGS.find((c) => c.id === id);
-  const option = genre ? (await import("./config.js")).discoverOptions(id).find((o) => o.label === genre) : null;
+  const option = genre ? discoverOptions(id).find((o) => o.label === genre) : null;
   if (genre && !option) return [];
   const filter = option?.filter || {};
   const page = Math.floor(Math.max(0, Number(skip) || 0) / DIRECT_CATALOG_PAGE_SIZE) + 1;
   const request = nuvioRequest(id, type, now, page, filter);
   if (!request) return [];
+  if (id === "independent-and-festival-picks") {
+    const keywords = await Promise.all(["independent film", "film festival", "Sundance"].map(async (query) => {
+      const found = await tmdb.get("search/keyword", { query, page: 1 }).catch(() => null);
+      const rows = Array.isArray(found?.results) ? found.results : [];
+      const exact = rows.find((x) => String(x.name || "").toLowerCase() === query.toLowerCase());
+      return Number(exact?.id || rows[0]?.id) || null;
+    }));
+    const ids = [...new Set(keywords.filter(Boolean))];
+    if (!ids.length) return [];
+    request.params.with_keywords = ids.join("|");
+  }
   const body = await tmdb.get(request.endpoint, request.params).catch(() => null);
   if (!body || !Array.isArray(body.results)) {
     const empty = [];
