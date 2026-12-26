@@ -173,16 +173,27 @@ async function directWorldSlice(client, def, skip, ctx) {
   const upstreamPageSize = 100;
   const page = Math.floor(Math.max(0, Number(skip) || 0) / upstreamPageSize) + 1;
   const offset = Math.max(0, Number(skip) || 0) % upstreamPageSize;
-  const [category, ...genrePages] = await Promise.all([
-    client.search({ type: upstreamType(def.type), categoryId: WORLD_CATEGORY[def.type], page, pageSize: upstreamPageSize }).catch(() => null),
-    ...worldGenres(def.type).map((genre) => client.search({
+  const categoryPromise = client.search({
+    type: upstreamType(def.type),
+    categoryId: WORLD_CATEGORY[def.type],
+    page,
+    pageSize: upstreamPageSize,
+  }).catch(() => null);
+  const genres = worldGenres(def.type);
+  const genrePages = [];
+  // Keep upstream concurrency low: the source can open its circuit when many
+  // genre lists are requested at once.
+  for (let i = 0; i < genres.length; i += 5) {
+    const batch = await Promise.all(genres.slice(i, i + 5).map((genre) => client.search({
       type: upstreamType(def.type),
       categoryId: WORLD_CATEGORY[def.type],
       genre,
       page: 1,
       pageSize: upstreamPageSize,
-    }).catch(() => null)),
-  ]);
+    }).catch(() => null)));
+    genrePages.push(...batch);
+  }
+  const category = await categoryPromise;
   const categoryItems = resultsOf(category).filter(ofType(def.type));
   const genreMembership = new Map();
   let complete = Boolean(category && Array.isArray(category.results));
@@ -192,7 +203,7 @@ async function directWorldSlice(client, def, skip, ctx) {
       complete = false;
       continue;
     }
-    const genre = worldGenres(def.type)[i];
+    const genre = genres[i];
     for (const item of resultsOf(body).filter(ofType(def.type))) {
       const id = Number(item.id);
       if (!Number.isInteger(id) || id <= 0) continue;
