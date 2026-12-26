@@ -49,8 +49,15 @@ export async function fetchJson(pathname, { fetchImpl = fetch, bases = BASES, ti
 }
 
 function validHome(home) {
-  return home && Array.isArray(home.sections) && home.sections.length > 0
-    && home.sections.every((s) => Number.isInteger(Number(s.id)) && typeof s.title === "string" && Array.isArray(s.data));
+  if (!home || !Array.isArray(home.sections) || home.sections.length === 0) return false;
+  const ids = new Set();
+  return home.sections.every((section) => {
+    const id = Number(section?.id);
+    if (!Number.isInteger(id) || id <= 0 || !String(section?.title || "").trim() ||
+        !Array.isArray(section.data) || ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  });
 }
 
 function sectionSnapshot(section) {
