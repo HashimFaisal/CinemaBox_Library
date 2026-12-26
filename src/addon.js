@@ -11,6 +11,7 @@ import { animeFillers, applyFillers } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { genreEmpty } from "./emptygenres.js";
+import { NUVIO_CATALOGS } from "./nuvio-catalogs.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
 import { CALENDAR_ROWS, calendarDays, calendarEntry } from "./calendar.js";
 import { loadTonight, TONIGHT_OPTIONS, TONIGHT_OPTIONS_EN, tonightAnswer, withoutHidden } from "./tonight.js";
@@ -127,10 +128,15 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
   // Row names in English (settings "ln": "en", i18n.js); custom lists keep
   // the name the user gave them.
   if (config.lang === "en") for (const c of catalogs) c.name = catalogNameEn(c) || c.name;
-  // Nuvio extension: titles per page. Apps that step skip by a fixed amount
-  // (100 by default in some Nuvio TV builds) would otherwise jump over half of
-  // every 50-title page.
-  for (const c of catalogs) if (c.extra?.some((e) => e.name === "skip")) c.pageSize = PAGE_SIZE;
+  // Nuvio extension: page sizes must match the live API bridge. Provider,
+  // world and Nuvio shelves map at most 20 TMDB candidates per invocation to
+  // CinemaBox titles; the ordinary CinemaBox lists keep their 50-title pages.
+  const livePageIds = new Set([
+    ...HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.id),
+    ...NUVIO_CATALOGS.map((c) => c.id),
+    "cbx-browse-streaming", "cbx-browse-movies-world", "cbx-browse-series-world",
+  ]);
+  for (const c of catalogs) if (c.extra?.some((e) => e.name === "skip")) c.pageSize = livePageIds.has(c.id) ? 20 : PAGE_SIZE;
 
   const manifest = {
     id: "tv.hashimfaisal.cinemabox.library",
