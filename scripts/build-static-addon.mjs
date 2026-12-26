@@ -1,0 +1,316 @@
+#!/usr/bin/env node
+// Build a complete static Nuvio addon from the existing CinemaBox addon logic.
+// This is a build-time runner only: no Worker, D1, R2, KV, or request server.
+// GitHub Pages serves the generated JSON files as-is.
+//
+// Important protocol boundary: arbitrary search=... extras are dynamic. A static
+// host cannot evaluate them, so search extras/search-only catalogs are omitted
+// from the generated manifest rather than advertised and then returning 404.
+// All finite catalog variants, pages, and title metadata (including series
+// videos/seasons/episodes) are generated and validated before publication.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { createAddon } from "../src/addon.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT = path.resolve(process.env.CBX_STATIC_ADDON_OUT || path.join(ROOT, "public", "static-addon"));
+const ORIGIN = "https://cinemabox-static-build.invalid";
+const CONCURRENCY = Math.max(1, Number(process.env.CBX_STATIC_CONCURRENCY || 3));
+const MAX_PAGES = Math.max(1, Number(process.env.CBX_STATIC_MAX_PAGES || 250));
+const MAX_METAS = Math.max(1, Number(process.env.CBX_STATIC_MAX_METAS || 12000));
+
+const stable = (value) => {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
+  return value;
+};
+const json = (value) => JSON.stringify(stable(value));
+const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
+
+export function staticManifest(source) {
+  if (!source || !Array.isArray(source.catalogs) || !Array.isArray(source.resources)) {
+    throw new TypeError("A valid Nuvio addon manifest is required");
+  }
+  const catalogs = [];
+  for (const catalog of source.catalogs) {
+    const extras = (Array.isArray(catalog.extra) ? catalog.extra : []).filter((extra) => extra?.name !== "search");
+    // A required, non-enumerable extra cannot be materialized into a static file.
+    if (extras.some((extra) => extra?.isRequired && !Array.isArray(extra.options))) continue;
+    catalogs.push({ ...catalog, extra: extras });
+  }
+  return {
+    ...source,
+    catalogs,
+    behaviorHints: {
+      ...(source.behaviorHints || {}),
+      configurable: false,
+      configurationRequired: false,
+    },
+  };
+}
+
+function optionVariants(extras) {
+  let variants = [{}];
+  for (const extra of extras) {
+    if (!Array.isArray(extra?.options) || extra.options.length === 0) {
+      if (extra?.isRequired) return [];
+      continue;
+    }
+    const values = extra.options.map((option) =>
+      typeof option === "string" ? option : String(option?.value ?? option?.label ?? ""),
+    ).filter(Boolean);
+    if (!values.length) {
+      if (extra.isRequired) return [];
+      continue;
+    }
+    const choices = extra.isRequired ? values : [null, ...values];
+    variants = variants.flatMap((variant) => choices.map((value) =>
+      value === null ? { ...variant } : { ...variant, [extra.name]: value },
+    ));
+  }
+  return variants;
+}
+
+export function catalogPlans(manifest) {
+  const plans = [];
+  for (const catalog of manifest.catalogs) {
+    const extras = (catalog.extra || []).filter((extra) => extra.name !== "search");
+    const variants = optionVariants(extras);
+    if (!variants.length) continue;
+    for (const values of variants) {
+      plans.push({
+        type: catalog.type,
+        id: catalog.id,
+        name: catalog.name,
+        pageSize: Number(catalog.pageSize) > 0 ? Number(catalog.pageSize) : 50,
+        paged: extras.some((extra) => extra.name === "skip"),
+        values,
+      });
+    }
+  }
+  return plans;
+}
+
+export function catalogRoute(plan, skip = 0) {
+  const args = Object.entries(plan.values).map(([key, value]) =>
+    `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`,
+  );
+  if (skip > 0) args.push(`skip=${skip}`);
+  const suffix = args.length ? `/${args.join("&")}` : "";
+  return `/catalog/${encodeURIComponent(plan.type)}/${encodeURIComponent(plan.id)}${suffix}.json`;
+}
+
+function diskPath(root, route) {
+  const parts = route.replace(/^\/+/, "").split("/").map((part) => decodeURIComponent(part));
+  if (parts.some((part) => !part || part === "." || part === ".." || part.includes("/") || part.includes("\\\\"))) {
+    throw new Error(`Unsafe static route: ${route}`);
+  }
+  const file = path.resolve(root, ...parts);
+  if (!file.startsWith(path.resolve(root) + path.sep)) throw new Error(`Static route escaped output directory: ${route}`);
+  return file;
+}
+
+function writeRoute(root, route, body, routeRecords) {
+  const text = `${JSON.stringify(body)}\\n`;
+  const file = diskPath(root, route);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  const rel = route.replace(/^\/+/, "");
+  routeRecords.set(rel, { path: rel, sha256: sha256(text), bytes: Buffer.byteLength(text) });
+}
+
+async function mapLimit(items, limit, worker) {
+  let next = 0;
+  const results = new Array(items.length);
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index], index);
+    }
+  }));
+  return results;
+}
+
+async function addonJson(addon, env, route) {
+  const response = await addon.handle(new Request(new URL(route, ORIGIN), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  }), env);
+  if (!response.ok) throw new Error(`${route}: addon returned HTTP ${response.status}`);
+  const body = await response.json();
+  if (!body || typeof body !== "object") throw new Error(`${route}: invalid JSON response`);
+  return body;
+}
+
+async function buildCatalog(addon, env, root, plan, routeRecords) {
+  const seen = new Set();
+  const pages = [];
+  let skip = 0;
+  for (let page = 0; page < (plan.paged ? MAX_PAGES : 1); page++) {
+    const route = catalogRoute(plan, skip);
+    const body = await addonJson(addon, env, route);
+    if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
+    if (body.metas.length > plan.pageSize) {
+      throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
+    }
+    for (const meta of body.metas) {
+      if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
+        throw new Error(`${route}: malformed catalog item`);
+      }
+      if (seen.has(meta.id)) throw new Error(`${route}: duplicate item ${meta.id} across pages; refusing inconsistent snapshot`);
+      seen.add(meta.id);
+    }
+    writeRoute(root, route, { metas: body.metas }, routeRecords);
+    pages.push({ route: route.replace(/^\/+/, ""), count: body.metas.length });
+    if (!plan.paged || body.metas.length < plan.pageSize || body.metas.length === 0) break;
+    skip += body.metas.length;
+    if (page === MAX_PAGES - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${MAX_PAGES}`);
+  }
+  return { plan, pages, ids: [...seen] };
+}
+
+function previousIndex(outDir) {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(outDir, "library-index.json"), "utf8"));
+    return value && Array.isArray(value.routes) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function buildStaticAddon({
+  addon,
+  env = {},
+  outDir = OUT,
+  concurrency = CONCURRENCY,
+  maxMetas = MAX_METAS,
+  maxPages = MAX_PAGES,
+  now = new Date(),
+} = {}) {
+  if (!addon || typeof addon.handle !== "function") throw new TypeError("An addon with handle(request, env) is required");
+  const prior = previousIndex(outDir);
+  const stage = `${outDir}.staging-${process.pid}`;
+  fs.rmSync(stage, { recursive: true, force: true });
+  fs.mkdirSync(stage, { recursive: true });
+  const records = new Map();
+
+  try {
+    const sourceManifest = await addonJson(addon, env, "/manifest.json");
+    const manifest = staticManifest(sourceManifest);
+    const plans = catalogPlans(manifest);
+    if (!plans.length) throw new Error("No finite catalogs can be built for the static manifest");
+
+    const catalogResults = await mapLimit(plans, concurrency, async (plan) => {
+      const bounded = { ...plan, pageSize: plan.pageSize, paged: plan.paged };
+      return buildCatalog(addon, env, stage, bounded, records);
+    });
+
+    const titleMap = new Map();
+    for (const result of catalogResults) {
+      for (const id of result.ids) titleMap.set(`${result.plan.type}:${id}`, { type: result.plan.type, id });
+    }
+    if (titleMap.size > maxMetas) throw new Error(`Static metadata count ${titleMap.size} exceeds safety limit ${maxMetas}`);
+    const titles = [...titleMap.values()];
+
+    let completed = 0;
+    const metadataResults = await mapLimit(titles, concurrency, async ({ type, id }) => {
+      const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
+      const body = await addonJson(addon, env, route);
+      const meta = body.meta;
+      if (!meta || meta.type !== type || typeof meta.id !== "string" || meta.id !== id || typeof meta.name !== "string" || !meta.name) {
+        throw new Error(`${route}: metadata is missing or does not match the catalog identity`);
+      }
+      if (type === "series" && !Array.isArray(meta.videos)) {
+        throw new Error(`${route}: series metadata has no videos array`);
+      }
+      writeRoute(stage, route, body, records);
+      completed++;
+      return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
+    });
+
+    const routeList = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const version = sha256(json(routeList)).slice(0, 16);
+    manifest.version = `${sourceManifest.version || "1.0.0"}-static.${version}`;
+    // Search is deliberately not advertised: a static host cannot execute arbitrary search terms.
+    manifest.description = String(manifest.description || "CinemaBox Library")
+      .replace(/،?\\s*وبحث[.،]?/g, "")
+      .trim();
+    writeRoute(stage, "/manifest.json", manifest, records);
+
+    const finalRoutes = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const currentByPath = new Map(finalRoutes.map((entry) => [entry.path, entry]));
+    const previousByPath = new Map((prior?.routes || []).map((entry) => [entry.path, entry]));
+    const upsert = finalRoutes.filter((entry) => previousByPath.get(entry.path)?.sha256 !== entry.sha256);
+    const removed = [...previousByPath.keys()].filter((route) => !currentByPath.has(route)).sort();
+    const delta = {
+      schema: 1,
+      from: prior?.version || null,
+      to: version,
+      generatedAt: now.toISOString(),
+      upsert,
+      removed,
+    };
+    fs.writeFileSync(path.join(stage, "delta.json"), `${JSON.stringify(delta)}\\n`);
+    fs.writeFileSync(path.join(stage, "library-index.json"), `${JSON.stringify({
+      schema: 1,
+      version,
+      generatedAt: now.toISOString(),
+      catalogCount: plans.length,
+      titleCount: titles.length,
+      routeCount: finalRoutes.length,
+      routes: finalRoutes,
+    })}\\n`);
+
+    const backup = `${outDir}.previous-${process.pid}`;
+    fs.rmSync(backup, { recursive: true, force: true });
+    if (fs.existsSync(outDir)) fs.renameSync(outDir, backup);
+    try {
+      fs.mkdirSync(path.dirname(outDir), { recursive: true });
+      fs.renameSync(stage, outDir);
+      fs.rmSync(backup, { recursive: true, force: true });
+    } catch (error) {
+      if (fs.existsSync(backup) && !fs.existsSync(outDir)) fs.renameSync(backup, outDir);
+      throw error;
+    }
+
+    return {
+      version,
+      catalogVariants: plans.length,
+      catalogPages: catalogResults.reduce((n, item) => n + item.pages.length, 0),
+      titleCount: titles.length,
+      metadataCount: completed,
+      movieCount: metadataResults.filter((item) => item.type === "movie").length,
+      seriesCount: metadataResults.filter((item) => item.type === "series").length,
+      routeCount: finalRoutes.length,
+      changedRoutes: upsert.length,
+      removedRoutes: removed.length,
+      outDir,
+    };
+  } catch (error) {
+    fs.rmSync(stage, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function main() {
+  // selfFetch routes internal season/cast fan-out back through this same addon
+  // instance, keeping the existing API logic and memory-only stores.
+  let addon;
+  addon = createAddon({ selfFetch: (request, env) => addon.handle(request, env) });
+  const env = {
+    TMDB_API_KEY: process.env.TMDB_API_KEY,
+    TMDB_ACCESS_TOKEN: process.env.TMDB_ACCESS_TOKEN,
+    OMDB_API_KEY: process.env.OMDB_API_KEY,
+  };
+  const report = await buildStaticAddon({ addon, env });
+  console.log(JSON.stringify(report, null, 2));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error?.stack || error?.message || error);
+    process.exitCode = 1;
+  });
+}
