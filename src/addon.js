@@ -35,9 +35,8 @@ import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { createSeasonLedger, KNOWN_MAX } from "./seasonledger.js";
-import { createStore, memoryStore, storeParts } from "./store.js";
+import { memoryStore, storeParts } from "./store.js";
 import { createCardStore } from "./cardstore.js";
-import { createCardStore as createR2CardStore } from "./r2cardstore.js";
 import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 import { isRecordKey, recordStore } from "./records.js";
 import { backfillStep } from "./backfill.js";
@@ -738,19 +737,14 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    const baseStore = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
-    const d1 = fixedD1 || env?.CBX_IDS || null;
+    // Direct API mode: no persistent Cloudflare bindings or edge-backed data store.
+    // Each catalog/detail request is fetched from CinemaBox; only this isolate's
+    // short-lived memory may be reused while it remains warm.
+    const baseStore = fallbackStore || (memory ||= memoryStore());
+    const d1 = fixedD1 || null; // injectable only in tests
     const registry = createRegistry({ d1, store: baseStore });
-    // Enrichment records in D1 (global), the rest in the store (records.js).
     const store = recordStore(baseStore, d1);
-    // Production has CBX_CARDS bound in wrangler.toml: R2 is the only card payload store.
-    // Keep the D1 implementation only for local/test environments without an R2 binding.
-    const cardStore = env?.CBX_CARDS
-      ? createR2CardStore(env.CBX_CARDS, null, d1, {
-          cache: typeof caches !== "undefined" ? caches.default : null,
-          origin: new URL(request.url).origin,
-        })
-      : createCardStore(d1);
+    const cardStore = d1 ? createCardStore(d1) : null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
