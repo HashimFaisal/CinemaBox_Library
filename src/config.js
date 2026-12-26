@@ -6,7 +6,7 @@ import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.21";
+export const ADDON_VERSION = "3.47.22";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by

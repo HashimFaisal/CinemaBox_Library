@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
 import { WORLD_SECTIONS, assignWorld, worldGenres, worldSectionOf } from "../src/worldsections.js";
+import { directWorldSlice } from "../src/catalogs.js";
 
 test("world sections: every title on exactly one section, the most telling genre wins", () => {
   assert.equal(worldSectionOf("movie", ["Comedy", "Horror"]), "horror");
@@ -43,4 +44,30 @@ test("world sections: new titles (in no CinemaBox genre list) are placed from th
   assert.equal(worldSectionOf("movie", detailGenres("movie", { genres: ["ترقب", "رعب"] })), "horror");
   assert.equal(worldSectionOf("series", detailGenres("series", { genres: ["جريمة", "دراما"] })), "crime");
   assert.equal(worldSectionOf("movie", detailGenres("movie", { genres: [] })), "more");
+});
+
+
+test("direct world shelves request enough upstream results for Nuvio's 50-card pages", async () => {
+  const def = HOME_CATALOGS.find((row) => row.id === "cbx-world-movie-action");
+  const calls = [];
+  const client = {
+    async search(params) {
+      calls.push(params);
+      const count = params.genre === "Action" ? params.pageSize : params.genre ? 0 : params.pageSize;
+      const start = (params.page - 1) * params.pageSize;
+      return {
+        results: Array.from({ length: count }, (_, i) => ({
+          id: start + i + 1,
+          type: "MOVIE",
+        })),
+      };
+    },
+  };
+
+  const got = await directWorldSlice(client, def, 50, {});
+  assert.equal(got.raw.length, 50);
+  assert.deepEqual(got.raw.map((item) => item.id), Array.from({ length: 50 }, (_, i) => i + 51));
+  assert.ok(calls.length > 1);
+  assert.ok(calls.every((params) => params.pageSize === 500));
+  assert.ok(calls.every((params) => params.page === 1));
 });
