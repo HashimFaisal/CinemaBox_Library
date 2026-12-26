@@ -145,7 +145,9 @@ export async function indexPages(client, type, params, from, to) {
     }
   });
   const out = { ids: [], years: [], raw: 0, end: false, totalPages: null, complete: true };
-  for (const r of results) {
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    const page = pages[i];
     if (r.error) {
       out.complete = false;
       break;
