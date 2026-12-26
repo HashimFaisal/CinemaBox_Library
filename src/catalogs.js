@@ -36,7 +36,8 @@ import { seriesYears } from "./text.js";
 import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { parseMyCatalogId } from "./mylist.js";
-import { loadAsset, providerSlice } from "./providers.js";
+import { DIRECT_CATALOG_PAGE_SIZE, directNuvioSlice, directProviderSlice, loadAsset, providerSlice } from "./providers.js";
+import { WORLD_CATEGORY, WORLD_SECTIONS, worldGenres, worldSectionOf } from "./worldsections.js";
 import { DEFAULT_NUVIO_REGION, filterNuvioItems } from "./nuvio-catalogs.js";
 import { tonightSlice } from "./tonight.js";
 
@@ -159,6 +160,48 @@ async function cardsFor(client, raw, ctx) {
   const retry = await cardsBatch(client, missing.slice(0, 25), { reserve: 4 }).catch(() => null);
   for (const [id, card] of Object.entries(retry?.cards || {})) got.cards.set(Number(id), card);
   return { cards: got.cards, complete: raw.every((r) => got.cards.has(Number(r.id))) };
+}
+
+async function directWorldSlice(client, def, skip, ctx) {
+  const key = String(def.key || "").split("/").pop().replace(/^(movie|series)-/, "");
+  const section = WORLD_SECTIONS[def.type]?.find((x) => x.key === key);
+  if (!section) return { raw: [], cards: new Map(), complete: true };
+  const target = Math.max(0, Number(skip) || 0) + DIRECT_CATALOG_PAGE_SIZE;
+  const found = [];
+  const cards = new Map();
+  const seen = new Set();
+  let complete = true;
+  let totalPages = 20;
+  for (let page = 1; page <= Math.min(20, totalPages) && found.length < target; page++) {
+    const body = await client.search({
+      type: upstreamType(def.type),
+      categoryId: WORLD_CATEGORY[def.type],
+      page,
+      pageSize: 50,
+    }).catch(() => null);
+    const items = resultsOf(body).filter(ofType(def.type));
+    if (!body || !Array.isArray(body.results)) {
+      complete = false;
+      break;
+    }
+    totalPages = Math.min(20, Math.max(1, Number(body?.pagination?.total_pages) || (items.length < 50 ? page : 20)));
+    const got = await cardsFor(client, items, ctx);
+    if (!got.complete) complete = false;
+    for (const [id, card] of got.cards) cards.set(Number(id), card);
+    for (const item of items) {
+      const id = Number(item.id);
+      if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      const card = cards.get(id);
+      if (!card || card.gone || card.type !== def.type) continue;
+      const genres = worldGenres(def.type).filter((genre) => cardHasGenre(card, genre));
+      if (worldSectionOf(def.type, genres) === key) found.push(item);
+      if (found.length >= target) break;
+    }
+    if (items.length < 50) break;
+  }
+  const raw = found.slice(Math.max(0, Number(skip) || 0), target);
+  return { raw, cards, complete: complete && raw.length > 0 };
 }
 
 // ---- indexed lists -----------------------------------------------------------
@@ -385,15 +428,8 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null, query = "
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
   if (def.kind === "provider") {
-    // World horror shelves are direct CinemaBox category searches in the
-    // no-storage deployment. Their generated /ws assets are intentionally
-    // absent there, so do not answer with an empty provider row.
-    if (ctx.directCatalog && def.world && def.key?.endsWith("-horror")) {
-      return liveSlice(client, def.type, {
-        categoryId: def.type === "movie" ? 25 : 33,
-        genre: "Horror",
-      }, skip);
-    }
+    if (ctx.directCatalog && def.world) return directWorldSlice(client, def, skip, ctx);
+    if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: def.key, skip, region: ctx.region });
     return providerSlice(def, skip);
   }
   if (def.kind === "tonight") return tonightSlice(genreLabel, skip, new Date(), ctx.exclude || null);
@@ -405,6 +441,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
   if (def.nuvio) {
     const option = genre ? options.find((o) => o.label === genre) : null;
     if (genre && !option) return [];
+    if (ctx.directCatalog) return directNuvioSlice({ client, tmdb: ctx.tmdb, id: def.id, type: def.type, genre, skip, now: new Date() });
     if (String(query || "").trim()) {
       const data = await loadAsset(def.key);
       if (!Array.isArray(data?.items)) {
@@ -427,7 +464,11 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
   const option = genre ? options.find((o) => o.label === genre) : options[0];
   if (!option) return [];
   if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx, option.order);
-  if (option.kind === "provider") return providerSlice(option, skip);
+  if (option.kind === "provider") {
+    if (ctx.directCatalog && String(option.key || "").startsWith("ws/")) return directWorldSlice(client, { ...option, type: def.type, world: true }, skip, ctx);
+    if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: option.key, skip, region: ctx.region });
+    return providerSlice(option, skip);
+  }
   if (option.kind === "year") {
     return (await indexedSlice(client, store, def.type, {}, skip, ctx, option.value)) || yearSlice(client, store, def.type, option.value, skip);
   }
@@ -719,7 +760,8 @@ async function orderedRow(store, def, kind, extra, ctx) {
 
 // A row read whole from a static daily file (streaming, world and Nuvio
 // rows; Discover options of those), without a search.
-function staticRow(def, kind, extra) {
+function staticRow(def, kind, extra, ctx = {}) {
+  if (ctx.directCatalog) return false;
   if (String(extra.search || "").trim()) return false;
   if (kind === "home") return Boolean(def.nuvio || def.kind === "provider");
   if (kind !== "discover") return false;
@@ -926,7 +968,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     // in a daily file left page 1 one short and repeated it on page 2.
     if (ordered) result = orderedPage(ordered, keep, skip);
     else ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
-  } else if (staticRow(def, kind, extra) && (ordered0 = await orderedRow(store, def, kind, extra, ctx))?.goneKey) {
+  } else if (staticRow(def, kind, extra, ctx) && (ordered0 = await orderedRow(store, def, kind, extra, ctx))?.goneKey) {
     result = orderedPage(ordered0, keep, skip);
   } else {
     ({ result, searchComplete = true } = await fetchAt(skip));
