@@ -29,7 +29,7 @@ import { globalBuilt, readGlobal, writeGlobal } from "./ixglobal.js";
 // ix6 (3.5.0): entries carry the release date ([id, year, releasedMs]); every
 //   release-ordered list (and the "newest" ranked rows) is ordered by the full
 //   release date from the details, not only by year.
-const V = "ix6";
+const V = "ix7";
 
 // ---- keys ---------------------------------------------------------------------
 
@@ -155,6 +155,10 @@ export async function indexPages(client, type, params, from, to) {
     const list = Array.isArray(r.data?.results) ? r.data.results : [];
     if (!list.length) {
       out.end = true;
+      // An empty first page is a valid empty list only when CinemaBox
+      // explicitly reports zero pages. Missing/contradictory pagination on
+      // page 1 is an upstream shape/outage error, not a complete empty index.
+      if (page === 1 && !(Number.isFinite(total) && total === 0)) out.complete = false;
       break;
     }
     out.raw += list.length;
