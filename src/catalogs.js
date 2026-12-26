@@ -196,7 +196,7 @@ async function directWorldSlice(client, def, skip, ctx) {
 
   // The unfiltered first page catches recent titles in CinemaBox's known
   // genre-tagging gap; the genre lists then cover older and deeper titles.
-  if (section.genres.length) await addPage({ page: 1 });
+  await addPage({ page: 1 });
   if (section.genres.length) {
     const pages = Math.min(4, Math.max(1, Math.ceil(target / (DIRECT_CATALOG_PAGE_SIZE * section.genres.length)) + 1));
     for (let page = 1; page <= pages && found.size < target; page++) {
@@ -446,9 +446,6 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null, query = "
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
   if (def.kind === "provider") {
-    if (ctx.directCatalog && def.world && def.key?.endsWith("-horror")) {
-      return liveSlice(client, def.type, { categoryId: WORLD_CATEGORY[def.type], genre: "Horror" }, skip);
-    }
     if (ctx.directCatalog && def.world) return directWorldSlice(client, def, skip, ctx);
     if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: def.key, skip, region: ctx.region });
     return providerSlice(def, skip);
