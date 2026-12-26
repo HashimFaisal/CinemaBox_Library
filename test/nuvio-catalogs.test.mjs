@@ -91,8 +91,8 @@ test("home row order follows user configuration; Nuvio shelves stay in Discover"
 
 test("Nuvio catalog manifest is versioned; only Popular Movies of the TMDB shelves is on Home (3.45.1)", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.47.17");
-  assert.equal(DATA_VERSION, "3.27.0");
+  assert.equal(ADDON_VERSION, "3.47.18");
+  assert.equal(DATA_VERSION, "3.28.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
     assert.equal(row.showInHome === false, row.id !== "popular-movies", row.id);
