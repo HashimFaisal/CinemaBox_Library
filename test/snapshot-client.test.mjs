@@ -10,7 +10,7 @@ const manifest = { schema: 1, version: "v2", previousVersion: "v1", generatedAt:
   sectionCount: 2, sections: [{ id: 1 }, { id: 3 }] };
 const delta = { schema: 1, from: "v1", to: "v2",
   upsert: [{ id: 3, title: "C", data: [{ id: 9 }] }], removed: [2] };
-const current = { schema: 1, version: "v2", generatedAt: "b", sections: [
+const current = { schema: 1, version: "v2", generatedAt: "b", source: "CinemaBox API", sections: [
   { id: 1, title: "A", data: [{ id: 1 }] },
   { id: 3, title: "C", data: [{ id: 9 }] },
 ] };
