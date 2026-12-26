@@ -200,6 +200,25 @@ test("release-date home rows are newest first with exact offsets (skip 0, 50, 75
   assert.equal(ramadan.get("sort"), "release_date");
 });
 
+test("direct API mode bypasses the id-only index and keeps search titles when details fail", async () => {
+  const all = release(120);
+  const up = fakeUpstream({}, { searchPages: pagesOf(all) });
+  const fetchImpl = async (url, options = {}) => {
+    const path = String(url).replace(/^https:\/\/[^/]+\/api\/v4\//, "");
+    if (path.startsWith("shows/shows/dynamic/")) return new Response("upstream busy", { status: 503 });
+    return up.fetchImpl(url, options);
+  };
+  let addon;
+  const selfFetch = (req) => addon.handle(req);
+  addon = createAddon({ fetchImpl, selfFetch });
+
+  const { body } = await get(addon, "/catalog/movie/cbx-latest-movies.json");
+  assert.equal(body.metas.length, 50);
+  assert.equal(body.metas[0].name, all[0].title);
+  assert.ok(body.metas[0].poster);
+  assert.equal(up.calls.filter((path) => path.startsWith("search?")).length, 1);
+});
+
 test("home rows and browse catalogs together reach every CinemaBox category and collection", () => {
   const categories = new Set();
   const collections = new Set();
