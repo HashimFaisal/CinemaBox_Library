@@ -179,7 +179,9 @@ async function directWorldSlice(client, def, skip, ctx) {
     page,
     pageSize: upstreamPageSize,
   }).catch(() => null);
-  const genres = worldGenres(def.type);
+  const genres = section.key === "more"
+    ? worldGenres(def.type)
+    : [...new Set(WORLD_SECTIONS[def.type].filter((row) => row.rank <= section.rank).flatMap((row) => row.genres))];
   const genrePages = [];
   // Keep upstream concurrency low: the source can open its circuit when many
   // genre lists are requested at once.
