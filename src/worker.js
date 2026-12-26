@@ -261,6 +261,7 @@ export async function afterStatic(request, env, res) {
 
 export default {
   async fetch(request, env, ctx) {
-    return (await staticPage(request, env)) || afterStatic(request, env, await cachedHandle(request, env, ctx));
+    // Live API mode: bypass static snapshots and Cloudflare's response cache.
+    return addon.handle(request, env, ctx);
   },
 };
