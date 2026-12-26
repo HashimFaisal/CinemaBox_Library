@@ -133,6 +133,15 @@ function sharedMaxAge(response) {
   return Number(token?.slice("s-maxage=".length) || 0);
 }
 
+// s-maxage is shortened at the top of every hour for otherwise-complete
+// catalog pages. It describes cache lifetime, not completeness. The addon
+// exposes its intended refresh interval separately: 10s means an empty
+// upstream failure, 120s a partial page, and >=300s a complete page.
+export function catalogRefreshTtl(response) {
+  const header = response.headers.get("X-CBX-Refresh-TTL");
+  return header === null ? sharedMaxAge(response) : Number(header) || 0;
+}
+
 async function mapLimit(items, limit, worker) {
   let next = 0;
   const results = new Array(items.length);
@@ -170,6 +179,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
     const sourceRoute = catalogRoute(plan, sourceSkip);
     let body = null;
     let sharedAge = 0;
+    let refreshTtl = 0;
     let lastError = null;
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -184,18 +194,19 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       body = result.body;
       if (!Array.isArray(body.metas)) throw new Error(`${sourceRoute}: response has no metas array`);
       sharedAge = sharedMaxAge(result.response);
-      if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
-      lastError = new Error(`${sourceRoute}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
+      refreshTtl = catalogRefreshTtl(result.response);
+      if (refreshTtl >= CACHE.catalogPartial && (body.metas.length > 0 || refreshTtl >= CACHE.catalogLinking)) break;
+      lastError = new Error(`${sourceRoute}: incomplete/empty catalog page (refresh-ttl=${refreshTtl}s, s-maxage=${sharedAge}s)`);
       if (attempt < 2) {
         const delay = body.metas.length === 0
-          ? Math.max(CACHE.catalogEmptyRetry, sharedAge + 1) * 1000
+          ? Math.max(CACHE.catalogEmptyRetry, refreshTtl + 1) * 1000
           : 1500 * (attempt + 1);
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
 
-    if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
-        (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
+    if (!body || !Array.isArray(body.metas) || refreshTtl < CACHE.catalogPartial ||
+        (refreshTtl < CACHE.catalogLinking && body.metas.length === 0)) {
       throw lastError || new Error(`${sourceRoute}: incomplete catalog page`);
     }
     if (body.metas.length > plan.pageSize) {
@@ -217,10 +228,10 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
     pages.push({
       route: outputRoute.startsWith("/") ? outputRoute.slice(1) : outputRoute,
       count: unique.length,
-      partial: sharedAge < CACHE.catalogLinking,
+      partial: refreshTtl < CACHE.catalogLinking,
     });
 
-    const partial = sharedAge < CACHE.catalogLinking;
+    const partial = refreshTtl < CACHE.catalogLinking;
     if (partial && !plan.paged) throw new Error(`${sourceRoute}: partial catalog cannot be paged further`);
     if (!plan.paged || body.metas.length === 0) break;
     if (!partial && body.metas.length < plan.pageSize) break;
