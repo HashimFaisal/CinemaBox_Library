@@ -107,7 +107,7 @@ export function catalogRoute(plan, skip = 0) {
 }
 
 function diskPath(root, route) {
-  const parts = route.replace(/^\/+/, "").split("/").map((part) => decodeURIComponent(part));
+  const parts = (route.startsWith("/") ? route.slice(1) : route).split("/").map((part) => decodeURIComponent(part));
   if (parts.some((part) => !part || part === "." || part === ".." || part.includes("/") || part.includes("\\"))) {
     throw new Error(`Unsafe static route: ${route}`);
   }
@@ -121,7 +121,7 @@ function writeRoute(root, route, body, routeRecords) {
   const file = diskPath(root, route);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
-  const rel = route.replace(/^\/+/, "");
+  const rel = route.startsWith("/") ? route.slice(1) : route;
   routeRecords.set(rel, { path: rel, sha256: sha256(text), bytes: Buffer.byteLength(text) });
 }
 
@@ -181,7 +181,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       }
       body = result.body;
       if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
-      sharedAge = Number(/s-maxage=(\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
+      sharedAge = sharedMaxAge(result.response);
       if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
       lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
@@ -201,7 +201,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       seen.add(meta.id);
     }
     writeRoute(root, route, { metas: body.metas }, routeRecords);
-    pages.push({ route: route.replace(/^\/+/, ""), count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
+    pages.push({ route: route.startsWith("/") ? route.slice(1) : route, count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
     const partial = sharedAge < CACHE.catalogLinking;
     if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
     if (!plan.paged || body.metas.length === 0) break;
@@ -260,7 +260,7 @@ export async function buildStaticAddon({
     const metadataResults = await mapLimit(titles, concurrency, async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const { body, response } = await addonJson(addon, env, route);
-      sharedAge = Number(/s-maxage=(\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
+      sharedAge = sharedMaxAge(result.response);
       if (sharedAge < CACHE.meta) throw new Error(`${route}: incomplete metadata (s-maxage=${sharedAge}s)`);
       const meta = body.meta;
       if (!meta || meta.type !== type || typeof meta.id !== "string" || meta.id !== id || typeof meta.name !== "string" || !meta.name) {
