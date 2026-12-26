@@ -37,7 +37,7 @@ import { SIMILAR_CATALOGS, similarItems } from "./similar.js";
 import { listItems, parseListCatalogId } from "./tmdblists.js";
 import { parseMyCatalogId } from "./mylist.js";
 import { DIRECT_CATALOG_PAGE_SIZE, directNuvioSlice, directProviderSlice, loadAsset, providerSlice } from "./providers.js";
-import { WORLD_CATEGORY, WORLD_SECTIONS, worldGenres, worldSectionOf } from "./worldsections.js";
+import { WORLD_CATEGORY, WORLD_SECTIONS, assignWorld, worldGenres } from "./worldsections.js";
 import { DEFAULT_NUVIO_REGION, filterNuvioItems } from "./nuvio-catalogs.js";
 import { tonightSlice } from "./tonight.js";
 
@@ -188,14 +188,22 @@ async function directWorldSlice(client, def, skip, ctx) {
       type: upstreamType(def.type),
       categoryId: WORLD_CATEGORY[def.type],
       genre,
-      page: 1,
+      page,
       pageSize: upstreamPageSize,
     }).catch(() => null)));
     genrePages.push(...batch);
   }
   const category = await categoryPromise;
   const categoryItems = resultsOf(category).filter(ofType(def.type));
-  const genreMembership = new Map();
+  const rawById = new Map();
+  const order = [];
+  for (const item of categoryItems) {
+    const id = Number(item.id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    order.push(id);
+    rawById.set(id, item);
+  }
+  const genreIds = {};
   let complete = Boolean(category && Array.isArray(category.results));
   for (let i = 0; i < genrePages.length; i++) {
     const body = genrePages[i];
@@ -204,18 +212,16 @@ async function directWorldSlice(client, def, skip, ctx) {
       continue;
     }
     const genre = genres[i];
+    genreIds[genre] = new Set();
     for (const item of resultsOf(body).filter(ofType(def.type))) {
       const id = Number(item.id);
       if (!Number.isInteger(id) || id <= 0) continue;
-      if (!genreMembership.has(id)) genreMembership.set(id, []);
-      genreMembership.get(id).push(genre);
+      genreIds[genre].add(id);
+      if (!rawById.has(id)) rawById.set(id, item);
     }
   }
-  const selected = categoryItems.filter((item) => {
-    const id = Number(item.id);
-    return worldSectionOf(def.type, genreMembership.get(id) || []) === key;
-  });
-  const raw = selected.slice(offset, offset + 50);
+  const assigned = assignWorld(def.type, order, genreIds);
+  const raw = (assigned[key] || []).slice(offset, offset + 50).map((id) => rawById.get(Number(id))).filter(Boolean);
   return { raw, cards: new Map(), complete };
 }
 
