@@ -3,10 +3,17 @@
 // a browser API and never writes to a remote database.
 const STORAGE_KEY = "cinemabox:snapshot:v1";
 
-const validSnapshot = (value) =>
-  value && value.schema === 1 && typeof value.version === "string" &&
-  Array.isArray(value.sections) && value.sections.every((s) =>
-    Number.isInteger(Number(s.id)) && Array.isArray(s.data));
+const validSnapshot = (value) => {
+  if (!value || value.schema !== 1 || typeof value.version !== "string" ||
+      !Array.isArray(value.sections)) return false;
+  const ids = new Set();
+  return value.sections.every((section) => {
+    const id = Number(section?.id);
+    if (!Number.isInteger(id) || id <= 0 || !Array.isArray(section.data) || ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  });
+};
 
 function applyDelta(previous, delta, manifest) {
   if (!validSnapshot(previous) || !delta || delta.schema !== 1 ||
@@ -19,7 +26,10 @@ function applyDelta(previous, delta, manifest) {
     if (!Number.isInteger(Number(section?.id)) || !Array.isArray(section?.data)) return null;
     sections.set(String(section.id), section);
   }
-  const ordered = (manifest.sections || []).map((entry) => sections.get(String(entry.id)));
+  const manifestIds = (manifest.sections || []).map((entry) => Number(entry?.id));
+  if (manifestIds.some((id) => !Number.isInteger(id) || id <= 0) ||
+      new Set(manifestIds).size !== manifestIds.length) return null;
+  const ordered = manifestIds.map((id) => sections.get(String(id)));
   if (ordered.length !== manifest.sectionCount || ordered.some((section) => !section)) return null;
   return {
     schema: 1,
