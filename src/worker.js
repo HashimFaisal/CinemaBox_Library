@@ -188,6 +188,22 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
       // Cache API unavailable on this host; continue without it.
     }
   }
+  // If the short-lived page cache expired, prefer the last complete catalog
+  // immediately and rebuild it in the background. This avoids making Nuvio
+  // wait for CinemaBox every time the app is reopened or an hourly page rolls
+  // over. The refresh still goes through buildOrLastGood so an empty/partial
+  // upstream response cannot replace a fuller last-good page.
+  if (cache && ctx?.waitUntil && keepsLastGood(request.url)) {
+    try {
+      const stale = await cache.match(lastGoodKey(key));
+      if (stale && (await isGood(stale))) {
+        scheduleRefresh(key.url, () => buildOrLastGood(request.clone(), env, ctx, cache, key), ctx);
+        return fromLastGood(stale);
+      }
+    } catch {
+      // Last-good lookup is an optimization; fall back to the normal build.
+    }
+  }
   return buildOrLastGood(request, env, ctx, cache, key);
 }
 
