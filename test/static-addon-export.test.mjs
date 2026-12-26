@@ -73,7 +73,7 @@ test("static build writes every catalog page and matching metadata, then compute
     const first = await buildStaticAddon({ addon, outDir, concurrency: 1, maxPages: 5, now: new Date("2026-12-26T00:00:00.000Z") });
     assert.equal(first.titleCount, 3);
     assert.equal(first.metadataCount, 3);
-    assert.equal(first.catalogPages, 1 + 2); // Films plus both required genre variants.
+    assert.equal(first.catalogPages, 2 + 2); // Two film pages plus both required genre variants.
     assert.ok(fs.existsSync(path.join(outDir, "catalog/movie/films.json")));
     assert.ok(fs.existsSync(path.join(outDir, "catalog/movie/films/skip=2.json")));
     assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_3.json")));
