@@ -154,12 +154,30 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
   let skip = 0;
   for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
     const route = catalogRoute(plan, skip);
-    const { body, response } = await addonJson(addon, env, route);
-    const sharedAge = Number(/s-maxage=(\d+)/i.exec(response.headers.get("Cache-Control") || "")?.[1] || 0);
-    if (sharedAge < CACHE.catalogLinking) {
-      throw new Error(`${route}: incomplete catalog page (s-maxage=${sharedAge}s)`);
+    let body = null;
+    let sharedAge = 0;
+    let lastError = null;
+    // The direct API path can return a short prefix when one card detail is
+    // temporarily unavailable. Nuvio advances skip by the number actually
+    // returned, so continue from that prefix rather than treating it as EOF.
+    // Empty partial pages are retried briefly; a persistently empty partial
+    // page is a hard failure and is never published as a valid end-of-list.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await addonJson(addon, env, route);
+        body = result.body;
+        sharedAge = Number(/s-maxage=(\\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
+        if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
+        if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
+        lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
+      } catch (error) {
+        lastError = error;
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
-    if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
+    if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial) {
+      throw lastError || new Error(`${route}: incomplete catalog page`);
+    }
     if (body.metas.length > plan.pageSize) {
       throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
     }
@@ -171,8 +189,11 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       seen.add(meta.id);
     }
     writeRoute(root, route, { metas: body.metas }, routeRecords);
-    pages.push({ route: route.replace(/^\/+/, ""), count: body.metas.length });
-    if (!plan.paged || body.metas.length < plan.pageSize || body.metas.length === 0) break;
+    pages.push({ route: route.replace(/^\\/+/, ""), count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
+    if (!plan.paged || body.metas.length === 0) break;
+    const partial = sharedAge < CACHE.catalogLinking;
+    if (!partial && body.metas.length < plan.pageSize) break;
+    if (body.metas.length === 0) throw new Error(`${route}: empty partial page cannot advance pagination`);
     skip += body.metas.length;
     if (page === maxPages - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${maxPages}`);
   }
