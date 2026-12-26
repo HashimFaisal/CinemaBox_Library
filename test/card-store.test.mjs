@@ -95,5 +95,6 @@ test("manifest: every paged catalog declares its page size", () => {
   const paged = m.catalogs.filter((c) => c.extra?.some((e) => e.name === "skip"));
   assert.ok(paged.length > 10);
   const liveBridge = (id) => id.startsWith("cbx-on-") || id.startsWith("cbx-world-") || id.startsWith("trending-") || id.startsWith("popular-") || id.startsWith("critically-acclaimed-") || id.startsWith("new-and-") || id.startsWith("international-") || id.startsWith("independent-and-") || id.startsWith("limited-series") || id === "documentaries" || id === "documentary-series" || id === "family-movies" || id === "family-series" || id === "cbx-browse-streaming" || id === "cbx-browse-movies-world" || id === "cbx-browse-series-world";
-  for (const c of paged) assert.equal(c.pageSize, liveBridge(c.id) ? 20 : PAGE_SIZE, c.id);
+  const worldPage = (id) => id.startsWith("cbx-world-") || id === "cbx-browse-movies-world" || id === "cbx-browse-series-world";
+  for (const c of paged) assert.equal(c.pageSize, worldPage(c.id) ? 50 : liveBridge(c.id) ? 20 : PAGE_SIZE, c.id);
 });
