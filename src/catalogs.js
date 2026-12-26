@@ -167,7 +167,10 @@ async function cardsFor(client, raw, ctx) {
 // complete list, newest release year first, without duplicates or gone titles.
 // Returns { raw, cards, complete, params } or null (no index: live path).
 async function indexedSlice(client, store, type, params, skip, ctx, year = null) {
-  if (!ctx.fanout) return null;
+  // Direct API deployments have no cross-request index store. Use the full
+  // CinemaBox search records (title + artwork) instead of building an
+  // id-only index in an isolate that disappears after the request.
+  if (ctx.directCatalog || !ctx.fanout) return null;
   const up = upstreamType(type);
   // A title CinemaBox reports as gone (found while loading the cards) is
   // remembered by position and the page is read again, so it stays full.
@@ -220,7 +223,7 @@ function liveSlice(client, type, params, skip) {
 // Rows mixing movies and series (config.js mixedRow). Without an index (tests
 // without internal invocations): both lists from CinemaBox, half a page each.
 async function mixedSlice(client, store, def, skip, ctx) {
-  const got = await mixedEntries({ store, fanout: ctx.fanout, background: ctx.background, sources: def.sources, mode: def.mode, skip });
+  const got = ctx.directCatalog ? null : await mixedEntries({ store, fanout: ctx.fanout, background: ctx.background, sources: def.sources, mode: def.mode, skip });
   if (got) {
     const raw = got.entries.map(([id, y, t]) => ({ id, type: upstreamType(t), year: y || 0 }));
     const { cards, complete } = await cardsFor(client, raw, ctx);
@@ -353,7 +356,7 @@ async function listSlice(client, store, type, params, skip, ctx) {
 // indexes (tests): CinemaBox's own list with both filters.
 async function rowGenreSlice(client, store, def, genre, skip, ctx) {
   const params = { ...def.params, genre };
-  if (ctx.fanout) {
+  if (ctx.fanout && !ctx.directCatalog) {
     // Both indexes are usually ready; one that is being built (after a
     // deploy) is not waited for: CinemaBox's list with both filters answers
     // meanwhile (short cache) and the build goes on in the background.
@@ -862,14 +865,14 @@ async function applyLinks(metas, store, ctx, preloaded = null) {
   return missing.length + posterPending;
 }
 
-export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null } = {}) {
+export async function resolveCatalog(client, store, type, id, extra = {}, { fanout = null, background = null, linking = false, registry = null, posterFetch = null, tmdb = null, exclude = null, directCatalog = false } = {}) {
   const found = findCatalog(type, id);
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
   const hide = exclude && exclude.size ? exclude : null;
   const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
-  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide };
+  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide, directCatalog };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
