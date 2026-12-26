@@ -73,27 +73,45 @@ export function createClient({
     }
   }
 
+  // Identical concurrent reads share one upstream request within this client.
+  // This is request coalescing, not a cross-user cache: durable shared snapshots
+  // are produced by the separate static build pipeline.
+  const inFlight = new Map();
+
   // Try the preferred base first; fall back to the other base only on failure/404.
   async function get(path, extraHeaders = null) {
-    let lastError = null;
-    let sawNotFound = false;
-    for (let i = 0; i < bases.length; i++) {
-      const index = (state.preferred + i) % bases.length;
-      try {
-        const result = await requestOnce(bases[index], path, extraHeaders);
-        if (result.notFound) {
-          sawNotFound = true;
-          continue;
+    const headerKey = extraHeaders ? JSON.stringify(Object.entries(extraHeaders).sort(([a], [b]) => a.localeCompare(b))) : "";
+    const key = `${path}\n${headerKey}`;
+    const existing = inFlight.get(key);
+    if (existing) return existing;
+
+    const pending = (async () => {
+      let lastError = null;
+      let sawNotFound = false;
+      for (let i = 0; i < bases.length; i++) {
+        const index = (state.preferred + i) % bases.length;
+        try {
+          const result = await requestOnce(bases[index], path, extraHeaders);
+          if (result.notFound) {
+            sawNotFound = true;
+            continue;
+          }
+          state.preferred = index;
+          return result.data;
+        } catch (err) {
+          if (err instanceof BudgetError) throw err;
+          lastError = err;
         }
-        state.preferred = index;
-        return result.data;
-      } catch (err) {
-        if (err instanceof BudgetError) throw err;
-        lastError = err;
       }
+      if (sawNotFound && !lastError) throw new NotFoundError();
+      throw lastError || new NotFoundError();
+    })();
+    inFlight.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      if (inFlight.get(key) === pending) inFlight.delete(key);
     }
-    if (sawNotFound && !lastError) throw new NotFoundError();
-    throw lastError || new NotFoundError();
   }
 
   const qs = (params) =>

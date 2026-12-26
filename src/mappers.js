@@ -200,7 +200,7 @@ export function applyImdbPoster(meta, imdbId) {
 
 // Catalog card (home section items, search results, collection results).
 // `card` is the optional details record (cardFromDetails) of the same title.
-export function toCatalogItem(item, card = null) {
+export function toCatalogItem(item, card = null, options = {}) {
   if (!item || typeof item !== "object") return null;
   const type = addonType(item.type);
   const id = positiveInt(item.id);
@@ -213,6 +213,7 @@ export function toCatalogItem(item, card = null) {
   const listYearEarly = positiveInt(item.year);
   const name = displayTitle(rawName, listYearEarly && listYearEarly > 1900 && listYearEarly !== 1970 ? listYearEarly : extra.year);
   const style = item.style && typeof item.style === "object" ? item.style : {};
+  const directImages = options.directImages === true;
   const meta = { id: contentId(id), type, name };
 
   const listImage = cleanUrl(style.image || item.image);
@@ -220,22 +221,28 @@ export function toCatalogItem(item, card = null) {
   // List image, then details image, then the background cropped to a poster.
   // The final direct fallback is the details image (what CinemaBox shows on the
   // title page) when there is one.
-  const poster = imageChain(
-    [{ url: listImage }, { url: extra.image }, { url: listBackground || extra.background, crop: true }],
-    "poster",
-    extra.image || listImage,
-  );
+  const poster = directImages
+    ? (listImage || extra.image || listBackground || extra.background)
+    : imageChain(
+      [{ url: listImage }, { url: extra.image }, { url: listBackground || extra.background, crop: true }],
+      "poster",
+      extra.image || listImage,
+    );
   if (poster) {
     meta.poster = poster;
     meta.posterShape = "poster";
   }
-  const background = imageChain(unique([listBackground, extra.background]).map((url) => ({ url })), "background");
+  const background = directImages
+    ? (listBackground || extra.background || "")
+    : imageChain(unique([listBackground, extra.background]).map((url) => ({ url })), "background");
   if (background) {
     meta.background = background;
     // Nuvio: wide artwork for landscape rows.
     meta.landscapePoster = background;
   }
-  const logo = imageChain(unique([cleanUrl(style.logo || item.logo), extra.logo]).map((url) => ({ url })), "logo");
+  const logo = directImages
+    ? (cleanUrl(style.logo || item.logo) || extra.logo || "")
+    : imageChain(unique([cleanUrl(style.logo || item.logo), extra.logo]).map((url) => ({ url })), "logo");
   if (logo) meta.logo = logo;
   const description = cleanText(item.description) || extra.description || "";
   if (description) meta.description = ltr(description);
@@ -253,7 +260,7 @@ export function toCatalogItem(item, card = null) {
 }
 
 // cards: optional Map/object id -> details record.
-export function toCatalogItems(list, cards = null) {
+export function toCatalogItems(list, cards = null, options = {}) {
   const out = [];
   const seen = new Set();
   const cardOf = (raw) => {
@@ -262,7 +269,7 @@ export function toCatalogItems(list, cards = null) {
     return cards instanceof Map ? cards.get(key) || null : cards[key] || null;
   };
   for (const raw of Array.isArray(list) ? list : []) {
-    const meta = toCatalogItem(raw, cardOf(raw));
+    const meta = toCatalogItem(raw, cardOf(raw), options);
     if (meta && !seen.has(meta.id)) {
       seen.add(meta.id);
       out.push(meta);
