@@ -110,7 +110,7 @@ test("static build refuses incomplete catalog pages and preserves the previous o
     },
   };
   try {
-    await assert.rejects(() => buildStaticAddon({ addon, outDir, concurrency: 1 }), /no metas array/);
+    await assert.rejects(() => buildStaticAddon({ addon, outDir, concurrency: 1 }), /incomplete catalog page|no metas array/);
     assert.equal(fs.readFileSync(path.join(outDir, "keep.txt"), "utf8"), "previous");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
