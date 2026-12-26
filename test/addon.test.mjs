@@ -933,7 +933,10 @@ test("direct API mode serves exclusive world horror shelves from CinemaBox genre
   const up = fakeUpstream({}, {
     searchPages: (params) => {
       searches.push(params);
-      const results = params.get("category_id") === "25" ? movies : series;
+      const isMovie = params.get("category_id") === "25";
+      const results = params.get("genre") === "Horror" || !params.has("genre")
+        ? (isMovie ? movies : series)
+        : [];
       return { pagination: { current_page: Number(params.get("page_number")) || 1, total_pages: 1 }, results };
     },
   });
