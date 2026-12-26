@@ -7,6 +7,7 @@ import {
   buildStaticAddon,
   catalogPlans,
   catalogRoute,
+  catalogRefreshTtl,
   staticManifest,
 } from "../scripts/build-static-addon.mjs";
 
@@ -43,6 +44,52 @@ test("catalog plans enumerate required finite extras and produce Nuvio-compatibl
   assert.deepEqual(genrePlans.map((plan) => plan.values.genre), ["Drama", "Comedy"]);
   assert.equal(catalogRoute(genrePlans[0]), "/catalog/series/by-genre/genre=Drama.json");
   assert.equal(catalogRoute(genrePlans[0], 2), "/catalog/series/by-genre/genre=Drama&skip=2.json");
+});
+
+test("catalog refresh TTL distinguishes terminal empty pages from partial empty responses", () => {
+  const terminal = new Response(null, { headers: {
+    "Cache-Control": "public, s-maxage=112",
+    "X-CBX-Refresh-TTL": "1800",
+  } });
+  const partial = new Response(null, { headers: {
+    "Cache-Control": "public, s-maxage=10",
+    "X-CBX-Refresh-TTL": "10",
+  } });
+  const cappedPartial = new Response(null, { headers: {
+    "Cache-Control": "public, s-maxage=112",
+    "X-CBX-Refresh-TTL": "120",
+  } });
+  assert.equal(catalogRefreshTtl(terminal), 1800);
+  assert.equal(catalogRefreshTtl(partial), 10);
+  assert.equal(catalogRefreshTtl(cappedPartial), 120);
+});
+
+test("static build accepts a confirmed terminal empty page when s-maxage is hour-capped", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-terminal-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "terminal", name: "Terminal", pageSize: 50, extra: [{ name: "skip" }] }],
+  };
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/terminal.json") return Response.json({ metas: [] }, { headers: {
+        "Cache-Control": "public, s-maxage=112",
+        "X-CBX-Refresh-TTL": "1800",
+      } });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    const result = await buildStaticAddon({ addon, outDir, concurrency: 1, maxPages: 5 });
+    assert.equal(result.titleCount, 0);
+    assert.equal(result.catalogPages, 1);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(outDir, "catalog/movie/terminal.json"), "utf8")), { metas: [] });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("static build writes every catalog page and matching metadata, then computes a no-op delta", async () => {
