@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  buildStaticAddon,
+  catalogPlans,
+  catalogRoute,
+  staticManifest,
+} from "../scripts/build-static-addon.mjs";
+
+const sourceManifest = {
+  id: "tv.hashimfaisal.cinemabox.library",
+  version: "3.47.24",
+  name: "CinemaBox Library",
+  description: "CinemaBox catalog and search",
+  types: ["movie", "series"],
+  resources: ["catalog", { name: "meta", types: ["movie", "series"] }],
+  behaviorHints: { configurable: true, configurationRequired: false },
+  catalogs: [
+    { type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }, { name: "search", isRequired: false }] },
+    { type: "series", id: "by-genre", name: "By genre", pageSize: 2, extra: [
+      { name: "genre", isRequired: true, options: ["Drama", "Comedy"] },
+      { name: "skip", isRequired: false },
+    ] },
+    { type: "movie", id: "search-only", name: "Search", extra: [{ name: "search", isRequired: true }] },
+  ],
+};
+
+test("static manifest removes dynamic search and configuration instead of advertising broken routes", () => {
+  const manifest = staticManifest(sourceManifest);
+  assert.equal(manifest.behaviorHints.configurable, false);
+  assert.equal(manifest.catalogs.some((catalog) => catalog.id === "search-only"), false);
+  assert.equal(manifest.catalogs.some((catalog) => catalog.extra.some((extra) => extra.name === "search")), false);
+  assert.equal(manifest.catalogs.length, 2);
+});
+
+test("catalog plans enumerate required finite extras and produce Nuvio-compatible paths", () => {
+  const manifest = staticManifest(sourceManifest);
+  const plans = catalogPlans(manifest);
+  const genrePlans = plans.filter((plan) => plan.id === "by-genre");
+  assert.deepEqual(genrePlans.map((plan) => plan.values.genre), ["Drama", "Comedy"]);
+  assert.equal(catalogRoute(genrePlans[0]), "/catalog/series/by-genre/genre=Drama.json");
+  assert.equal(catalogRoute(genrePlans[0], 2), "/catalog/series/by-genre/genre=Drama&skip=2.json");
+});
+
+test("static build writes every catalog page and matching metadata, then computes a no-op delta", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-"));
+  const outDir = path.join(dir, "static-addon");
+  const metas = [
+    { id: "cbx_1", type: "movie", name: "One" },
+    { id: "cbx_2", type: "movie", name: "Two" },
+    { id: "cbx_3", type: "movie", name: "Three" },
+  ];
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(sourceManifest);
+      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: metas.slice(0, 2) });
+      if (pathname === "/catalog/movie/films/skip=2.json") return Response.json({ metas: metas.slice(2) });
+      const match = /^\/meta\/movie\/(cbx_\d+)\.json$/.exec(pathname);
+      if (match) {
+        const meta = metas.find((item) => item.id === match[1]);
+        return meta ? Response.json({ meta }) : new Response("not found", { status: 404 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+
+  try {
+    const first = await buildStaticAddon({ addon, outDir, concurrency: 1, maxPages: 5, now: new Date("2026-12-26T00:00:00.000Z") });
+    assert.equal(first.titleCount, 3);
+    assert.equal(first.metadataCount, 3);
+    assert.equal(first.catalogPages, 1 + 2); // Films plus both required genre variants.
+    assert.ok(fs.existsSync(path.join(outDir, "catalog/movie/films.json")));
+    assert.ok(fs.existsSync(path.join(outDir, "catalog/movie/films/skip=2.json")));
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_3.json")));
+    const builtManifest = JSON.parse(fs.readFileSync(path.join(outDir, "manifest.json"), "utf8"));
+    assert.equal(builtManifest.catalogs.some((catalog) => catalog.id === "search-only"), false);
+    assert.equal(builtManifest.behaviorHints.configurable, false);
+
+    const second = await buildStaticAddon({ addon, outDir, concurrency: 1, maxPages: 5, now: new Date("2026-12-27T00:00:00.000Z") });
+    assert.equal(second.changedRoutes, 0);
+    assert.equal(second.removedRoutes, 0);
+    const delta = JSON.parse(fs.readFileSync(path.join(outDir, "delta.json"), "utf8"));
+    assert.equal(delta.from, first.version);
+    assert.equal(delta.to, second.version);
+    assert.deepEqual(delta.upsert, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("static build refuses incomplete catalog pages and preserves the previous output", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-invalid-"));
+  const outDir = path.join(dir, "static-addon");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "keep.txt"), "previous");
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json({
+        ...sourceManifest,
+        catalogs: [{ type: "movie", id: "broken", name: "Broken", extra: [] }],
+      });
+      if (pathname === "/catalog/movie/broken.json") return Response.json({ error: "missing metas" });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    await assert.rejects(() => buildStaticAddon({ addon, outDir, concurrency: 1 }), /no metas array/);
+    assert.equal(fs.readFileSync(path.join(outDir, "keep.txt"), "utf8"), "previous");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
