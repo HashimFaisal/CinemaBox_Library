@@ -57,13 +57,13 @@ test("static build writes every catalog page and matching metadata, then compute
     async handle(request) {
       const pathname = new URL(request.url).pathname;
       if (pathname === "/manifest.json") return Response.json(sourceManifest);
-      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: metas.slice(0, 2) });
-      if (pathname === "/catalog/movie/films/skip=2.json") return Response.json({ metas: metas.slice(2) });
-      if (pathname.startsWith("/catalog/series/by-genre/genre=")) return Response.json({ metas: [] });
+      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: metas.slice(0, 2) }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
+      if (pathname === "/catalog/movie/films/skip=2.json") return Response.json({ metas: metas.slice(2) }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
+      if (pathname.startsWith("/catalog/series/by-genre/genre=")) return Response.json({ metas: [] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
       const match = /^\/meta\/movie\/(cbx_\d+)\.json$/.exec(pathname);
       if (match) {
         const meta = metas.find((item) => item.id === match[1]);
-        return meta ? Response.json({ meta }) : new Response("not found", { status: 404 });
+        return meta ? Response.json({ meta }, { headers: { "Cache-Control": "public, s-maxage=3600" } }) : new Response("not found", { status: 404 });
       }
       return new Response("not found", { status: 404 });
     },
