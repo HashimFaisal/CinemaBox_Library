@@ -96,8 +96,8 @@ async function resolveHits(registry, type, hits) {
 
 // TMDB hits without a registry link: their English / original title in
 // CinemaBox search, exact title match only (and year within one year).
-async function bridgeHits(client, type, hits, searchCache) {
-  const bridged = await Promise.all(hits.slice(0, SMART_SEARCH.bridge).map(async (hit) => {
+async function bridgeHits(client, type, hits, searchCache, limit = SMART_SEARCH.bridge) {
+  const bridged = await Promise.all(hits.slice(0, Math.max(0, Number(limit) || 0)).map(async (hit) => {
     const titles = [...new Set([hit.original_title, hit.original_name, hit.title, hit.name, hit._en].filter(Boolean))].slice(0, 2);
     const year = yearOf(hit.release_date || hit.first_air_date);
     for (const title of titles) {
@@ -120,6 +120,13 @@ async function bridgeHits(client, type, hits, searchCache) {
     return null;
   }));
   return new Map(bridged.filter(Boolean));
+}
+
+// Public bridge used by live provider and Nuvio shelves when no persistent
+// identity registry exists: TMDB candidates are matched to CinemaBox search
+// results by exact title variants and a release year within one year.
+export function bridgeTmdbHits(client, type, hits, limit = SMART_SEARCH.bridge) {
+  return bridgeHits(client, type, hits, new Map(), limit);
 }
 
 async function personWorks(tmdb, registry, type, query) {
