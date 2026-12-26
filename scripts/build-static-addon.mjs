@@ -125,6 +125,14 @@ function writeRoute(root, route, body, routeRecords) {
   routeRecords.set(rel, { path: rel, sha256: sha256(text), bytes: Buffer.byteLength(text) });
 }
 
+function sharedMaxAge(response) {
+  const token = (response.headers.get("Cache-Control") || "")
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => part.toLowerCase().startsWith("s-maxage="));
+  return Number(token?.slice("s-maxage=".length) || 0);
+}
+
 async function mapLimit(items, limit, worker) {
   let next = 0;
   const results = new Array(items.length);
