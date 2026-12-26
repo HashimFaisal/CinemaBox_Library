@@ -1,6 +1,8 @@
 name: Build static CinemaBox addon
 
 on:
+  push:
+    branches: [static-addon-export]
   workflow_dispatch:
 
 permissions:
