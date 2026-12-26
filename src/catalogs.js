@@ -199,10 +199,11 @@ async function directWorldSlice(client, def, skip, ctx) {
   };
 
   // The unfiltered first page catches recent titles in CinemaBox's known
-  // genre-tagging gap; the genre lists then cover older and deeper titles.
-  await addPage({ page: 1 });
+  // genre-tagging gap; deeper pages use the genre lists to stay within budget.
+  if (offset === 0) await addPage({ page: 1 });
   if (section.genres.length) {
-    const pages = Math.min(4, Math.max(1, Math.ceil(target / (DIRECT_CATALOG_PAGE_SIZE * section.genres.length)) + 1));
+    const pageBudget = Math.max(1, Math.floor((offset === 0 ? 17 : 18) / section.genres.length));
+    const pages = Math.min(pageBudget, Math.max(1, Math.ceil(target / (DIRECT_CATALOG_PAGE_SIZE * section.genres.length)) + 1));
     for (let page = 1; page <= pages && found.size < target; page++) {
       for (const genre of section.genres) {
         await addPage({ genre, page });
