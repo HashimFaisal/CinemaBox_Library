@@ -1039,3 +1039,26 @@ test("direct world action shelf uses exclusive genre membership and retains Cine
   const { body } = await get(addon, "/catalog/movie/cbx-browse-movies-world/genre=أفلام أكشن ومغامرات.json");
   assert.deepEqual(body.metas.map((x) => x.name), ["Action Only", "Adventure Only"]);
 });
+
+test("direct API mode serves movie and series details without persistent bindings", async () => {
+  const up = fakeUpstream();
+  // No store, D1, KV, Cache API, or internal self-fetch adapter is supplied.
+  // The addon must build the title pages from CinemaBox API responses directly.
+  const addon = createAddon({ fetchImpl: up.fetchImpl });
+
+  const movie = await get(addon, "/meta/movie/cbx_43365.json");
+  assert.equal(movie.res.status, 200);
+  assert.deepEqual(validateMetaResponse(movie.body, "movie", "cbx_43365"), []);
+  assert.equal(movie.body.meta.name, "الكلاب السبعة");
+  assert.ok(movie.body.meta.poster);
+
+  const series = await get(addon, "/meta/series/cbx_15335.json");
+  assert.equal(series.res.status, 200);
+  assert.deepEqual(validateMetaResponse(series.body, "series", "cbx_15335"), []);
+  assert.equal(series.body.meta.videos.length, fixture("season_2589.json").episodes.length);
+  assert.equal(series.body.meta.videos[0].id, "cbx_15335:1:1");
+  assert.ok(series.body.meta.cast.length > 0);
+  assert.ok(up.calls.includes("shows/shows/dynamic/43365"));
+  assert.ok(up.calls.includes("shows/shows/dynamic/15335"));
+  assert.ok(up.calls.includes("shows/seasons/player/2589"));
+});
