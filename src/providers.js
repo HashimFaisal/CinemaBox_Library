@@ -9,7 +9,8 @@
 // and no D1 query at request time.
 
 import { PAGE_SIZE } from "./config.js";
-import { filterNuvioItems } from "./nuvio-catalogs.js";
+import { NUVIO_CATALOGS, filterNuvioItems } from "./nuvio-catalogs.js";
+import { bridgeTmdbHits } from "./smartsearch.js";
 
 export const PROVIDER_REGIONS = ["SA", "AE"];
 // Region read when a service has no title in PROVIDER_REGIONS (3.45.1:
@@ -134,4 +135,175 @@ export async function providerSlice(def, skip = 0) {
   // cache, so the row fills as soon as the next deploy brings the file.
   if (!Array.isArray(data?.items)) raw.provisional = true;
   return raw;
+}
+
+
+// Live direct-API shelves (3.48.0): no daily JSON files and no identity
+// database. TMDB supplies ranking/provider membership; each candidate is
+// admitted only after an exact title + near-year match in CinemaBox search.
+export const DIRECT_CATALOG_PAGE_SIZE = 20;
+const providerLookupCache = new Map();
+const NUVIO_KIND = (type) => type === "movie" ? "movie" : "tv";
+const dateYear = (v) => Number(String(v || "").slice(0, 4)) || 0;
+
+async function liveProviderIds(tmdb, key, kind, preferredRegion) {
+  const regions = [...new Set([preferredRegion, "IQ", "SA", "AE", "US"].filter(Boolean))];
+  for (const region of regions) {
+    const cacheKey = `${region}:${kind}`;
+    let pending = providerLookupCache.get(cacheKey);
+    if (!pending) {
+      pending = tmdb.get(`watch/providers/${kind}`, { watch_region: region })
+        .then((body) => providerIds(body?.results))
+        .catch(() => null);
+      providerLookupCache.set(cacheKey, pending);
+    }
+    const found = await pending;
+    const ids = found?.[key];
+    if (ids?.length) return { ids, region };
+  }
+  return null;
+}
+
+function liveRaw(match, hit, type) {
+  if (!match) return null;
+  const raw = { ...match, type: type === "movie" ? "MOVIE" : "SERIES" };
+  const title = hit?.title || hit?.name || hit?.original_title || hit?.original_name;
+  if (!raw.title && title) raw.title = title;
+  if (!raw.year) raw.year = dateYear(hit?.release_date || hit?.first_air_date);
+  if (!raw.image && hit?.poster_path) raw.image = `https://image.tmdb.org/t/p/w342${hit.poster_path}`;
+  if (hit?.backdrop_path && !raw.style?.background_image) {
+    raw.style = { ...(raw.style || {}), background_image: `https://image.tmdb.org/t/p/w1280${hit.backdrop_path}` };
+  }
+  return raw;
+}
+
+export async function directProviderSlice({ client, tmdb, key, skip = 0, region = "IQ" }) {
+  if (!client || !tmdb || !PROVIDERS.some((p) => p.key === key)) {
+    const empty = [];
+    empty.provisional = true;
+    return empty;
+  }
+  const page = Math.floor(Math.max(0, Number(skip) || 0) / DIRECT_CATALOG_PAGE_SIZE) + 1;
+  const kinds = ["movie", "tv"];
+  const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
+  const batches = await Promise.all(kinds.map(async (kind, i) => {
+    const source = sources[i];
+    if (!source) return { kind, hits: [], failed: false };
+    const body = await tmdb.get(`discover/${kind}`, {
+      with_watch_providers: source.ids.join("|"),
+      watch_region: source.region,
+      with_watch_monetization_types: "flatrate",
+      sort_by: "popularity.desc",
+      include_adult: "false",
+      page,
+    }).catch(() => null);
+    if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true };
+    return { kind, hits: body.results.slice(0, 10), failed: false };
+  }));
+  const mapped = await Promise.all(batches.map(async ({ kind, hits }) => ({
+    kind,
+    hits,
+    matches: await bridgeTmdbHits(client, kind === "movie" ? "movie" : "series", hits, 10),
+  })));
+  const combined = [];
+  for (const batch of mapped) {
+    for (const hit of batch.hits) {
+      const match = batch.matches.get(Number(hit.id));
+      if (!match) continue;
+      const type = batch.kind === "movie" ? "movie" : "series";
+      combined.push({
+        raw: liveRaw(match, hit, type),
+        date: String(hit.release_date || hit.first_air_date || ""),
+        popularity: Number(hit.popularity) || 0,
+      });
+    }
+  }
+  combined.sort((a, b) => b.date.localeCompare(a.date) || b.popularity - a.popularity);
+  const out = combined.slice(0, DIRECT_CATALOG_PAGE_SIZE).map((x) => x.raw);
+  if (batches.some((x) => x.failed) || !out.length) out.provisional = true;
+  return out;
+}
+
+function nuvioRequest(id, type, now, page, filter = {}) {
+  const kind = NUVIO_KIND(type);
+  const recent = new Date(now.getTime() - 240 * 86400e3).toISOString().slice(0, 10);
+  const future = new Date(now.getTime() + 90 * 86400e3).toISOString().slice(0, 10);
+  const params = { page, include_adult: "false" };
+  let endpoint = `discover/${kind}`;
+  switch (id) {
+    case "trending-movies":
+    case "trending-series":
+      endpoint = `trending/${kind}/week`;
+      delete params.include_adult;
+      break;
+    case "popular-movies":
+    case "popular-series":
+      params.sort_by = "popularity.desc";
+      break;
+    case "critically-acclaimed-movies":
+    case "critically-acclaimed-series":
+      Object.assign(params, { sort_by: "vote_average.desc", "vote_average.gte": 7, "vote_count.gte": 250 });
+      break;
+    case "new-and-upcoming-movies":
+      Object.assign(params, { "primary_release_date.gte": recent, "primary_release_date.lte": future, sort_by: "popularity.desc" });
+      break;
+    case "new-and-returning-series":
+      Object.assign(params, { "first_air_date.gte": recent, "first_air_date.lte": future, with_status: "0|1|2", sort_by: "first_air_date.desc" });
+      break;
+    case "international-cinema":
+    case "international-series":
+      Object.assign(params, { without_original_language: "en", sort_by: "popularity.desc" });
+      break;
+    case "limited-series":
+      Object.assign(params, { with_type: 2, sort_by: "popularity.desc" });
+      break;
+    case "documentaries":
+    case "documentary-series":
+      Object.assign(params, { with_genres: 99, sort_by: "popularity.desc" });
+      break;
+    case "family-movies":
+    case "family-series":
+      Object.assign(params, { with_genres: 10751, sort_by: "popularity.desc" });
+      break;
+    case "independent-and-festival-picks":
+      Object.assign(params, { with_keywords: "9673|10183|180547", sort_by: "popularity.desc" });
+      break;
+    default:
+      return null;
+  }
+  if (filter.genreId && !params.with_genres) params.with_genres = Number(filter.genreId);
+  if (filter.language) params.with_original_language = filter.language;
+  if (filter.year) {
+    params[kind === "movie" ? "primary_release_year" : "first_air_date_year"] = Number(filter.year);
+  }
+  return { endpoint, params };
+}
+
+export async function directNuvioSlice({ client, tmdb, id, type, genre = null, skip = 0, now = new Date() }) {
+  if (!client || !tmdb || !NUVIO_CATALOGS.some((c) => c.id === id)) {
+    const empty = [];
+    empty.provisional = true;
+    return empty;
+  }
+  const def = NUVIO_CATALOGS.find((c) => c.id === id);
+  const option = genre ? (await import("./config.js")).discoverOptions(id).find((o) => o.label === genre) : null;
+  if (genre && !option) return [];
+  const filter = option?.filter || {};
+  const page = Math.floor(Math.max(0, Number(skip) || 0) / DIRECT_CATALOG_PAGE_SIZE) + 1;
+  const request = nuvioRequest(id, type, now, page, filter);
+  if (!request) return [];
+  const body = await tmdb.get(request.endpoint, request.params).catch(() => null);
+  if (!body || !Array.isArray(body.results)) {
+    const empty = [];
+    empty.provisional = true;
+    return empty;
+  }
+  let hits = body.results;
+  if (filter.genreId) hits = hits.filter((h) => Array.isArray(h.genre_ids) && h.genre_ids.includes(Number(filter.genreId)));
+  if (filter.language) hits = hits.filter((h) => String(h.original_language || "") === String(filter.language));
+  if (filter.year) hits = hits.filter((h) => dateYear(h.release_date || h.first_air_date) === Number(filter.year));
+  const matches = await bridgeTmdbHits(client, type, hits, DIRECT_CATALOG_PAGE_SIZE);
+  const out = hits.map((hit) => liveRaw(matches.get(Number(hit.id)), hit, type)).filter(Boolean).slice(0, DIRECT_CATALOG_PAGE_SIZE);
+  if (!out.length) out.provisional = true;
+  return out;
 }
