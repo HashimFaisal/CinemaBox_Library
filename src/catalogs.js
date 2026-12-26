@@ -171,20 +171,20 @@ async function directWorldSlice(client, def, skip, ctx) {
   const cards = new Map();
   const seen = new Set();
   let complete = true;
-  let totalPages = 20;
-  for (let page = 1; page <= Math.min(20, totalPages) && found.length < target; page++) {
+  let totalPages = 18;
+  for (let page = 1; page <= Math.min(18, totalPages) && found.length < target; page++) {
     const body = await client.search({
       type: upstreamType(def.type),
       categoryId: WORLD_CATEGORY[def.type],
       page,
-      pageSize: 50,
+      pageSize: DIRECT_CATALOG_PAGE_SIZE,
     }).catch(() => null);
     const items = resultsOf(body).filter(ofType(def.type));
     if (!body || !Array.isArray(body.results)) {
       complete = false;
       break;
     }
-    totalPages = Math.min(20, Math.max(1, Number(body?.pagination?.total_pages) || (items.length < 50 ? page : 20)));
+    totalPages = Math.min(18, Math.max(1, Number(body?.pagination?.total_pages) || (items.length < DIRECT_CATALOG_PAGE_SIZE ? page : 18)));
     const got = await cardsFor(client, items, ctx);
     if (!got.complete) complete = false;
     for (const [id, card] of got.cards) cards.set(Number(id), card);
@@ -198,7 +198,7 @@ async function directWorldSlice(client, def, skip, ctx) {
       if (worldSectionOf(def.type, genres) === key) found.push(item);
       if (found.length >= target) break;
     }
-    if (items.length < 50) break;
+    if (items.length < DIRECT_CATALOG_PAGE_SIZE) break;
   }
   const raw = found.slice(Math.max(0, Number(skip) || 0), target);
   return { raw, cards, complete: complete && raw.length > 0 };
