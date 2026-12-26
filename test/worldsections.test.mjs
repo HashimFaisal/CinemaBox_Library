@@ -68,6 +68,7 @@ test("direct world shelves request enough upstream results for Nuvio's 50-card p
   assert.equal(got.raw.length, 50);
   assert.deepEqual(got.raw.map((item) => item.id), Array.from({ length: 50 }, (_, i) => i + 51));
   assert.ok(calls.length > 1);
-  assert.ok(calls.every((params) => params.pageSize === 2000));
+  assert.ok(calls.every((params) => params.pageSize === 500));
   assert.ok(calls.every((params) => params.page === 1));
+  assert.ok(calls.every((params) => params.sort === "release_date"));
 });
