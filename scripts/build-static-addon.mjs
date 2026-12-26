@@ -193,7 +193,9 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
         lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
         if (attempt < 2) {
           const delay = body.metas.length === 0
-            ? Math.max(CACHE.catalogEmptyRetry, CACHE.catalogPartial) * 1000
+            // Wait just beyond this response's shared-cache lifetime. Empty
+            // partial pages at later offsets now use catalogEmptyRetry too.
+            ? Math.max(CACHE.catalogEmptyRetry, sharedAge + 1) * 1000
             : 1500 * (attempt + 1);
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
