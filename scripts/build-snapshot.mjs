@@ -97,7 +97,7 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
   const generatedAt = now.toISOString();
   const sections = home.sections.map(sectionSnapshot);
   const core = { schema: 1, generatedAt, source: "CinemaBox API", sections };
-  const version = digest(core).slice(0, 20);
+  const version = digest({ schema: 1, sections }).slice(0, 20);
   const current = { ...core, version };
   const delta = createDelta(previous, current);
 
@@ -118,8 +118,16 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
     source: "CinemaBox API", sectionCount: sections.length,
     files: { current: "current.json", delta: "delta.json" }, sections: sectionIndex,
   });
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.renameSync(stage, outDir);
+  const backup = `${outDir}.previous-${process.pid}`;
+  fs.rmSync(backup, { recursive: true, force: true });
+  if (fs.existsSync(outDir)) fs.renameSync(outDir, backup);
+  try {
+    fs.renameSync(stage, outDir);
+    fs.rmSync(backup, { recursive: true, force: true });
+  } catch (error) {
+    if (fs.existsSync(backup) && !fs.existsSync(outDir)) fs.renameSync(backup, outDir);
+    throw error;
+  }
   return { version, previousVersion: previous?.version || null, sectionCount: sections.length,
     itemCount: sections.reduce((n, s) => n + s.data.length, 0),
     changedSections: delta.upsert.length, removedSections: delta.removed.length, outDir };
