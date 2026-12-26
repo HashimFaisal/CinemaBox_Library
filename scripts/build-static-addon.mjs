@@ -157,92 +157,92 @@ async function addonJson(addon, env, route) {
 }
 
 async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
-  // CinemaBox can shift a live listing while pages are being read. If a later
-  // page overlaps an earlier one, discard the whole read and restart from page
-  // zero; never publish a mixture of two pagination states.
-  for (let snapshotAttempt = 0; snapshotAttempt < 3; snapshotAttempt++) {
-    const seen = new Set();
-    const pages = [];
-    const pendingWrites = [];
-    let skip = 0;
-    let duplicate = null;
+  // CinemaBox offset pagination is not a snapshot: new titles can shift later
+  // pages while a long export is running. Collect source pages, deduplicate by
+  // stable addon id, then repack the unique sequence into fixed Nuvio pages.
+  // This prevents a moving upstream list from making the entire export fail or
+  // exposing duplicate cards between static pages.
+  const seen = new Set();
+  const metas = [];
+  let skip = 0;
+  let sourcePages = 0;
+  let duplicateCount = 0;
 
-    for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
-      const route = catalogRoute(plan, skip);
-      let body = null;
-      let sharedAge = 0;
-      let lastError = null;
-      // The direct API path can return a short prefix when one card detail is
-      // temporarily unavailable. Nuvio advances skip by the number actually
-      // returned, so continue from that prefix rather than treating it as EOF.
-      // Empty partial pages are retried briefly; a persistently empty partial
-      // page is a hard failure and is never published as a valid end-of-list.
-      for (let attempt = 0; attempt < 3; attempt++) {
-        let result;
-        try {
-          result = await addonJson(addon, env, route);
-        } catch (error) {
-          lastError = error;
-          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
-          continue;
-        }
-        body = result.body;
-        if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
-        sharedAge = sharedMaxAge(result.response);
-        if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
-        lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
-        if (attempt < 2) {
-          const delay = body.metas.length === 0
-            // Wait just beyond this response's shared-cache lifetime. Empty
-            // partial pages at later offsets now use catalogEmptyRetry too.
-            ? Math.max(CACHE.catalogEmptyRetry, sharedAge + 1) * 1000
-            : 1500 * (attempt + 1);
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-      }
-      if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
-          (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
-        throw lastError || new Error(`${route}: incomplete catalog page`);
-      }
-      if (body.metas.length > plan.pageSize) {
-        throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
-      }
-      for (const meta of body.metas) {
-        if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
-          throw new Error(`${route}: malformed catalog item`);
-        }
-        if (seen.has(meta.id)) {
-          duplicate = { route, id: meta.id };
-          break;
-        }
-        seen.add(meta.id);
-      }
-      if (duplicate) break;
+  for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
+    const route = catalogRoute(plan, skip);
+    let body = null;
+    let sharedAge = 0;
+    let lastError = null;
 
-      pendingWrites.push({ route, body: { metas: body.metas } });
-      pages.push({ route: route.startsWith("/") ? route.slice(1) : route, count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
-      const partial = sharedAge < CACHE.catalogLinking;
-      if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
-      if (!plan.paged || body.metas.length === 0) break;
-      if (!partial && body.metas.length < plan.pageSize) break;
-      if (body.metas.length === 0) throw new Error(`${route}: empty partial page cannot advance pagination`);
-      skip += body.metas.length;
-      if (page === maxPages - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${maxPages}`);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let result;
+      try {
+        result = await addonJson(addon, env, route);
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        continue;
+      }
+      body = result.body;
+      if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
+      sharedAge = sharedMaxAge(result.response);
+      if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
+      lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
+      if (attempt < 2) {
+        const delay = body.metas.length === 0
+          ? Math.max(CACHE.catalogEmptyRetry, sharedAge + 1) * 1000
+          : 1500 * (attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
 
-    if (duplicate) {
-      if (snapshotAttempt === 2) {
-        throw new Error(`${duplicate.route}: duplicate item ${duplicate.id} persisted after 3 full catalog reads; refusing inconsistent snapshot`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 5000 * (snapshotAttempt + 1)));
-      continue;
+    if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
+        (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
+      throw lastError || new Error(`${route}: incomplete catalog page`);
+    }
+    if (body.metas.length > plan.pageSize) {
+      throw new Error(`${route}: returned ${body.metas.length} items, exceeding page size ${plan.pageSize}`);
     }
 
-    // Commit page files only after the complete catalog has passed validation.
-    for (const item of pendingWrites) writeRoute(root, item.route, item.body, routeRecords);
-    return { plan, pages, ids: [...seen] };
+    for (const meta of body.metas) {
+      if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
+        throw new Error(`${route}: malformed catalog item`);
+      }
+      if (seen.has(meta.id)) {
+        duplicateCount++;
+        continue;
+      }
+      seen.add(meta.id);
+      metas.push(meta);
+    }
+
+    sourcePages++;
+    const partial = sharedAge < CACHE.catalogLinking;
+    if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
+    if (!plan.paged || body.metas.length === 0) break;
+    if (!partial && body.metas.length < plan.pageSize) break;
+    if (body.metas.length === 0) throw new Error(`${route}: empty partial page cannot advance pagination`);
+    // Advance by the source response length, not by the deduplicated count:
+    // skip is an upstream offset, while metas is our cleaned snapshot.
+    skip += body.metas.length;
+    if (page === maxPages - 1) throw new Error(`${plan.type}/${plan.id}: exceeded MAX_PAGES=${maxPages}`);
   }
-  throw new Error(`${plan.type}/${plan.id}: unable to obtain a consistent catalog snapshot`);
+
+  if (!metas.length) throw new Error(`${plan.type}/${plan.id}: catalog contains no valid titles`);
+  const pages = [];
+  const outputPageSize = plan.pageSize;
+  for (let offset = 0; offset < metas.length; offset += outputPageSize) {
+    const route = catalogRoute(plan, plan.paged ? offset : 0);
+    const pageMetas = metas.slice(offset, offset + outputPageSize);
+    writeRoute(root, route, { metas: pageMetas }, routeRecords);
+    pages.push({ route: route.startsWith("/") ? route.slice(1) : route, count: pageMetas.length, partial: false });
+    if (!plan.paged) break;
+  }
+
+  if (duplicateCount) {
+    console.warn(`[${plan.type}/${plan.id}] removed ${duplicateCount} repeated items across ${sourcePages} live API pages; retained ${metas.length} unique titles`);
+  }
+  return { plan, pages, ids: metas.map((meta) => meta.id), sourcePages, duplicateCount };
 }
 
 function previousIndex(outDir) {
