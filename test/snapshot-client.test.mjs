@@ -5,14 +5,23 @@ import { loadSnapshot, snapshotStorageKey } from "../src/snapshot-client.js";
 const first = { schema: 1, version: "v1", generatedAt: "a", sections: [
   { id: 1, title: "A", data: [{ id: 1 }] },
   { id: 2, title: "B", data: [] },
+], catalogs: [
+  { id: "cat-a", type: "movie", name: "A", sectionId: 1, itemCount: 1, metas: [{ id: "cbx_1", type: "movie", name: "One" }] },
+  { id: "cat-b", type: "series", name: "B", sectionId: 2, itemCount: 0, metas: [] },
 ] };
 const manifest = { schema: 1, version: "v2", previousVersion: "v1", generatedAt: "b",
-  sectionCount: 2, sections: [{ id: 1 }, { id: 3 }] };
+  sectionCount: 2, sections: [{ id: 1 }, { id: 3 }],
+  catalogCount: 2, catalogs: [{ id: "cat-a" }, { id: "cat-c" }] };
 const delta = { schema: 1, from: "v1", to: "v2",
-  upsert: [{ id: 3, title: "C", data: [{ id: 9 }] }], removed: [2] };
+  upsert: [{ id: 3, title: "C", data: [{ id: 9 }] }], removed: [2],
+  catalogUpsert: [{ id: "cat-c", type: "movie", name: "C", sectionId: 3, itemCount: 1, metas: [{ id: "cbx_9", type: "movie", name: "Nine" }] }],
+  catalogRemoved: ["cat-b"] };
 const current = { schema: 1, version: "v2", generatedAt: "b", source: "CinemaBox API", sections: [
   { id: 1, title: "A", data: [{ id: 1 }] },
   { id: 3, title: "C", data: [{ id: 9 }] },
+], catalogs: [
+  { id: "cat-a", type: "movie", name: "A", sectionId: 1, itemCount: 1, metas: [{ id: "cbx_1", type: "movie", name: "One" }] },
+  { id: "cat-c", type: "movie", name: "C", sectionId: 3, itemCount: 1, metas: [{ id: "cbx_9", type: "movie", name: "Nine" }] },
 ] };
 
 function harness(files, initial = first) {
@@ -56,7 +65,7 @@ test("rejects invalid storage configuration", async () => {
 });
 
 test("rejects duplicate ids in a manifest delta and falls back to current snapshot", async () => {
-  const duplicateManifest = { ...manifest, sections: [{ id: 1 }, { id: 1 }] };
+  const duplicateManifest = { ...manifest, catalogs: [{ id: "cat-a" }, { id: "cat-a" }] };
   const h = harness({ "manifest.json": duplicateManifest, "delta.json": delta, "current.json": current });
   const result = await loadSnapshot({ baseUrl: "https://static.test", storage: h.storage, fetchImpl: h.fetchImpl });
   assert.deepEqual(result, current);
