@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+// Build a shared, immutable-ish snapshot directly from CinemaBox API.
+// No Worker, D1, R2, KV, deployed addon, or private backend is involved.
+// The snapshot contains the API home payload (all home shelves + first-page
+// cards). Extra pages and title details remain lazy/on-demand in the consumer.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT = path.resolve(process.env.CBX_SNAPSHOT_OUT || path.join(ROOT, "public", "snapshot"));
+const BASES = (process.env.CBX_API_BASES || "https://pucinema.albox.co/api/v4,https://cinema.albox.co/api/v4")
+  .split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+const TIMEOUT_MS = Number(process.env.CBX_SNAPSHOT_TIMEOUT_MS || 15000);
+const MAX_ATTEMPTS = Number(process.env.CBX_SNAPSHOT_ATTEMPTS || 2);
+
+const stable = (v) => {
+  if (Array.isArray(v)) return v.map(stable);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])]));
+  return v;
+};
+const json = (v) => JSON.stringify(stable(v));
+const digest = (v) => crypto.createHash("sha256").update(json(v)).digest("hex");
+
+export async function fetchJson(pathname, { fetchImpl = fetch, bases = BASES, timeoutMs = TIMEOUT_MS, attempts = MAX_ATTEMPTS } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    for (const base of bases) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchImpl(`${base}/${pathname.replace(/^\/+/, "")}`, {
+          headers: { Accept: "application/json", "Accept-Language": "ar", "User-Agent": "CinemaBox-Library-Snapshot/1.0" },
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status} from ${base}`);
+        const data = await res.json();
+        if (!data || typeof data !== "object") throw new Error("CinemaBox returned a non-object JSON response");
+        return data;
+      } catch (error) {
+        lastError = error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  throw new Error(`CinemaBox API request failed for ${pathname}: ${lastError?.message || "unknown error"}`);
+}
+
+function validHome(home) {
+  return home && Array.isArray(home.sections) && home.sections.length > 0
+    && home.sections.every((s) => Number.isInteger(Number(s.id)) && typeof s.title === "string" && Array.isArray(s.data));
+}
+
+function sectionSnapshot(section) {
+  return {
+    id: Number(section.id),
+    title: section.title,
+    section_type: section.section_type || "normalPoster",
+    data: Array.isArray(section.data) ? section.data : [],
+    ...(section.linker ? { linker: section.linker } : {}),
+    ...(section.style ? { style: section.style } : {}),
+  };
+}
+
+export function createDelta(previous, current) {
+  const before = new Map((previous?.sections || []).map((s) => [String(s.id), s]));
+  const after = new Map((current?.sections || []).map((s) => [String(s.id), s]));
+  const upsert = [];
+  const removed = [];
+  for (const [id, section] of after) {
+    if (!before.has(id) || digest(before.get(id)) !== digest(section)) upsert.push(section);
+  }
+  for (const id of before.keys()) if (!after.has(id)) removed.push(Number(id));
+  return {
+    schema: 1,
+    from: previous?.version || null,
+    to: current.version,
+    generatedAt: current.generatedAt,
+    upsert,
+    removed,
+  };
+}
+
+function writeAtomic(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(value)}\n`);
+  fs.renameSync(tmp, file);
+}
+
+export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = new Date(), outDir = OUT, bases = BASES } = {}) {
+  const home = await fetchJson("home", { fetchImpl, bases });
+  if (!validHome(home)) throw new Error("CinemaBox home response is incomplete; previous snapshot will be preserved");
+
+  const generatedAt = now.toISOString();
+  const sections = home.sections.map(sectionSnapshot);
+  const core = { schema: 1, generatedAt, source: "CinemaBox API", sections };
+  const version = digest(core).slice(0, 20);
+  const current = { ...core, version };
+  const delta = createDelta(previous, current);
+
+  // Build in a staging directory and only replace current after all validation.
+  const stage = `${outDir}.staging-${process.pid}`;
+  fs.rmSync(stage, { recursive: true, force: true });
+  fs.mkdirSync(path.join(stage, "sections"), { recursive: true });
+  writeAtomic(path.join(stage, "current.json"), current);
+  writeAtomic(path.join(stage, "delta.json"), delta);
+  const sectionIndex = [];
+  for (const section of sections) {
+    const file = `sections/${section.id}.json`;
+    writeAtomic(path.join(stage, file), { schema: 1, version, generatedAt, ...section });
+    sectionIndex.push({ id: section.id, title: section.title, file, count: section.data.length, hash: digest(section) });
+  }
+  writeAtomic(path.join(stage, "manifest.json"), {
+    schema: 1, version, previousVersion: previous?.version || null, generatedAt,
+    source: "CinemaBox API", sectionCount: sections.length,
+    files: { current: "current.json", delta: "delta.json" }, sections: sectionIndex,
+  });
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.renameSync(stage, outDir);
+  return { version, previousVersion: previous?.version || null, sectionCount: sections.length,
+    itemCount: sections.reduce((n, s) => n + s.data.length, 0),
+    changedSections: delta.upsert.length, removedSections: delta.removed.length, outDir };
+}
+
+async function main() {
+  let previous = null;
+  const previousFile = process.env.CBX_PREVIOUS_SNAPSHOT;
+  if (previousFile && fs.existsSync(previousFile)) {
+    try { previous = JSON.parse(fs.readFileSync(previousFile, "utf8")); } catch { throw new Error("Previous snapshot is invalid JSON; refusing to overwrite it"); }
+  }
+  const report = await buildSnapshot({ previous });
+  console.log(JSON.stringify(report, null, 2));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => { console.error(error.message); process.exitCode = 1; });
+}
