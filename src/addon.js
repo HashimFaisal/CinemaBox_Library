@@ -132,11 +132,17 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
   // world and Nuvio shelves map at most 20 TMDB candidates per invocation to
   // CinemaBox titles; the ordinary CinemaBox lists keep their 50-title pages.
   const livePageIds = new Set([
-    ...HOME_CATALOGS.filter((c) => c.kind === "provider").map((c) => c.id),
+    ...HOME_CATALOGS.filter((c) => c.kind === "provider" && !c.world).map((c) => c.id),
     ...NUVIO_CATALOGS.map((c) => c.id),
-    "cbx-browse-streaming", "cbx-browse-movies-world", "cbx-browse-series-world",
+    "cbx-browse-streaming",
   ]);
-  for (const c of catalogs) if (c.extra?.some((e) => e.name === "skip")) c.pageSize = livePageIds.has(c.id) ? 20 : PAGE_SIZE;
+  const worldPageIds = new Set([
+    ...HOME_CATALOGS.filter((c) => c.world).map((c) => c.id),
+    "cbx-browse-movies-world", "cbx-browse-series-world",
+  ]);
+  for (const c of catalogs) if (c.extra?.some((e) => e.name === "skip")) {
+    c.pageSize = worldPageIds.has(c.id) ? 50 : livePageIds.has(c.id) ? 20 : PAGE_SIZE;
+  }
 
   const manifest = {
     id: "tv.hashimfaisal.cinemabox.library",
