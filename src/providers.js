@@ -158,6 +158,7 @@ async function liveProviderIds(tmdb, key, kind, preferredRegion) {
       providerLookupCache.set(cacheKey, pending);
     }
     const found = await pending;
+    if (!found) providerLookupCache.delete(cacheKey);
     const ids = found?.[key];
     if (ids?.length) return { ids, region };
   }
