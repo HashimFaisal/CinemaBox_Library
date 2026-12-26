@@ -1003,7 +1003,7 @@ test("direct Nuvio shelves apply genre filters and map only exact CinemaBox matc
     },
   };
   const rows = await directNuvioSlice({ client, tmdb, id: "trending-movies", type: "movie", genre: "Action" });
-  assert.equal(requested.path, "trending/movie/week");
+  assert.equal(requested.path, "discover/movie");
   assert.deepEqual(rows.map((x) => x.title), ["Action Match"]);
   assert.equal(rows[0].id, 8201);
 });
