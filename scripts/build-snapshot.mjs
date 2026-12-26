@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { buildSnapshotCatalogs } from "../src/snapshot-catalogs.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.resolve(process.env.CBX_SNAPSHOT_OUT || path.join(ROOT, "public", "snapshot"));
@@ -107,13 +108,26 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
   const version = digest({ schema: 1, sections }).slice(0, 20);
   const current = { ...core, version };
   const delta = createDelta(previous, current);
+  const catalogSnapshot = buildSnapshotCatalogs(current);
 
   // Build in a staging directory and only replace current after all validation.
   const stage = `${outDir}.staging-${process.pid}`;
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(path.join(stage, "sections"), { recursive: true });
+  fs.mkdirSync(path.join(stage, "catalogs"), { recursive: true });
   writeAtomic(path.join(stage, "current.json"), current);
   writeAtomic(path.join(stage, "delta.json"), delta);
+  writeAtomic(path.join(stage, "catalogs.json"), {
+    schema: 1, version, generatedAt, source: "CinemaBox API",
+    catalogCount: catalogSnapshot.catalogCount,
+    catalogs: catalogSnapshot.catalogs.map(({ metas, ...catalog }) => catalog),
+  });
+  for (const catalog of catalogSnapshot.catalogs) {
+    writeAtomic(path.join(stage, "catalogs", `${catalog.id}.json`), {
+      schema: 1, version, generatedAt, id: catalog.id, type: catalog.type,
+      name: catalog.name, sectionId: catalog.sectionId, metas: catalog.metas,
+    });
+  }
   const sectionIndex = [];
   for (const section of sections) {
     const file = `sections/${section.id}.json`;
@@ -123,7 +137,7 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
   writeAtomic(path.join(stage, "manifest.json"), {
     schema: 1, version, previousVersion: previous?.version || null, generatedAt,
     source: "CinemaBox API", sectionCount: sections.length,
-    files: { current: "current.json", delta: "delta.json" }, sections: sectionIndex,
+    files: { current: "current.json", delta: "delta.json", catalogs: "catalogs.json" }, sections: sectionIndex,
   });
   const backup = `${outDir}.previous-${process.pid}`;
   fs.rmSync(backup, { recursive: true, force: true });
@@ -137,7 +151,7 @@ export async function buildSnapshot({ fetchImpl = fetch, previous = null, now = 
   }
   return { version, previousVersion: previous?.version || null, sectionCount: sections.length,
     itemCount: sections.reduce((n, s) => n + s.data.length, 0),
-    changedSections: delta.upsert.length, removedSections: delta.removed.length, outDir };
+    changedSections: delta.upsert.length, removedSections: delta.removed.length, catalogCount: catalogSnapshot.catalogCount, outDir };
 }
 
 async function main() {
