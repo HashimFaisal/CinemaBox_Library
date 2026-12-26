@@ -9,7 +9,8 @@
     "audit:live": "node scripts/live-audit.mjs",
     "bench:search": "node scripts/search-benchmark.mjs",
     "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
-    "smoke:live": "node scripts/live-smoke.mjs"
+    "smoke:live": "node scripts/live-smoke.mjs",
+    "serve:local": "node scripts/serve-local.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
