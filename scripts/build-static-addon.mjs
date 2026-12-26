@@ -18,6 +18,7 @@ import { CACHE } from "../src/config.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.resolve(process.env.CBX_STATIC_ADDON_OUT || path.join(ROOT, "public", "static-addon"));
 const ORIGIN = "https://cinemabox-static-build.invalid";
+const SITE_ROOT = (process.env.CBX_STATIC_SITE_ROOT || "https://hashimfaisal.github.io/CinemaBox_Library").replace(/\\/+$/, "");
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_STATIC_CONCURRENCY || 3));
 const MAX_PAGES = Math.max(1, Number(process.env.CBX_STATIC_MAX_PAGES || 250));
 const MAX_METAS = Math.max(1, Number(process.env.CBX_STATIC_MAX_METAS || 12000));
