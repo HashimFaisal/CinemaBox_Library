@@ -740,6 +740,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // short-lived memory may be reused while it remains warm.
     const baseStore = fallbackStore || (memory ||= memoryStore());
     const d1 = fixedD1 || null; // injectable only in tests
+    // Without a persistent store, home/list catalogs must query CinemaBox
+    // directly. Building an id-only index in per-isolate memory discards the
+    // titles/images from search results and forces one details request per id.
+    const directCatalog = !fallbackStore && !d1;
     const registry = createRegistry({ d1, store: baseStore });
     const store = recordStore(baseStore, d1);
     const cardStore = d1 ? createCardStore(d1) : null;
@@ -1084,7 +1088,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // anime and cartoon titles stay out of the general rows.
         const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
         const exclude = unionExclude(await excludeNow(), exclusive);
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directCatalog });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
