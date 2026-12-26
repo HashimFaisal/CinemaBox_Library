@@ -65,7 +65,7 @@ test("manifest exposes exactly the official 16 Nuvio catalogs in official order"
   assert.equal(popular.extra.find((e) => e.name === "genre").optionsLimit, 1);
   for (const row of rows) {
     assert.equal(row.extra.some((e) => e.isRequired === true), false, row.id);
-    assert.equal(row.pageSize, 50, row.id);
+    assert.equal(row.pageSize, 20, row.id);
   }
 });
 
