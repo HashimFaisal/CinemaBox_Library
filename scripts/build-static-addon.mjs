@@ -173,7 +173,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       }
       body = result.body;
       if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
-      sharedAge = Number(/s-maxage=(\\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
+      sharedAge = Number(/s-maxage=(\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
       if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
       lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
