@@ -6,7 +6,7 @@ import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.16";
+export const ADDON_VERSION = "3.47.17";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
@@ -14,7 +14,7 @@ export const ADDON_VERSION = "3.47.16";
 // status page keeps every cached page, so a deploy no longer rebuilds the
 // whole library (each rebuild costs Worker requests from the daily quota).
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
-export const DATA_VERSION = "3.26.0";
+export const DATA_VERSION = "3.27.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
 // bumping it rebuilds series pages as they are opened, catalogs and movie
 // pages keep their cached copies.
