@@ -38,7 +38,7 @@ test("partial catalog prefixes continue at Nuvio's returned-item skip offset", a
       if (pathname === "/catalog/movie/films/skip=3.json") {
         return Response.json({ metas: [] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
       }
-      const match = /^\\/meta\\/movie\\/(cbx_\\d+)\\.json$/.exec(pathname);
+      const match = /^\/meta\/movie\/(cbx_\d+)\.json$/.exec(pathname);
       if (match) {
         const meta = metas.find((item) => item.id === match[1]);
         return meta ? Response.json({ meta }, { headers: { "Cache-Control": "public, s-maxage=3600" } }) : new Response("not found", { status: 404 });
