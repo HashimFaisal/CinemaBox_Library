@@ -1,3 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildStaticAddon } from "../scripts/build-static-addon.mjs";
+
+const manifest = {
+  id: "tv.hashimfaisal.cinemabox.library",
+  version: "3.47.24",
+  name: "CinemaBox Library",
+  description: "CinemaBox Library",
+  types: ["movie", "series"],
+  resources: ["catalog", { name: "meta", types: ["movie", "series"] }],
+  catalogs: [{ type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }] }],
+};
+
 test("partial catalog prefixes continue at Nuvio's returned-item skip offset", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-prefix-"));
   const outDir = path.join(dir, "static-addon");
@@ -11,10 +28,7 @@ test("partial catalog prefixes continue at Nuvio's returned-item skip offset", a
     async handle(request) {
       const pathname = new URL(request.url).pathname;
       requests.push(pathname);
-      if (pathname === "/manifest.json") return Response.json({
-        ...sourceManifest,
-        catalogs: [{ type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }] }],
-      });
+      if (pathname === "/manifest.json") return Response.json(manifest);
       if (pathname === "/catalog/movie/films.json") {
         return Response.json({ metas: metas.slice(0, 1) }, { headers: { "Cache-Control": "public, s-maxage=120" } });
       }
@@ -24,7 +38,7 @@ test("partial catalog prefixes continue at Nuvio's returned-item skip offset", a
       if (pathname === "/catalog/movie/films/skip=3.json") {
         return Response.json({ metas: [] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
       }
-      const match = /^\/meta\/movie\/(cbx_\d+)\.json$/.exec(pathname);
+      const match = /^\\/meta\\/movie\\/(cbx_\\d+)\\.json$/.exec(pathname);
       if (match) {
         const meta = metas.find((item) => item.id === match[1]);
         return meta ? Response.json({ meta }, { headers: { "Cache-Control": "public, s-maxage=3600" } }) : new Response("not found", { status: 404 });
