@@ -9,6 +9,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -18,6 +19,25 @@ jobs:
         run: npm run check
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
+      - name: Build static addon from live CinemaBox API (draft branch only)
+        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        timeout-minutes: 350
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          CBX_STATIC_CONCURRENCY: "2"
+          CBX_STATIC_MAX_PAGES: "250"
+          CBX_STATIC_MAX_METAS: "12000"
+        run: npm run static:addon:build
+      - name: Upload generated static addon for inspection (no deployment)
+        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemabox-static-addon-draft
+          path: public/static-addon/
+          if-no-files-found: error
+          retention-days: 7
       - name: Live audit against the CinemaBox API (informational)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
