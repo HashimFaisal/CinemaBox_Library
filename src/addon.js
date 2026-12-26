@@ -1,15 +1,13 @@
 // HTTP layer implementing the Stremio/Nuvio addon protocol.
 
-import { useAssets } from "./searchdata.js";
-import { imdbDatasetRating, useRatingAssets } from "./imdbdata.js";
+import { imdbDatasetRating } from "./imdbdata.js";
 import { SIMILAR_CATALOGS } from "./similar.js";
 import { fallbackMeta, UPSTREAM_SLOW } from "./fallback.js";
 import { applyFranchise, FRANCHISE, franchiseOf, presentMeta } from "./extras.js";
 import { addTmdbSeasons, addUpcomingEpisodes, applySeasons } from "./enrich-meta.js";
 import { listCatalogId } from "./tmdblists.js";
 import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
-import { useProviderAssets } from "./providers.js";
-import { animeFillers, applyFillers, useAnimeAssets } from "./anime.js";
+import { animeFillers, applyFillers } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { genreEmpty } from "./emptygenres.js";
@@ -748,11 +746,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
-    // Static library data (sound-alike search, filled years): searchdata.js.
-    useAssets(env?.ASSETS);
-    useRatingAssets(env?.ASSETS);
-    useProviderAssets(env?.ASSETS);
-    useAnimeAssets(env?.ASSETS);
+    // Supplemental static datasets are disabled: catalogue and details come from live APIs.
     const url = new URL(request.url);
     // Raw (still encoded) segments; strip an optional leading configuration-free prefix.
     let parts = url.pathname.split("/").filter(Boolean);
