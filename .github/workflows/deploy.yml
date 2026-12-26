@@ -83,64 +83,6 @@ jobs:
           else
             echo "Fail-open is already disabled in production and preview."
           fi
-      - name: Bind KV store (optional)
-        continue-on-error: true
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          # Remembers cast lists and discovered seasons across data centers.
-          # Without it the addon falls back to the edge cache.
-          find_id() {
-            npx wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="cinemabox-library-data"||x.title.endsWith("-cinemabox-library-data"));process.stdout.write(n?n.id:"")}catch{}})'
-          }
-          ID=$(find_id)
-          if [ -z "$ID" ]; then npx wrangler kv namespace create cinemabox-library-data || true; ID=$(find_id); fi
-          if grep -q 'binding = "CBX_DATA"' wrangler.toml; then
-            echo "KV namespace bound (wrangler.toml)"
-          elif [ -n "$ID" ]; then
-            printf '\n[[kv_namespaces]]\nbinding = "CBX_DATA"\nid = "%s"\n' "$ID" >> wrangler.toml
-            echo "KV namespace bound"
-          else
-            echo "KV namespace not available; using edge cache"
-          fi
-      - name: Bind identity registry D1 (optional)
-        continue-on-error: true
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CBX_ADMIN_TOKEN: ${{ secrets.CBX_ADMIN_TOKEN }}
-          CI: "true"
-        run: |
-          # Identity registry (src/registry.js): one transactional row per title
-          # with its verified IMDb/TMDB link. Needs "D1: Edit" on the API token.
-          # Without it the addon keeps the KV identity keys (unchanged behavior).
-          find_db() {
-            npx wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);const n=a.find(x=>x.name==="cinemabox-library-ids");process.stdout.write(n?(n.uuid||n.id||""):"")}catch{}})'
-          }
-          DB=$(find_db)
-          if [ -z "$DB" ]; then npx wrangler d1 create cinemabox-library-ids || true; DB=$(find_db); fi
-          if [ -z "$DB" ]; then echo "D1 not available; identity stays in KV"; exit 0; fi
-          cp wrangler.toml /tmp/wrangler.before-d1.toml
-          # Declared in wrangler.toml (the schema is in place since 0001-0009).
-          if ! grep -q 'binding = "CBX_IDS"' wrangler.toml; then
-            printf '\n[[d1_databases]]\nbinding = "CBX_IDS"\ndatabase_name = "cinemabox-library-ids"\ndatabase_id = "%s"\nmigrations_dir = "migrations"\n' "$DB" >> wrangler.toml
-          fi
-          if npx wrangler d1 migrations apply cinemabox-library-ids --remote; then
-            echo "D1 identity registry bound"
-            if [ -n "$CBX_ADMIN_TOKEN" ]; then printf '%s' "$CBX_ADMIN_TOKEN" | npx wrangler pages secret put CBX_ADMIN_TOKEN --project-name cinemabox-library; fi
-          else
-            # A failed apply is almost always the free daily read limit (code
-            # 7500): the schema is already in place, so the binding stays and
-            # D1 answers again after 00:00 UTC without a new deploy. Only a
-            # database never declared in wrangler.toml is dropped.
-            if grep -q 'f1dd449f-4573-439a-be68-e9cce24f3994' /tmp/wrangler.before-d1.toml; then
-              echo "D1 migrations failed; binding kept (schema already applied)"
-            else
-              cp /tmp/wrangler.before-d1.toml wrangler.toml
-              echo "D1 migrations failed; identity stays in KV"
-            fi
-          fi
       - name: Metadata keys (optional)
         continue-on-error: true
         env:
@@ -192,72 +134,6 @@ jobs:
         run: node scripts/build-ratings.mjs
       # Streaming-service rows (scripts/build-providers.mjs, src/providers.js):
       # TMDB watch providers matched to the D1 registry, once a day.
-      - name: Restore streaming rows
-        id: pvcache
-        uses: actions/cache@v4
-        with:
-          path: public/pv
-          key: streaming-rows-v1-${{ hashFiles('scripts/build-providers.mjs', 'src/providers.js') }}-${{ steps.day.outputs.day }}
-          restore-keys: streaming-rows-v1-
-      - name: Streaming rows (once a day)
-        if: steps.pvcache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/build-providers.mjs
-      # Official Nuvio catalog sections (TMDB discovery matched to verified CinemaBox IDs).
-      - name: Restore Nuvio catalog data
-        id: nvcache
-        uses: actions/cache/restore@v4
-        with:
-          path: public/pv/nuvio
-          key: nuvio-catalogs-v3-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-${{ github.run_id }}
-          restore-keys: nuvio-catalogs-v3-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-
-      - name: Check Nuvio catalog cache freshness
-        id: nvcachefresh
-        env:
-          BUILD_DAY: ${{ steps.day.outputs.day }}
-        run: |
-          cached_day="$(node -e "const fs=require('node:fs');const p='public/pv/nuvio/info.json';if(!fs.existsSync(p))process.exit(0);const v=JSON.parse(fs.readFileSync(p,'utf8'));process.stdout.write(String(v.built||'').slice(0,10));")"
-          cached_version="$(node -e "const fs=require('node:fs');const p='public/pv/nuvio/info.json';if(!fs.existsSync(p))process.exit(0);const v=JSON.parse(fs.readFileSync(p,'utf8'));process.stdout.write(String(v.version||''));")"
-          current_version="$(node --input-type=module -e "import { DATA_VERSION } from './src/config.js'; process.stdout.write(DATA_VERSION)")"
-          if [ "$cached_day" = "$BUILD_DAY" ] && [ "$cached_version" = "$current_version" ]; then
-            echo "fresh=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "fresh=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Build Nuvio catalog sections (once a day, or after registry backfill)
-        if: github.event_name == 'push' || inputs.force_nuvio == true || steps.nvcachefresh.outputs.fresh != 'true'
-        timeout-minutes: 30
-        env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        id: nvbuild
-        continue-on-error: true
-        run: node scripts/build-nuvio-catalogs.mjs
-      # A failed build (D1 daily read limit, TMDB outage): the last saved Nuvio
-      # data is deployed instead of stopping the whole deploy; without any saved
-      # data the deploy still stops (no empty Nuvio rows).
-      - name: Restore last saved Nuvio catalog data after a failed build
-        if: steps.nvbuild.outcome == 'failure'
-        uses: actions/cache/restore@v4
-        with:
-          path: public/pv/nuvio
-          key: nuvio-catalogs-v3-none-${{ github.run_id }}
-          restore-keys: nuvio-catalogs-v3-
-      - name: Require Nuvio catalog data
-        run: test -s public/pv/nuvio/info.json || { echo "No Nuvio catalog data (build failed and nothing saved)"; exit 1; }
-      - name: Save refreshed Nuvio catalog data
-        if: steps.nvbuild.outcome == 'success'
-        uses: actions/cache/save@v4
-        with:
-          path: public/pv/nuvio
-          key: nuvio-catalogs-v3-${{ hashFiles('scripts/build-nuvio-catalogs.mjs', 'src/nuvio-catalogs.js', 'src/config.js') }}-${{ steps.day.outputs.day }}-${{ github.run_id }}
       # World sections (scripts/build-world.mjs, src/worldsections.js): the
       # foreign movies and series, every title on one section, once a day.
       - name: Restore world sections
@@ -272,22 +148,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         run: node scripts/build-world.mjs
-      # Top rated on IMDb (scripts/build-toprated.mjs): one D1 query, every deploy.
-      - name: Top rated rows
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/build-toprated.mjs
-      # "ماذا أشاهد الليلة؟" pool (scripts/build-tonight.mjs): D1 queries, every deploy.
-      - name: Tonight picks
-        continue-on-error: true
-        timeout-minutes: 8
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/build-tonight.mjs
       # Anime ids (scripts/build-anime.mjs, src/anime.js), once a day.
       - name: Restore anime ids
         id: ancache
@@ -360,17 +220,6 @@ jobs:
         env:
           CBX_BASE: ${{ steps.deploy.outputs.url }}
         run: CBX_EXPECT_VERSION="$(node -p "require('./package.json').version")" npm run smoke:live
-      - name: Prepare catalog indexes (global copy in D1)
-        if: github.event_name != 'schedule'
-        continue-on-error: true
-        timeout-minutes: 25
-        env:
-          CBX_BASE: ${{ steps.deploy.outputs.url }}
-        run: |
-          # Every row's index is built (or found) and copied to D1, so the
-          # first visit of a row in any data center does not wait for a build.
-          export CBX_EXPECT_VERSION=$(node -p "require('./package.json').version")
-          node scripts/warm-indexes.mjs
       - name: Refresh static home rows from the new version
         if: github.event_name != 'schedule'
         env:
