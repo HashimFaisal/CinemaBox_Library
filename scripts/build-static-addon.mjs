@@ -163,19 +163,23 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
     // Empty partial pages are retried briefly; a persistently empty partial
     // page is a hard failure and is never published as a valid end-of-list.
     for (let attempt = 0; attempt < 3; attempt++) {
+      let result;
       try {
-        const result = await addonJson(addon, env, route);
-        body = result.body;
-        sharedAge = Number(/s-maxage=(\\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
-        if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
-        if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
-        lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
+        result = await addonJson(addon, env, route);
       } catch (error) {
         lastError = error;
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        continue;
       }
+      body = result.body;
+      if (!Array.isArray(body.metas)) throw new Error(`${route}: response has no metas array`);
+      sharedAge = Number(/s-maxage=(\\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
+      if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
+      lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
-    if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial) {
+    if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
+        (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
       throw lastError || new Error(`${route}: incomplete catalog page`);
     }
     if (body.metas.length > plan.pageSize) {
@@ -190,8 +194,9 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
     }
     writeRoute(root, route, { metas: body.metas }, routeRecords);
     pages.push({ route: route.replace(/^\\/+/, ""), count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
-    if (!plan.paged || body.metas.length === 0) break;
     const partial = sharedAge < CACHE.catalogLinking;
+    if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
+    if (!plan.paged || body.metas.length === 0) break;
     if (!partial && body.metas.length < plan.pageSize) break;
     if (body.metas.length === 0) throw new Error(`${route}: empty partial page cannot advance pagination`);
     skip += body.metas.length;
