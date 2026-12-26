@@ -951,7 +951,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   const { def } = found;
   const hide = exclude && exclude.size ? exclude : null;
   const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
-  const ctx = { fanout, background, registry, posterFetch, tmdb: linking ? tmdb : null, exclude: hide, directCatalog };
+  const ctx = { fanout, background, registry, posterFetch, tmdb: (linking || directCatalog) ? tmdb : null, exclude: hide, directCatalog };
   // A home row with a search: the matching titles of that row (answered and
   // cached like a search).
   const rowSearch = found.kind === "home" && !def.nuvio && String(extra.search || "").trim() !== "";
