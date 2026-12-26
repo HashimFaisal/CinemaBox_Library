@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createDelta, buildSnapshot } from "../scripts/build-snapshot.mjs";
+
+test("delta includes only changed/new sections and removed ids", () => {
+  const previous = { version: "old", sections: [
+    { id: 1, title: "A", data: [{ id: 1 }] },
+    { id: 2, title: "B", data: [] },
+  ] };
+  const current = { version: "new", generatedAt: "2026-12-26T00:00:00.000Z", sections: [
+    { id: 1, title: "A", data: [{ id: 1 }] },
+    { id: 3, title: "C", data: [{ id: 9 }] },
+  ] };
+  const delta = createDelta(previous, current);
+  assert.equal(delta.from, "old");
+  assert.deepEqual(delta.upsert.map((s) => s.id), [3]);
+  assert.deepEqual(delta.removed, [2]);
+});
+
+test("snapshot builder calls home once and writes complete section set", async () => {
+  const calls = [];
+  const home = { sections: [
+    { id: 10, title: "Movies", section_type: "normalPoster", data: [{ id: 99, type: "MOVIE", title: "Example" }] },
+    { id: 11, title: "Series", section_type: "normalPoster", data: [] },
+  ] };
+  const report = await buildSnapshot({
+    outDir: new URL("../.tmp-snapshot-test", import.meta.url).pathname,
+    now: new Date("2026-12-26T00:00:00.000Z"),
+    fetchImpl: async (url) => { calls.push(String(url)); return new Response(JSON.stringify(home), { status: 200 }); },
+    bases: ["https://api.test"],
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(report.sectionCount, 2);
+  assert.equal(report.itemCount, 1);
+  assert.equal(report.changedSections, 2);
+  const fs = await import("node:fs");
+  const manifest = JSON.parse(fs.readFileSync(new URL("../.tmp-snapshot-test/manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.sectionCount, 2);
+  fs.rmSync(new URL("../.tmp-snapshot-test", import.meta.url), { recursive: true, force: true });
+});
+
+test("incomplete home response fails instead of publishing an empty snapshot", async () => {
+  await assert.rejects(() => buildSnapshot({
+    outDir: new URL("../.tmp-snapshot-invalid", import.meta.url).pathname,
+    fetchImpl: async () => new Response(JSON.stringify({ sections: [] }), { status: 200 }),
+    bases: ["https://api.test"],
+  }), /incomplete/);
+});
