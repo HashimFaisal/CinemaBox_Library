@@ -384,7 +384,18 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null, query = "
   if (def.kind === "list") return listSlice(client, store, def.type, def.params, skip, ctx);
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
-  if (def.kind === "provider") return providerSlice(def, skip);
+  if (def.kind === "provider") {
+    // World horror shelves are direct CinemaBox category searches in the
+    // no-storage deployment. Their generated /ws assets are intentionally
+    // absent there, so do not answer with an empty provider row.
+    if (ctx.directCatalog && def.world && def.key?.endsWith("-horror")) {
+      return liveSlice(client, def.type, {
+        categoryId: def.type === "movie" ? 25 : 33,
+        genre: "Horror",
+      }, skip);
+    }
+    return providerSlice(def, skip);
+  }
   if (def.kind === "tonight") return tonightSlice(genreLabel, skip, new Date(), ctx.exclude || null);
   return [];
 }
