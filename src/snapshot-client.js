@@ -5,20 +5,30 @@ const STORAGE_KEY = "cinemabox:snapshot:v1";
 
 const validSnapshot = (value) => {
   if (!value || value.schema !== 1 || typeof value.version !== "string" ||
-      !Array.isArray(value.sections)) return false;
-  const ids = new Set();
-  return value.sections.every((section) => {
+      !Array.isArray(value.sections) || !Array.isArray(value.catalogs)) return false;
+  const sectionIds = new Set();
+  if (!value.sections.every((section) => {
     const id = Number(section?.id);
-    if (!Number.isInteger(id) || id <= 0 || !Array.isArray(section.data) || ids.has(id)) return false;
-    ids.add(id);
+    if (!Number.isInteger(id) || id <= 0 || !Array.isArray(section.data) || sectionIds.has(id)) return false;
+    sectionIds.add(id);
     return true;
+  })) return false;
+  const catalogIds = new Set();
+  return value.catalogs.every((catalog) => {
+    if (!catalog || typeof catalog.id !== "string" ||
+        !["movie", "series"].includes(catalog.type) || !Array.isArray(catalog.metas) ||
+        catalogIds.has(catalog.id)) return false;
+    catalogIds.add(catalog.id);
+    return catalog.metas.every((meta) => meta?.type === catalog.type && typeof meta.id === "string");
   });
 };
 
 function applyDelta(previous, delta, manifest) {
   if (!validSnapshot(previous) || !delta || delta.schema !== 1 ||
       delta.from !== previous.version || delta.to !== manifest.version ||
-      !Array.isArray(delta.upsert) || !Array.isArray(delta.removed)) return null;
+      !Array.isArray(delta.upsert) || !Array.isArray(delta.removed) ||
+      !Array.isArray(delta.catalogUpsert) || !Array.isArray(delta.catalogRemoved) ||
+      !Array.isArray(manifest.catalogs)) return null;
 
   const sections = new Map(previous.sections.map((section) => [String(section.id), section]));
   for (const id of delta.removed) sections.delete(String(id));
@@ -31,12 +41,25 @@ function applyDelta(previous, delta, manifest) {
       new Set(manifestIds).size !== manifestIds.length) return null;
   const ordered = manifestIds.map((id) => sections.get(String(id)));
   if (ordered.length !== manifest.sectionCount || ordered.some((section) => !section)) return null;
+
+  const catalogs = new Map(previous.catalogs.map((catalog) => [catalog.id, catalog]));
+  for (const id of delta.catalogRemoved) catalogs.delete(String(id));
+  for (const catalog of delta.catalogUpsert) {
+    if (!catalog || typeof catalog.id !== "string" ||
+        !["movie", "series"].includes(catalog.type) || !Array.isArray(catalog.metas)) return null;
+    catalogs.set(catalog.id, catalog);
+  }
+  const catalogIds = manifest.catalogs.map((entry) => String(entry?.id || ""));
+  if (catalogIds.some((id) => !id) || new Set(catalogIds).size !== catalogIds.length) return null;
+  const orderedCatalogs = catalogIds.map((id) => catalogs.get(id));
+  if (orderedCatalogs.length !== manifest.catalogCount || orderedCatalogs.some((catalog) => !catalog)) return null;
   return {
     schema: 1,
     version: manifest.version,
     generatedAt: manifest.generatedAt,
     source: "CinemaBox API",
     sections: ordered,
+    catalogs: orderedCatalogs,
   };
 }
 
@@ -56,7 +79,8 @@ export async function loadSnapshot({ baseUrl, storage, fetchImpl = fetch } = {})
   try {
     const manifest = await read("manifest.json");
     if (manifest?.schema !== 1 || typeof manifest.version !== "string" ||
-        !Array.isArray(manifest.sections) || !Number.isInteger(manifest.sectionCount)) {
+        !Array.isArray(manifest.sections) || !Number.isInteger(manifest.sectionCount) ||
+        !Array.isArray(manifest.catalogs) || !Number.isInteger(manifest.catalogCount)) {
       throw new Error("snapshot_manifest_invalid");
     }
     if (validSnapshot(cached) && cached.version === manifest.version) return cached;
@@ -76,7 +100,8 @@ export async function loadSnapshot({ baseUrl, storage, fetchImpl = fetch } = {})
 
     const current = await read("current.json");
     if (!validSnapshot(current) || current.version !== manifest.version ||
-        current.sections.length !== manifest.sectionCount) {
+        current.sections.length !== manifest.sectionCount ||
+        current.catalogs.length !== manifest.catalogCount) {
       throw new Error("snapshot_current_invalid");
     }
     await storage.set(STORAGE_KEY, current);
