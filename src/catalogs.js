@@ -428,6 +428,9 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null, query = "
   if (def.kind === "collection") return collectionSlice(client, def.value, def.type, skip, ctx, def.order);
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
   if (def.kind === "provider") {
+    if (ctx.directCatalog && def.world && def.key?.endsWith("-horror")) {
+      return liveSlice(client, def.type, { categoryId: WORLD_CATEGORY[def.type], genre: "Horror" }, skip);
+    }
     if (ctx.directCatalog && def.world) return directWorldSlice(client, def, skip, ctx);
     if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: def.key, skip, region: ctx.region });
     return providerSlice(def, skip);
