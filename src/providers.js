@@ -235,7 +235,8 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
 function nuvioRequest(id, type, now, page, filter = {}) {
   const kind = NUVIO_KIND(type);
   const recent = new Date(now.getTime() - 240 * 86400e3).toISOString().slice(0, 10);
-  const future = new Date(now.getTime() + 90 * 86400e3).toISOString().slice(0, 10);
+  const seriesRecent = new Date(now.getTime() - 180 * 86400e3).toISOString().slice(0, 10);
+  const future = new Date(now.getTime() + 365 * 86400e3).toISOString().slice(0, 10);
   const params = { page, include_adult: "false" };
   let endpoint = `discover/${kind}`;
   switch (id) {
@@ -256,7 +257,7 @@ function nuvioRequest(id, type, now, page, filter = {}) {
       Object.assign(params, { "primary_release_date.gte": recent, "primary_release_date.lte": future, sort_by: "popularity.desc" });
       break;
     case "new-and-returning-series":
-      Object.assign(params, { "first_air_date.gte": recent, "first_air_date.lte": future, with_status: "0|1|2", sort_by: "first_air_date.desc" });
+      Object.assign(params, { "first_air_date.gte": seriesRecent, "first_air_date.lte": future, with_status: "0|1|2", sort_by: "first_air_date.desc" });
       break;
     case "international-cinema":
     case "international-series":
@@ -279,7 +280,14 @@ function nuvioRequest(id, type, now, page, filter = {}) {
     default:
       return null;
   }
-  if (filter.genreId && !params.with_genres) params.with_genres = Number(filter.genreId);
+  if (filter.genreId && !params.with_genres) {
+    params.with_genres = Number(filter.genreId);
+    if (id === "trending-movies" || id === "trending-series") {
+      endpoint = `discover/${kind}`;
+      params.sort_by = "popularity.desc";
+      params.include_adult = "false";
+    }
+  }
   if (filter.language) params.with_original_language = filter.language;
   if (filter.year) {
     params[kind === "movie" ? "primary_release_year" : "first_air_date_year"] = Number(filter.year);
