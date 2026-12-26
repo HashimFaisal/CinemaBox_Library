@@ -193,7 +193,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       seen.add(meta.id);
     }
     writeRoute(root, route, { metas: body.metas }, routeRecords);
-    pages.push({ route: route.replace(/^\\/+/, ""), count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
+    pages.push({ route: route.replace(/^\/+/, ""), count: body.metas.length, partial: sharedAge < CACHE.catalogLinking });
     const partial = sharedAge < CACHE.catalogLinking;
     if (partial && !plan.paged) throw new Error(`${route}: partial catalog cannot be paged further`);
     if (!plan.paged || body.metas.length === 0) break;
@@ -252,7 +252,7 @@ export async function buildStaticAddon({
     const metadataResults = await mapLimit(titles, concurrency, async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const { body, response } = await addonJson(addon, env, route);
-      const sharedAge = Number(/s-maxage=(\d+)/i.exec(response.headers.get("Cache-Control") || "")?.[1] || 0);
+      sharedAge = Number(/s-maxage=(\d+)/i.exec(result.response.headers.get("Cache-Control") || "")?.[1] || 0);
       if (sharedAge < CACHE.meta) throw new Error(`${route}: incomplete metadata (s-maxage=${sharedAge}s)`);
       const meta = body.meta;
       if (!meta || meta.type !== type || typeof meta.id !== "string" || meta.id !== id || typeof meta.name !== "string" || !meta.name) {
