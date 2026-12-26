@@ -184,7 +184,15 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       sharedAge = sharedMaxAge(result.response);
       if (sharedAge >= CACHE.catalogPartial && (body.metas.length > 0 || sharedAge >= CACHE.catalogLinking)) break;
       lastError = new Error(`${route}: incomplete/empty catalog page (s-maxage=${sharedAge}s)`);
-      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+      // Empty partial pages use the addon's short empty-retry TTL. Give the
+      // upstream API that full recovery window before failing the snapshot;
+      // non-empty partial pages retain the shorter retry backoff.
+      if (attempt < 2) {
+        const delay = body.metas.length === 0
+          ? CACHE.catalogEmptyRetry * 1000
+          : 1500 * (attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
     if (!body || !Array.isArray(body.metas) || sharedAge < CACHE.catalogPartial ||
         (sharedAge < CACHE.catalogLinking && body.metas.length === 0)) {
