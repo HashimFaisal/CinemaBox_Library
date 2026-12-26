@@ -34,7 +34,8 @@ export async function loadSnapshot({ baseUrl, storage, fetchImpl = fetch } = {})
   if (!baseUrl || !storage || typeof storage.get !== "function" || typeof storage.set !== "function") {
     throw new TypeError("baseUrl and persistent storage with get/set are required");
   }
-  const root = baseUrl.replace(/\\/+$/, "");
+  let root = baseUrl;
+  while (root.endsWith("/")) root = root.slice(0, -1);
   const read = async (path) => {
     const response = await fetchImpl(`${root}/${path}`, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`snapshot_http_${response.status}`);
