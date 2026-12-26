@@ -236,6 +236,7 @@ function nuvioRequest(id, type, now, page, filter = {}) {
   const kind = NUVIO_KIND(type);
   const recent = new Date(now.getTime() - 240 * 86400e3).toISOString().slice(0, 10);
   const seriesRecent = new Date(now.getTime() - 180 * 86400e3).toISOString().slice(0, 10);
+  const movieFuture = new Date(now.getTime() + 90 * 86400e3).toISOString().slice(0, 10);
   const future = new Date(now.getTime() + 365 * 86400e3).toISOString().slice(0, 10);
   const params = { page, include_adult: "false" };
   let endpoint = `discover/${kind}`;
@@ -254,7 +255,7 @@ function nuvioRequest(id, type, now, page, filter = {}) {
       Object.assign(params, { sort_by: "vote_average.desc", "vote_average.gte": 7, "vote_count.gte": 250 });
       break;
     case "new-and-upcoming-movies":
-      Object.assign(params, { "primary_release_date.gte": recent, "primary_release_date.lte": future, sort_by: "popularity.desc" });
+      Object.assign(params, { "primary_release_date.gte": recent, "primary_release_date.lte": movieFuture, sort_by: "popularity.desc" });
       break;
     case "new-and-returning-series":
       Object.assign(params, { "first_air_date.gte": seriesRecent, "first_air_date.lte": future, with_status: "0|1|2", sort_by: "first_air_date.desc" });
