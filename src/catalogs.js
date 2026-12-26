@@ -168,10 +168,10 @@ export async function directWorldSlice(client, def, skip, ctx) {
   if (!section) return { raw: [], cards: new Map(), complete: true };
   // The API's genre-filtered lists are the source of section membership. Read
   // one broad page for each genre, then classify the current category page by
-  // priority. The API supports 500 results per page; the addon serves 50-card
-  // pages, so one source page must cover ten addon pages before it advances.
+  // priority. The API supports 2,000 results per page; the addon serves 50-card
+  // pages, so one source page covers up to forty addon pages before it advances.
   // This prevents sparse sections (e.g. comedy/drama) from ending at 5-20 cards.
-  const upstreamPageSize = 500;
+  const upstreamPageSize = 2000;
   const page = Math.floor(Math.max(0, Number(skip) || 0) / upstreamPageSize) + 1;
   const offset = Math.max(0, Number(skip) || 0) % upstreamPageSize;
   const categoryPromise = client.search({
