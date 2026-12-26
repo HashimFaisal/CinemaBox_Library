@@ -921,3 +921,43 @@ test("a title opened before opens at once from its kept meta; an old one is rebu
   assert.equal(rebuilt.meta.name, first.body.meta.name);
 });
 
+
+test("direct API mode serves world horror shelves from CinemaBox category search", async () => {
+  const searches = [];
+  const movies = [
+    { id: 8101, type: "MOVIE", title: "Direct Horror Movie", year: 2026, style: { image: "https://online01.albox.co/shows/horror.jpg" } },
+  ];
+  const series = [
+    { id: 8102, type: "SERIES", title: "Direct Horror Series", year: 2026, style: { image: "https://online01.albox.co/shows/horror-series.jpg" } },
+  ];
+  const up = fakeUpstream({}, {
+    searchPages: (params) => {
+      searches.push(params);
+      const results = params.get("category_id") === "25" ? movies : series;
+      return { pagination: { current_page: 1, total_pages: 1 }, results };
+    },
+  });
+  const addon = createAddon({ fetchImpl: up.fetchImpl });
+  const movie = await get(addon, "/catalog/movie/cbx-world-movie-horror.json");
+  assert.equal(movie.res.status, 200);
+  assert.equal(movie.body.metas[0].name, "Direct Horror Movie");
+  assert.ok(searches.some((p) => p.get("category_id") === "25" && p.get("genre") === "Horror"));
+
+  // The series row uses the matching CinemaBox series category.
+  const seriesAddon = createAddon({
+    fetchImpl: async (url, options) => {
+      const path = String(url).replace(/^https:\/\/[^/]+\/api\/v4\//, "");
+      if (path === "shows/shows/dynamic/8102") {
+        return new Response(JSON.stringify({
+          post_info: { id: 8102, type: "SERIES", title: "Direct Horror Series", release_date: "2026-01-01" },
+          sections: [],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return up.fetchImpl(url, options);
+    },
+  });
+  const show = await get(seriesAddon, "/catalog/series/cbx-world-series-horror.json");
+  assert.equal(show.res.status, 200);
+  assert.equal(show.body.metas[0].name, "Direct Horror Series");
+  assert.ok(searches.some((p) => p.get("category_id") === "33" && p.get("genre") === "Horror"));
+});
