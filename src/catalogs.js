@@ -162,15 +162,16 @@ async function cardsFor(client, raw, ctx) {
   return { cards: got.cards, complete: raw.every((r) => got.cards.has(Number(r.id))) };
 }
 
-async function directWorldSlice(client, def, skip, ctx) {
+export async function directWorldSlice(client, def, skip, ctx) {
   const key = String(def.key || "").split("/").pop().replace(/^(movie|series)-/, "");
   const section = WORLD_SECTIONS[def.type]?.find((x) => x.key === key);
   if (!section) return { raw: [], cards: new Map(), complete: true };
   // The API's genre-filtered lists are the source of section membership. Read
   // one broad page for each genre, then classify the current category page by
-  // priority. This mirrors the offline world builder without a stored index or
-  // per-title detail fanout.
-  const upstreamPageSize = 100;
+  // priority. The API supports 500 results per page; the addon serves 50-card
+  // pages, so one source page must cover ten addon pages before it advances.
+  // This prevents sparse sections (e.g. comedy/drama) from ending at 5-20 cards.
+  const upstreamPageSize = 500;
   const page = Math.floor(Math.max(0, Number(skip) || 0) / upstreamPageSize) + 1;
   const offset = Math.max(0, Number(skip) || 0) % upstreamPageSize;
   const categoryPromise = client.search({
