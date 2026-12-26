@@ -184,12 +184,19 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
     empty.provisional = true;
     return empty;
   }
-  const page = Math.floor(Math.max(0, Number(skip) || 0) / DIRECT_CATALOG_PAGE_SIZE) + 1;
+  // TMDB returns 20 per type. Two addon pages consume one TMDB page:
+  // 10 movies + 10 series per page, without skipping the other half.
+  const at = Math.max(0, Number(skip) || 0);
+  const page = Math.floor(at / (DIRECT_CATALOG_PAGE_SIZE * 2)) + 1;
+  const offset = (at % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
+  const source = await liveProviderIds(tmdb, key, "movie", region) || await liveProviderIds(tmdb, key, "tv", region);
+  if (!source) {
+    const empty = [];
+    empty.provisional = true;
+    return empty;
+  }
   const kinds = ["movie", "tv"];
-  const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
-  const batches = await Promise.all(kinds.map(async (kind, i) => {
-    const source = sources[i];
-    if (!source) return { kind, hits: [], failed: false };
+  const batches = await Promise.all(kinds.map(async (kind) => {
     const body = await tmdb.get(`discover/${kind}`, {
       with_watch_providers: source.ids.join("|"),
       watch_region: source.region,
@@ -199,7 +206,7 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
       page,
     }).catch(() => null);
     if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true };
-    return { kind, hits: body.results.slice(0, 10), failed: false };
+    return { kind, hits: body.results.slice(offset, offset + 10), failed: false };
   }));
   const mapped = await Promise.all(batches.map(async ({ kind, hits }) => ({
     kind,
