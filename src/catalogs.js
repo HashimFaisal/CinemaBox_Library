@@ -444,7 +444,10 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
   if (def.nuvio) {
     const option = genre ? options.find((o) => o.label === genre) : null;
     if (genre && !option) return [];
-    if (ctx.directCatalog) return directNuvioSlice({ client, tmdb: ctx.tmdb, id: def.id, type: def.type, genre, skip, now: new Date() });
+    if (ctx.directCatalog) {
+      if (String(query || "").trim()) return smartSearchPage({ store, skip, pageSize: DIRECT_CATALOG_PAGE_SIZE, maxResults: 150, tmdbHitLimit: 20, cbxPageLimit: 2, background: ctx.background, client, tmdb: ctx.tmdb, registry: ctx.registry, type: def.type, query: String(query).trim() });
+      return directNuvioSlice({ client, tmdb: ctx.tmdb, id: def.id, type: def.type, genre, skip, now: new Date() });
+    }
     if (String(query || "").trim()) {
       const data = await loadAsset(def.key);
       if (!Array.isArray(data?.items)) {
