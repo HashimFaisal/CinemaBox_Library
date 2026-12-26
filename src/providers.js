@@ -189,14 +189,11 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
   const at = Math.max(0, Number(skip) || 0);
   const page = Math.floor(at / (DIRECT_CATALOG_PAGE_SIZE * 2)) + 1;
   const offset = (at % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
-  const source = await liveProviderIds(tmdb, key, "movie", region) || await liveProviderIds(tmdb, key, "tv", region);
-  if (!source) {
-    const empty = [];
-    empty.provisional = true;
-    return empty;
-  }
   const kinds = ["movie", "tv"];
-  const batches = await Promise.all(kinds.map(async (kind) => {
+  const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
+  const batches = await Promise.all(kinds.map(async (kind, i) => {
+    const source = sources[i];
+    if (!source) return { kind, hits: [], failed: false };
     const body = await tmdb.get(`discover/${kind}`, {
       with_watch_providers: source.ids.join("|"),
       watch_region: source.region,
