@@ -166,25 +166,19 @@ async function directWorldSlice(client, def, skip, ctx) {
   const key = String(def.key || "").split("/").pop().replace(/^(movie|series)-/, "");
   const section = WORLD_SECTIONS[def.type]?.find((x) => x.key === key);
   if (!section) return { raw: [], cards: new Map(), complete: true };
-  const target = Math.max(0, Number(skip) || 0) + DIRECT_CATALOG_PAGE_SIZE;
-  const found = [];
+  const offset = Math.max(0, Number(skip) || 0);
+  const target = offset + DIRECT_CATALOG_PAGE_SIZE;
+  const found = new Map();
   const cards = new Map();
   const seen = new Set();
   let complete = true;
-  let totalPages = 18;
-  for (let page = 1; page <= Math.min(18, totalPages) && found.length < target; page++) {
-    const body = await client.search({
-      type: upstreamType(def.type),
-      categoryId: WORLD_CATEGORY[def.type],
-      page,
-      pageSize: DIRECT_CATALOG_PAGE_SIZE,
-    }).catch(() => null);
-    const items = resultsOf(body).filter(ofType(def.type));
+  const addPage = async (params) => {
+    const body = await client.search({ type: upstreamType(def.type), categoryId: WORLD_CATEGORY[def.type], pageSize: DIRECT_CATALOG_PAGE_SIZE, ...params }).catch(() => null);
     if (!body || !Array.isArray(body.results)) {
       complete = false;
-      break;
+      return 0;
     }
-    totalPages = Math.min(18, Math.max(1, Number(body?.pagination?.total_pages) || (items.length < DIRECT_CATALOG_PAGE_SIZE ? page : 18)));
+    const items = resultsOf(body).filter(ofType(def.type));
     const got = await cardsFor(client, items, ctx);
     if (!got.complete) complete = false;
     for (const [id, card] of got.cards) cards.set(Number(id), card);
@@ -195,12 +189,36 @@ async function directWorldSlice(client, def, skip, ctx) {
       const card = cards.get(id);
       if (!card || card.gone || card.type !== def.type) continue;
       const genres = worldGenres(def.type).filter((genre) => cardHasGenre(card, genre));
-      if (worldSectionOf(def.type, genres) === key) found.push(item);
-      if (found.length >= target) break;
+      if (worldSectionOf(def.type, genres) === key) found.set(id, item);
     }
-    if (items.length < DIRECT_CATALOG_PAGE_SIZE) break;
+    return items.length;
+  };
+
+  // The unfiltered first page catches recent titles in CinemaBox's known
+  // genre-tagging gap; the genre lists then cover older and deeper titles.
+  if (section.genres.length) await addPage({ page: 1 });
+  if (section.genres.length) {
+    const pages = Math.min(4, Math.max(1, Math.ceil(target / (DIRECT_CATALOG_PAGE_SIZE * section.genres.length)) + 1));
+    for (let page = 1; page <= pages && found.size < target; page++) {
+      for (const genre of section.genres) {
+        await addPage({ genre, page });
+        if (found.size >= target) break;
+      }
+    }
+  } else {
+    // "More" is the set with no recognized section genre, so it is derived
+    // from the whole category rather than a single genre filter.
+    const pages = Math.min(18, Math.max(1, Math.ceil(target / DIRECT_CATALOG_PAGE_SIZE) + 1));
+    for (let page = 2; page <= pages && found.size < target; page++) await addPage({ page });
   }
-  const raw = found.slice(Math.max(0, Number(skip) || 0), target);
+
+  const ordered = [...found.entries()].sort((a, b) => {
+    const ca = cards.get(a[0]);
+    const cb = cards.get(b[0]);
+    return (Number(cb?.released) || 0) - (Number(ca?.released) || 0)
+      || (Number(cb?.year) || Number(b[1]?.year) || 0) - (Number(ca?.year) || Number(a[1]?.year) || 0);
+  }).map(([, item]) => item);
+  const raw = ordered.slice(offset, target);
   return { raw, cards, complete: complete && raw.length > 0 };
 }
 
