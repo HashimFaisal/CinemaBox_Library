@@ -961,3 +961,49 @@ test("direct API mode serves world horror shelves from CinemaBox category search
   assert.equal(show.body.metas[0].name, "Direct Horror Series");
   assert.ok(searches.some((p) => p.get("category_id") === "33" && p.get("genre") === "Horror"));
 });
+
+
+test("direct streaming provider shelves match TMDB hits to CinemaBox without a registry", async () => {
+  const { directProviderSlice } = await import("../src/providers.js");
+  const tmdb = {
+    async get(path) {
+      if (path.startsWith("watch/providers/")) return { results: [{ provider_name: "Netflix", provider_id: 8 }] };
+      if (path === "discover/movie") return { results: [{ id: 9001, title: "Provider Movie", original_title: "Provider Movie", release_date: "2025-01-01", popularity: 40, poster_path: "/movie.jpg" }] };
+      if (path === "discover/tv") return { results: [{ id: 9002, name: "Provider Series", original_name: "Provider Series", first_air_date: "2024-01-01", popularity: 30 }] };
+      return null;
+    },
+  };
+  const client = {
+    async search({ q, type }) {
+      const series = type === "SERIES";
+      return { results: [{ id: series ? 8102 : 8101, type, title: q, year: series ? 2024 : 2025, style: { image: "https://example.test/poster.jpg" } }] };
+    },
+  };
+  const rows = await directProviderSlice({ client, tmdb, key: "netflix", region: "IQ" });
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((x) => x.id).sort(), [8101, 8102]);
+  assert.ok(rows.some((x) => x.type === "SERIES"));
+});
+
+test("direct Nuvio shelves apply genre filters and map only exact CinemaBox matches", async () => {
+  const { directNuvioSlice } = await import("../src/providers.js");
+  let requested = null;
+  const tmdb = {
+    async get(path, params) {
+      requested = { path, params };
+      return { results: [
+        { id: 9101, title: "Action Match", original_title: "Action Match", release_date: "2025-01-01", genre_ids: [28] },
+        { id: 9102, title: "Comedy Excluded", original_title: "Comedy Excluded", release_date: "2025-01-01", genre_ids: [35] },
+      ] };
+    },
+  };
+  const client = {
+    async search({ q, type }) {
+      return { results: [{ id: 8201, type, title: q, year: 2025 }] };
+    },
+  };
+  const rows = await directNuvioSlice({ client, tmdb, id: "trending-movies", type: "movie", genre: "Action" });
+  assert.equal(requested.path, "trending/movie/week");
+  assert.deepEqual(rows.map((x) => x.title), ["Action Match"]);
+  assert.equal(rows[0].id, 8201);
+});
