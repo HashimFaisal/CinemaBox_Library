@@ -20,8 +20,12 @@ test("delta includes only changed/new sections and removed ids", () => {
 test("snapshot builder calls home once and writes complete section set", async () => {
   const calls = [];
   const home = { sections: [
-    { id: 10, title: "Movies", section_type: "normalPoster", data: [{ id: 99, type: "MOVIE", title: "Example" }] },
-    { id: 11, title: "Series", section_type: "normalPoster", data: [] },
+    { id: 10, title: "Home shelf", section_type: "normalPoster", data: [
+      { id: 99, type: "MOVIE", title: "Example Movie", image: "https://images.test/movie.jpg" },
+      { id: 100, type: "SERIES", title: "Example Series", image: "https://images.test/series.jpg" },
+      { id: 101, type: "UNKNOWN", title: "Ignored type" },
+    ] },
+    { id: 11, title: "Empty shelf", section_type: "normalPoster", data: [] },
   ] };
   const report = await buildSnapshot({
     outDir: new URL("../.tmp-snapshot-test", import.meta.url).pathname,
@@ -31,11 +35,22 @@ test("snapshot builder calls home once and writes complete section set", async (
   });
   assert.equal(calls.length, 1);
   assert.equal(report.sectionCount, 2);
-  assert.equal(report.itemCount, 1);
+  assert.equal(report.itemCount, 3);
+  assert.equal(report.catalogCount, 2);
   assert.equal(report.changedSections, 2);
   const fs = await import("node:fs");
   const manifest = JSON.parse(fs.readFileSync(new URL("../.tmp-snapshot-test/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.sectionCount, 2);
+  assert.equal(manifest.files.catalogs, "catalogs.json");
+  const catalogIndex = JSON.parse(fs.readFileSync(new URL("../.tmp-snapshot-test/catalogs.json", import.meta.url), "utf8"));
+  assert.equal(catalogIndex.catalogCount, 2);
+  assert.deepEqual(catalogIndex.catalogs.map((c) => c.type), ["movie", "series"]);
+  const movieCatalog = JSON.parse(fs.readFileSync(new URL("../.tmp-snapshot-test/catalogs/cbx-snapshot-10-movie.json", import.meta.url), "utf8"));
+  assert.equal(movieCatalog.metas[0].id, "cbx_99");
+  assert.equal(movieCatalog.metas[0].poster, "https://images.test/movie.jpg");
+  assert.equal(movieCatalog.metas[0].poster.includes("IMAGE_PROXY"), false);
+  const seriesCatalog = JSON.parse(fs.readFileSync(new URL("../.tmp-snapshot-test/catalogs/cbx-snapshot-10-series.json", import.meta.url), "utf8"));
+  assert.equal(seriesCatalog.metas[0].type, "series");
   fs.rmSync(new URL("../.tmp-snapshot-test", import.meta.url), { recursive: true, force: true });
 });
 
