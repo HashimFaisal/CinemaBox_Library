@@ -1,0 +1,44 @@
+name: Build CinemaBox snapshots
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: cinemabox-snapshot-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Fetch previous snapshot
+        run: |
+          mkdir -p .cache
+          curl --fail --silent --show-error --location --max-time 20 \
+            https://hashimfaisal.github.io/CinemaBox_Library/snapshot/current.json \
+            -o .cache/previous.json || rm -f .cache/previous.json
+      - name: Build snapshot directly from CinemaBox API
+        env:
+          CBX_PREVIOUS_SNAPSHOT: .cache/previous.json
+          CBX_SNAPSHOT_OUT: public/snapshot
+        run: node scripts/build-snapshot.mjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+      - name: Deploy static snapshot to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
