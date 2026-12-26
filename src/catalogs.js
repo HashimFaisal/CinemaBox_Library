@@ -203,8 +203,7 @@ async function directWorldSlice(client, def, skip, ctx) {
   if (offset === 0) await addPage({ page: 1 });
   if (section.genres.length) {
     const pageBudget = Math.max(1, Math.floor((offset === 0 ? 17 : 18) / section.genres.length));
-    const pages = Math.min(pageBudget, Math.max(1, Math.ceil(target / (DIRECT_CATALOG_PAGE_SIZE * section.genres.length)) + 1));
-    for (let page = 1; page <= pages && found.size < target; page++) {
+    for (let page = 1; page <= pageBudget && found.size < target; page++) {
       for (const genre of section.genres) {
         await addPage({ genre, page });
         if (found.size >= target) break;
@@ -213,8 +212,7 @@ async function directWorldSlice(client, def, skip, ctx) {
   } else {
     // "More" is the set with no recognized section genre, so it is derived
     // from the whole category rather than a single genre filter.
-    const pages = Math.min(18, Math.max(1, Math.ceil(target / DIRECT_CATALOG_PAGE_SIZE) + 1));
-    for (let page = 2; page <= pages && found.size < target; page++) await addPage({ page });
+    for (let page = 2; page <= 18 && found.size < target; page++) await addPage({ page });
   }
 
   const ordered = [...found.entries()].sort((a, b) => {
