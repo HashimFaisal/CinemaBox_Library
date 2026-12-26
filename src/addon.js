@@ -1120,7 +1120,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // An empty page that could not be read in full (CinemaBox slow or
         // unavailable) is asked again within seconds instead of staying empty
         // for minutes (3.47.1).
-        const emptyRetry = !result.complete && !(result.metas || []).length && !(extra.skip > 0);
+        const emptyRetry = !result.complete && !(result.metas || []).length;
         let maxAge = emptyRetry ? CACHE.catalogEmptyRetry : result.linksPending ? Math.min(base, CACHE.catalogLinking) : base;
         // Stable pages: every page of a row expires at the end of the hour,
         // when the next index build is served (catindex.js servedHead).
