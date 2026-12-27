@@ -20,8 +20,8 @@ const OUT = path.resolve(process.env.CBX_STATIC_ADDON_OUT || path.join(ROOT, "pu
 const ORIGIN = "https://cinemabox-static-build.invalid";
 const SITE_ROOT = (process.env.CBX_STATIC_SITE_ROOT || "https://hashimfaisal.github.io/CinemaBox_Library").replace(/\/+$/, "");
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_STATIC_CONCURRENCY || 3));
-const MAX_PAGES = Math.max(1, Number(process.env.CBX_STATIC_MAX_PAGES || 250));
-const MAX_METAS = Math.max(1, Number(process.env.CBX_STATIC_MAX_METAS || 12000));
+const MAX_PAGES = Math.max(1, Number(process.env.CBX_STATIC_MAX_PAGES || 600));
+const MAX_METAS = Math.max(1, Number(process.env.CBX_STATIC_MAX_METAS || 50000));
 
 const stable = (value) => {
   if (Array.isArray(value)) return value.map(stable);
@@ -174,6 +174,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
   const pages = [];
   let sourceSkip = 0;
   let outputSkip = 0;
+  let stalledPages = 0;
 
   for (let page = 0; page < (plan.paged ? maxPages : 1); page++) {
     const sourceRoute = catalogRoute(plan, sourceSkip);
@@ -221,6 +222,18 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       if (seen.has(meta.id)) continue;
       seen.add(meta.id);
       unique.push(meta);
+    }
+
+    // A moving source can repeat a page when pagination stops advancing.
+    // Allow occasional overlap, but fail closed after three consecutive
+    // non-empty pages add no new ids; never publish a silently truncated row.
+    if (body.metas.length > 0 && unique.length === 0) {
+      stalledPages++;
+      if (stalledPages >= 3) {
+        throw new Error(`${sourceRoute}: pagination made no progress for ${stalledPages} consecutive pages`);
+      }
+    } else {
+      stalledPages = 0;
     }
 
     const outputRoute = catalogRoute(plan, outputSkip);
