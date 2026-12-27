@@ -1,7 +1,7 @@
 // Streaming-service rows (3.14.0, src/providers.js, scripts/build-providers.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearProviderCache, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
+import { clearProviderCache, directProviderSlice, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
 import { serviceHits } from "../scripts/build-providers.mjs";
 import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
 import { findCatalog } from "../src/catalogs.js";
@@ -63,6 +63,44 @@ test("rows: pages read from the static data, each item with its own type", async
   const none = await providerSlice({ key: "osn" }, 0);
   assert.equal(none.length, 0, "no data yet: empty row");
   assert.equal(none.provisional, true, "no data yet: short cache");
+  clearProviderCache();
+});
+
+
+test("direct provider rows scan past unmatched TMDB pages and cache the mixed result", async () => {
+  clearProviderCache();
+  const requested = [];
+  const tmdb = {
+    async get(path, query) {
+      if (path.startsWith("watch/providers/")) return { results: [{ provider_id: 8, provider_name: "Netflix" }] };
+      requested.push({ path, page: query.page });
+      if (query.page === 1) {
+        return path === "discover/movie"
+          ? { total_pages: 2, results: [{ id: 1, title: "No CinemaBox match", release_date: "2020-01-01" }] }
+          : { total_pages: 2, results: [] };
+      }
+      return path === "discover/tv"
+        ? { total_pages: 2, results: [{ id: 22, name: "Series Hit", first_air_date: "2024-01-01" }] }
+        : { total_pages: 2, results: [] };
+    },
+  };
+  const client = {
+    async search({ q }) {
+      return q === "Series Hit"
+        ? { results: [{ id: 220, type: "SERIES", title: "Series Hit", year: 2024 }] }
+        : { results: [] };
+    },
+  };
+  const first = await directProviderSlice({ client, tmdb, key: "netflix", skip: 0, region: "IQ" });
+  assert.equal(first.length, 1);
+  assert.equal(first[0].id, 220);
+  assert.equal(first[0].type, "SERIES");
+  assert.equal(first.provisional, undefined, "a source that was fully scanned is complete even if its first page had no match");
+  const next = await directProviderSlice({ client, tmdb, key: "netflix", skip: 20, region: "IQ" });
+  assert.equal(next.length, 0);
+  assert.equal(next.provisional, undefined);
+  assert.ok(requested.some((x) => x.path === "discover/tv" && x.page === 2));
+  assert.equal(requested.filter((x) => x.page === 1).length, 4, "both halves of the first TMDB page are read once");
   clearProviderCache();
 });
 
