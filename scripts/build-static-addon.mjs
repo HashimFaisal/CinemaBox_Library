@@ -47,7 +47,7 @@ export function staticManifest(source) {
   // Provider snapshots mix movie and series records; expose a type-correct
   // companion catalog for series in the static edition.
   for (const catalog of [...catalogs]) {
-    if (catalog.type !== "movie" || !/^cbx-on-/.test(catalog.id)) continue;
+    if (catalog.type !== "movie" || (!/^cbx-on-/.test(catalog.id) && catalog.id !== "cbx-browse-providers")) continue;
     if (catalogs.some((item) => item.type === "series" && item.id === catalog.id)) continue;
     const arabic = /[\u0600-\u06FF]/.test(catalog.name || "");
     catalogs.push({ ...catalog, type: "series", name: catalog.name + (arabic ? " — مسلسلات" : " — Series") });
@@ -98,7 +98,7 @@ export function catalogPlans(manifest) {
         name: catalog.name,
         pageSize: Number(catalog.pageSize) > 0 ? Number(catalog.pageSize) : 50,
         paged: extras.some((extra) => extra.name === "skip"),
-        mixedProvider: /^cbx-on-/.test(catalog.id),
+        mixedProvider: /^cbx-on-/.test(catalog.id) || catalog.id === "cbx-browse-providers",
         values,
       });
     }
