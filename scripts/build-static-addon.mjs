@@ -350,6 +350,7 @@ export async function buildStaticAddon({
   env = {},
   outDir = OUT,
   concurrency = CONCURRENCY,
+  metadataConcurrency = Math.max(1, Number(process.env.CBX_STATIC_META_CONCURRENCY || 6)),
   maxMetas = MAX_METAS,
   maxPages = MAX_PAGES,
   now = new Date(),
@@ -382,7 +383,7 @@ export async function buildStaticAddon({
     const titles = [...titleMap.values()];
 
     let completed = 0;
-    const metadataResults = await mapLimit(titles, concurrency, async ({ type, id }) => {
+    const metadataResults = await mapLimit(titles, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const { body, response } = await addonJson(addon, env, route);
       const sharedAge = sharedMaxAge(response);
