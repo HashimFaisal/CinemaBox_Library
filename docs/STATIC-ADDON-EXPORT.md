@@ -74,7 +74,7 @@ existing exact-title and near-year matching. It scans the same bounded
 25-page source window used by the former provider-data builder, continues past
 candidate pages that contain no CinemaBox match, reuses each TMDB source page
 for both halves of pagination, and shares the discovered results between the
-movie and series variants. A failed provider lookup remains
+movie and series variants. Both the home provider rows and the provider Discover catalog use the same 20-item page size as the live API bridge. A failed provider lookup remains
 a retryable build error; it is not silently published as an empty service row.
 
 Catalog plans are processed with low concurrency, while title metadata uses a
