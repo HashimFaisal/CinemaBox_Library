@@ -215,9 +215,13 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
     }
 
     const unique = [];
-    for (const meta of body.metas) {
+    for (let itemIndex = 0; itemIndex < body.metas.length; itemIndex++) {
+      const meta = body.metas[itemIndex];
       if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
-        throw new Error(`${sourceRoute}: malformed catalog item`);
+        // Include only the offending public catalog record (bounded) so a live
+        // source-shape mismatch can be diagnosed without dumping the page.
+        const sample = JSON.stringify(meta ?? null);
+        throw new Error(`${sourceRoute}: malformed catalog item at index ${itemIndex}; expected type=${plan.type}, string id and string name; received=${sample.slice(0, 700)}`);
       }
       if (seen.has(meta.id)) continue;
       seen.add(meta.id);
