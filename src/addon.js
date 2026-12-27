@@ -135,6 +135,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
     ...HOME_CATALOGS.filter((c) => c.kind === "provider" && !c.world).map((c) => c.id),
     ...NUVIO_CATALOGS.map((c) => c.id),
     "cbx-browse-streaming",
+    "cbx-browse-providers",
   ]);
   const worldPageIds = new Set([
     ...HOME_CATALOGS.filter((c) => c.world).map((c) => c.id),
