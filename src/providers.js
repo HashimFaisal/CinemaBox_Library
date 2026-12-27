@@ -149,21 +149,28 @@ const dateYear = (v) => Number(String(v || "").slice(0, 4)) || 0;
 
 async function liveProviderIds(tmdb, key, kind, preferredRegion) {
   const regions = [...new Set(["SA", "AE", preferredRegion, "IQ", "US"].filter(Boolean))];
+  let hadFailure = false;
   for (const region of regions) {
     const cacheKey = `${region}:${kind}`;
     let pending = providerLookupCache.get(cacheKey);
     if (!pending) {
       pending = tmdb.get(`watch/providers/${kind}`, { watch_region: region })
-        .then((body) => providerIds(body?.results))
-        .catch(() => null);
+        .then((body) => ({ ok: true, ids: providerIds(body?.results) }))
+        .catch(() => ({ ok: false, ids: null }));
       providerLookupCache.set(cacheKey, pending);
     }
     const found = await pending;
-    if (!found) providerLookupCache.delete(cacheKey);
-    const ids = found?.[key];
+    if (!found?.ok) {
+      hadFailure = true;
+      providerLookupCache.delete(cacheKey);
+      continue;
+    }
+    const ids = found.ids?.[key];
     if (ids?.length) return { ids, region };
   }
-  return null;
+  // Distinguish a genuinely unsupported provider from an unavailable
+  // provider endpoint; never publish a temporary API outage as an empty row.
+  return hadFailure ? { failed: true, ids: [], region: preferredRegion } : null;
 }
 
 function liveRaw(match, hit, type) {
@@ -203,6 +210,7 @@ async function fillDirectProviderState({ client, tmdb, key, region, state, targe
       const batches = await Promise.all(["movie", "tv"].map(async (kind, i) => {
         const source = state.sources[i];
         if (!source) return { kind, hits: [], failed: false, hasMore: false };
+        if (source.failed) return { kind, hits: [], failed: true, hasMore: true };
         const body = await tmdb.get(`discover/${kind}`, {
           with_watch_providers: source.ids.join("|"),
           watch_region: source.region,
