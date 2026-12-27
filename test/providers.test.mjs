@@ -5,6 +5,7 @@ import { clearProviderCache, directProviderSlice, providerIds, providerSlice, ra
 import { serviceHits } from "../scripts/build-providers.mjs";
 import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
 import { findCatalog } from "../src/catalogs.js";
+import { buildManifest } from "../src/addon.js";
 
 test("services are found by their TMDB names", () => {
   const ids = providerIds([
@@ -139,6 +140,14 @@ test("catalogs: every streaming service on home and in Discover", () => {
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");
+});
+
+
+test("provider Discover manifest uses the live 20-item page size", () => {
+  const manifest = buildManifest("https://example.test", { imdb: true });
+  const catalog = manifest.catalogs.find((item) => item.id === "cbx-browse-providers");
+  assert.ok(catalog);
+  assert.equal(catalog.pageSize, 20);
 });
 
 test("this week: the last 7 days up to today, series only", async () => {
