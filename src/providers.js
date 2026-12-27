@@ -90,6 +90,7 @@ export function useProviderAssets(binding) {
 
 export function clearProviderCache() {
   cache.clear();
+  clearDirectProviderCache();
 }
 
 function load(key) {
@@ -178,54 +179,98 @@ function liveRaw(match, hit, type) {
   return raw;
 }
 
+const directProviderCache = new Map();
+const DIRECT_PROVIDER_SCAN_PAGES = 25; // same bounded source window as scripts/build-providers.mjs
+
+export function clearDirectProviderCache() {
+  directProviderCache.clear();
+  providerLookupCache.clear();
+}
+
+async function providerStateSources(tmdb, key, region) {
+  const kinds = ["movie", "tv"];
+  return Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
+}
+
+async function fillDirectProviderState({ client, tmdb, key, region, state, target }) {
+  while (state.items.length < target && !state.exhausted && !state.failed) {
+    if (state.pending) { await state.pending; continue; }
+    state.pending = (async () => {
+      const sourceOffset = state.nextOffset;
+      const page = Math.floor(sourceOffset / (DIRECT_CATALOG_PAGE_SIZE * 2)) + 1;
+      const offset = (sourceOffset % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
+      if (page > DIRECT_PROVIDER_SCAN_PAGES) { state.exhausted = true; return; }
+      const batches = await Promise.all(["movie", "tv"].map(async (kind, i) => {
+        const source = state.sources[i];
+        if (!source) return { kind, hits: [], failed: false, hasMore: false };
+        const body = await tmdb.get(`discover/${kind}`, {
+          with_watch_providers: source.ids.join("|"),
+          watch_region: source.region,
+          with_watch_monetization_types: "flatrate",
+          sort_by: "popularity.desc",
+          include_adult: "false",
+          page,
+        }).catch(() => null);
+        if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true, hasMore: true };
+        const totalPages = Math.min(DIRECT_PROVIDER_SCAN_PAGES, Math.max(0, Number(body.total_pages) || (body.results.length ? page : 0)));
+        return {
+          kind,
+          hits: body.results.slice(offset, offset + 10),
+          failed: false,
+          hasMore: page < totalPages || body.results.length > offset + 10,
+        };
+      }));
+      if (batches.some((batch) => batch.failed)) { state.failed = true; return; }
+      const mapped = await Promise.all(batches.map(async ({ kind, hits }) => ({
+        kind, hits,
+        matches: await bridgeTmdbHits(client, kind === "movie" ? "movie" : "series", hits, 10),
+      })));
+      const combined = [];
+      for (const batch of mapped) for (const hit of batch.hits) {
+        const match = batch.matches.get(Number(hit.id));
+        if (!match) continue;
+        const type = batch.kind === "movie" ? "movie" : "series";
+        combined.push({
+          raw: liveRaw(match, hit, type),
+          date: String(hit.release_date || hit.first_air_date || ""),
+          popularity: Number(hit.popularity) || 0,
+        });
+      }
+      combined.sort((a, b) => b.date.localeCompare(a.date) || b.popularity - a.popularity);
+      for (const item of combined) {
+        const id = `${item.raw.type}:${item.raw.id}`;
+        if (state.seen.has(id)) continue;
+        state.seen.add(id);
+        if (state.items.length < PROVIDER_MAX) state.items.push(item.raw);
+      }
+      state.nextOffset += DIRECT_CATALOG_PAGE_SIZE;
+      const hasMore = batches.some((batch) => batch.hasMore);
+      if (!hasMore || state.nextOffset >= DIRECT_PROVIDER_SCAN_PAGES * DIRECT_CATALOG_PAGE_SIZE * 2 || state.items.length >= PROVIDER_MAX) {
+        state.exhausted = true;
+      }
+    })().finally(() => { state.pending = null; });
+    await state.pending;
+  }
+}
+
 export async function directProviderSlice({ client, tmdb, key, skip = 0, region = "IQ" }) {
   if (!client || !tmdb || !PROVIDERS.some((p) => p.key === key)) {
     const empty = [];
     empty.provisional = true;
     return empty;
   }
-  // TMDB returns 20 per type. Two addon pages consume one TMDB page:
-  // 10 movies + 10 series per page, without skipping the other half.
   const at = Math.max(0, Number(skip) || 0);
-  const page = Math.floor(at / (DIRECT_CATALOG_PAGE_SIZE * 2)) + 1;
-  const offset = (at % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
-  const kinds = ["movie", "tv"];
-  const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
-  const batches = await Promise.all(kinds.map(async (kind, i) => {
-    const source = sources[i];
-    if (!source) return { kind, hits: [], failed: false };
-    const body = await tmdb.get(`discover/${kind}`, {
-      with_watch_providers: source.ids.join("|"),
-      watch_region: source.region,
-      with_watch_monetization_types: "flatrate",
-      sort_by: "popularity.desc",
-      include_adult: "false",
-      page,
-    }).catch(() => null);
-    if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true };
-    return { kind, hits: body.results.slice(offset, offset + 10), failed: false };
-  }));
-  const mapped = await Promise.all(batches.map(async ({ kind, hits }) => ({
-    kind,
-    hits,
-    matches: await bridgeTmdbHits(client, kind === "movie" ? "movie" : "series", hits, 10),
-  })));
-  const combined = [];
-  for (const batch of mapped) {
-    for (const hit of batch.hits) {
-      const match = batch.matches.get(Number(hit.id));
-      if (!match) continue;
-      const type = batch.kind === "movie" ? "movie" : "series";
-      combined.push({
-        raw: liveRaw(match, hit, type),
-        date: String(hit.release_date || hit.first_air_date || ""),
-        popularity: Number(hit.popularity) || 0,
-      });
-    }
+  const cacheKey = `${region}:${key}`;
+  let state = directProviderCache.get(cacheKey);
+  if (!state) {
+    state = { items: [], seen: new Set(), nextOffset: 0, exhausted: false, failed: false, pending: null, sources: null };
+    directProviderCache.set(cacheKey, state);
+    state.sources = await providerStateSources(tmdb, key, region);
   }
-  combined.sort((a, b) => b.date.localeCompare(a.date) || b.popularity - a.popularity);
-  const out = combined.slice(0, DIRECT_CATALOG_PAGE_SIZE).map((x) => x.raw);
-  if (batches.some((x) => x.failed) || !out.length) out.provisional = true;
+  const target = Math.min(PROVIDER_MAX, at + DIRECT_CATALOG_PAGE_SIZE);
+  await fillDirectProviderState({ client, tmdb, key, region, state, target });
+  const out = state.items.slice(at, at + DIRECT_CATALOG_PAGE_SIZE);
+  if (state.failed || (!state.exhausted && state.items.length < target)) out.provisional = true;
   return out;
 }
 
