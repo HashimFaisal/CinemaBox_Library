@@ -238,6 +238,32 @@ async function buildMixedProviderCatalog(addon, env, root, plan, routeRecords, m
   if (!terminal && pages.length === 0) throw new Error(plan.type + "/" + plan.id + ": provider catalog did not reach a terminal page");
   return { plan, pages, ids: [...seen] };
 }
+async function completeMetadata(addon, env, route, type, id, retryDelays) {
+  let lastError = null;
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    try {
+      const { body, response } = await addonJson(addon, env, route);
+      const meta = body.meta;
+      const valid = meta && meta.type === type && typeof meta.id === "string" &&
+        meta.id === id && typeof meta.name === "string" && meta.name &&
+        (type !== "series" || Array.isArray(meta.videos));
+      const age = sharedMaxAge(response);
+      if (valid && age >= CACHE.meta) return body;
+      lastError = new Error(!valid
+        ? route + ": metadata is missing, incomplete, or does not match the catalog identity"
+        : route + ": incomplete metadata (s-maxage=" + age + "s)");
+    } catch (error) {
+      lastError = error;
+      // A permanent client error is not made better by retrying the same id.
+      if (/HTTP 4\\d\\d/.test(String(error?.message || error))) throw error;
+    }
+    if (attempt < retryDelays.length) {
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(retryDelays[attempt]) || 0)));
+    }
+  }
+  throw lastError || new Error(route + ": metadata did not become complete");
+}
+
 async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
   // Source offsets and published offsets are intentionally separate. CinemaBox
   // can shift live results and repeat ids across source pages. We advance the
@@ -351,6 +377,7 @@ export async function buildStaticAddon({
   outDir = OUT,
   concurrency = CONCURRENCY,
   metadataConcurrency = Math.max(1, Number(process.env.CBX_STATIC_META_CONCURRENCY || 6)),
+  metadataRetryDelays = [3000, 7000, 15000, 30000],
   maxMetas = MAX_METAS,
   maxPages = MAX_PAGES,
   now = new Date(),
@@ -385,16 +412,8 @@ export async function buildStaticAddon({
     let completed = 0;
     const metadataResults = await mapLimit(titles, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
-      const { body, response } = await addonJson(addon, env, route);
-      const sharedAge = sharedMaxAge(response);
-      if (sharedAge < CACHE.meta) throw new Error(`${route}: incomplete metadata (s-maxage=${sharedAge}s)`);
+      const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
       const meta = body.meta;
-      if (!meta || meta.type !== type || typeof meta.id !== "string" || meta.id !== id || typeof meta.name !== "string" || !meta.name) {
-        throw new Error(`${route}: metadata is missing or does not match the catalog identity`);
-      }
-      if (type === "series" && !Array.isArray(meta.videos)) {
-        throw new Error(`${route}: series metadata has no videos array`);
-      }
       writeRoute(stage, route, body, records);
       completed++;
       return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
