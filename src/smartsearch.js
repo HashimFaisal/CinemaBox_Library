@@ -97,6 +97,7 @@ async function resolveHits(registry, type, hits) {
 // TMDB hits without a registry link: their English / original title in
 // CinemaBox search, exact title match only (and year within one year).
 async function bridgeHits(client, type, hits, searchCache, limit = SMART_SEARCH.bridge) {
+  let failed = false;
   const bridged = await Promise.all(hits.slice(0, Math.max(0, Number(limit) || 0)).map(async (hit) => {
     const titles = [...new Set([hit.original_title, hit.original_name, hit.title, hit.name, hit._en].filter(Boolean))].slice(0, 2);
     const year = yearOf(hit.release_date || hit.first_air_date);
@@ -106,7 +107,7 @@ async function bridgeHits(client, type, hits, searchCache, limit = SMART_SEARCH.
       let pending = searchCache.get(title);
       if (!pending) {
         pending = client.search({ q: title, type: upstreamType(type), page: 1, pageSize: 20 })
-          .then(resultsOf).catch(() => []);
+          .then(resultsOf).catch(() => { failed = true; return []; });
         searchCache.set(title, pending);
       }
       const results = await pending;
@@ -119,7 +120,11 @@ async function bridgeHits(client, type, hits, searchCache, limit = SMART_SEARCH.
     }
     return null;
   }));
-  return new Map(bridged.filter(Boolean));
+  const matches = new Map(bridged.filter(Boolean));
+  // Callers that build a complete static snapshot can distinguish a genuine
+  // no-match from a failed CinemaBox search and retry rather than omit titles.
+  matches.partial = failed;
+  return matches;
 }
 
 // Public bridge used by live provider and Nuvio shelves when no persistent
