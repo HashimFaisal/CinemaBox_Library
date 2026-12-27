@@ -251,6 +251,7 @@ async function fillDirectProviderState({ client, tmdb, key, region, state, targe
         state.seen.add(id);
         if (state.items.length < PROVIDER_MAX) state.items.push(item.raw);
       }
+      if (mapped.some((batch) => batch.matches.partial)) { state.failed = true; return; }
       state.nextOffset += DIRECT_CATALOG_PAGE_SIZE;
       const hasMore = batches.some((batch) => batch.hasMore);
       if (!hasMore || state.nextOffset >= DIRECT_PROVIDER_SCAN_PAGES * DIRECT_CATALOG_PAGE_SIZE * 2 || state.items.length >= PROVIDER_MAX) {
