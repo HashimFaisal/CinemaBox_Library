@@ -246,6 +246,44 @@ test("static build writes every catalog page and matching metadata, then compute
   }
 });
 
+
+test("static build retries a temporarily incomplete metadata response", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-meta-retry-"));
+  const outDir = path.join(dir, "static-addon");
+  let metadataCalls = 0;
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json({
+        ...sourceManifest,
+        catalogs: [{ type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }] }],
+      });
+      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: [{ id: "cbx_9", type: "movie", name: "Nine" }] }, { headers: {
+        "Cache-Control": "public, s-maxage=1800",
+      } });
+      if (pathname === "/meta/movie/cbx_9.json") {
+        metadataCalls++;
+        const age = metadataCalls === 1 ? 30 : 3600;
+        return Response.json({ meta: { id: "cbx_9", type: "movie", name: "Nine" } }, { headers: {
+          "Cache-Control": "public, s-maxage=" + age,
+        } });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    const result = await buildStaticAddon({
+      addon, outDir, concurrency: 1, metadataConcurrency: 1,
+      metadataRetryDelays: [0], maxPages: 3,
+    });
+    assert.equal(result.metadataCount, 1);
+    assert.equal(metadataCalls, 2);
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_9.json")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("static build refuses incomplete catalog pages and preserves the previous output", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-invalid-"));
   const outDir = path.join(dir, "static-addon");
