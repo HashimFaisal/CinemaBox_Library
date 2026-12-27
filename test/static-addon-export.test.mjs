@@ -37,6 +37,27 @@ test("static manifest removes dynamic search and configuration instead of advert
   assert.equal(manifest.catalogs.length, 2);
 });
 
+
+test("static manifest exposes movie and series variants for the mixed provider Discover catalog", () => {
+  const manifest = staticManifest({
+    ...sourceManifest,
+    catalogs: [{
+      type: "movie",
+      id: "cbx-browse-providers",
+      name: "Streaming providers",
+      extra: [
+        { name: "genre", isRequired: true, options: ["Netflix", "Disney+"] },
+        { name: "skip", isRequired: false },
+      ],
+    }],
+  });
+  assert.deepEqual(manifest.catalogs.map((item) => item.type), ["movie", "series"]);
+  const plans = catalogPlans(manifest);
+  assert.equal(plans.length, 4);
+  assert.ok(plans.every((plan) => plan.mixedProvider));
+  assert.deepEqual(plans.filter((plan) => plan.type === "series").map((plan) => plan.values.genre), ["Netflix", "Disney+"]);
+});
+
 test("catalog plans enumerate required finite extras and produce Nuvio-compatible paths", () => {
   const manifest = staticManifest(sourceManifest);
   const plans = catalogPlans(manifest);
