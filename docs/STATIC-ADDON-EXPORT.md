@@ -72,8 +72,9 @@ Streaming-provider rows in this static build do not depend on generated
 catalogs and bridges candidate titles back to CinemaBox using the addon's
 existing exact-title and near-year matching. It scans the same bounded
 25-page source window used by the former provider-data builder, continues past
-candidate pages that contain no CinemaBox match, and shares the discovered
-results between the movie and series variants. A failed provider lookup remains
+candidate pages that contain no CinemaBox match, reuses each TMDB source page
+for both halves of pagination, and shares the discovered results between the
+movie and series variants. A failed provider lookup remains
 a retryable build error; it is not silently published as an empty service row.
 
 Catalog plans are processed with low concurrency, while title metadata uses a
