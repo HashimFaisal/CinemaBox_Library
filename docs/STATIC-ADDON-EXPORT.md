@@ -80,6 +80,7 @@ Catalog plans are processed with low concurrency, while title metadata uses a
 separate bounded concurrency setting
 (`CBX_STATIC_META_CONCURRENCY`, default 6). This avoids serial detail requests
 without sending an unbounded burst to CinemaBox.
+Transient metadata responses, CinemaBox timeouts, and rate limits are retried with bounded backoff; permanent invalid IDs fail immediately. The builder publishes only after a full metadata response is verified.
 
 Normal pushes run syntax and unit tests. The expensive live API build runs only
 when manually dispatched or when a commit message contains `[live-build]`.
