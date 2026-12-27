@@ -73,7 +73,7 @@ test("static provider catalogs split mixed movie and series results into contigu
       if (pathname === "/catalog/movie/cbx-on-netflix/skip=4.json") return Response.json({ metas: [] }, { headers: {
         "Cache-Control": "public, s-maxage=1800", "X-CBX-Refresh-TTL": "1800",
       } });
-      const match = /^\\/meta\\/(movie|series)\\/(cbx_\\d+)\\.json$/.exec(pathname);
+      const match = new RegExp("^/meta/(movie|series)/(cbx_\\d+)\\.json$").exec(pathname);
       if (match) {
         const meta = mixed.find((item) => item.id === match[2] && item.type === match[1]);
         return meta ? Response.json({ meta: { ...meta, ...(match[1] === "series" ? { videos: [] } : {}) } }, { headers: {
