@@ -35,6 +35,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-
       - name: Build static addon from live CinemaBox API (draft branch only)
+        id: static_build
         if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
         timeout-minutes: 350
         env:
@@ -47,7 +48,7 @@ jobs:
           CBX_STATIC_MAX_METAS: "50000"
         run: npm run static:addon:build
       - name: Save snapshot and resumable checkpoint (even after failure)
-        if: always() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
+        if: always() && steps.static_build.outcome != 'skipped' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
         uses: actions/cache/save@v4
         with:
           path: |
