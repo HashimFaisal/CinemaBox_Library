@@ -44,6 +44,14 @@ export function staticManifest(source) {
     if (extras.some((extra) => extra?.isRequired && !Array.isArray(extra.options))) continue;
     catalogs.push({ ...catalog, extra: extras });
   }
+  // Provider snapshots mix movie and series records; expose a type-correct
+  // companion catalog for series in the static edition.
+  for (const catalog of [...catalogs]) {
+    if (catalog.type !== "movie" || !/^cbx-on-/.test(catalog.id)) continue;
+    if (catalogs.some((item) => item.type === "series" && item.id === catalog.id)) continue;
+    const arabic = /[\u0600-\u06FF]/.test(catalog.name || "");
+    catalogs.push({ ...catalog, type: "series", name: catalog.name + (arabic ? " — مسلسلات" : " — Series"), staticMixedProvider: true });
+  }
   return {
     ...source,
     catalogs,
@@ -90,6 +98,7 @@ export function catalogPlans(manifest) {
         name: catalog.name,
         pageSize: Number(catalog.pageSize) > 0 ? Number(catalog.pageSize) : 50,
         paged: extras.some((extra) => extra.name === "skip"),
+        mixedProvider: catalog.staticMixedProvider === true || /^cbx-on-/.test(catalog.id),
         values,
       });
     }
@@ -165,6 +174,70 @@ async function addonJson(addon, env, route) {
   return { body, response };
 }
 
+async function buildMixedProviderCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
+  // The provider source route is movie-typed but returns a mixed list. Read it
+  // once per provider/type plan, retain only the requested type, and repack the
+  // filtered records into contiguous Nuvio pages.
+  const sourcePlan = { ...plan, type: "movie" };
+  const seen = new Set();
+  const seenSource = new Set();
+  const pending = [];
+  const pages = [];
+  let sourceSkip = 0;
+  let outputSkip = 0;
+  let stalledPages = 0;
+  let terminal = false;
+  const publishPage = (items, partial = false) => {
+    const route = catalogRoute(plan, outputSkip);
+    writeRoute(root, route, { metas: items }, routeRecords);
+    pages.push({ route: route.startsWith("/") ? route.slice(1) : route, count: items.length, partial });
+    outputSkip += items.length;
+  };
+  for (let page = 0; page < maxPages; page++) {
+    const sourceRoute = catalogRoute(sourcePlan, sourceSkip);
+    let body = null;
+    let refreshTtl = 0;
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let result;
+      try { result = await addonJson(addon, env, sourceRoute); }
+      catch (error) { lastError = error; if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1))); continue; }
+      body = result.body;
+      if (!Array.isArray(body.metas)) throw new Error(sourceRoute + ": response has no metas array");
+      refreshTtl = catalogRefreshTtl(result.response);
+      if (refreshTtl >= CACHE.catalogPartial && (body.metas.length > 0 || refreshTtl >= CACHE.catalogLinking)) break;
+      lastError = new Error(sourceRoute + ": incomplete/empty provider page (refresh-ttl=" + refreshTtl + "s)");
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, body.metas.length === 0 ? Math.max(CACHE.catalogEmptyRetry, refreshTtl + 1) * 1000 : 1500 * (attempt + 1)));
+    }
+    if (!body || !Array.isArray(body.metas) || refreshTtl < CACHE.catalogPartial || (refreshTtl < CACHE.catalogLinking && body.metas.length === 0)) throw lastError || new Error(sourceRoute + ": incomplete provider page");
+    if (body.metas.length > sourcePlan.pageSize) throw new Error(sourceRoute + ": returned " + body.metas.length + " items, exceeding page size " + sourcePlan.pageSize);
+    let newSourceIds = 0;
+    for (let itemIndex = 0; itemIndex < body.metas.length; itemIndex++) {
+      const meta = body.metas[itemIndex];
+      if (!meta || !["movie", "series"].includes(meta.type) || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
+        const sample = JSON.stringify(meta ?? null);
+        throw new Error(sourceRoute + ": malformed mixed provider item at index " + itemIndex + "; received=" + sample.slice(0, 700));
+      }
+      if (!seenSource.has(meta.id)) { seenSource.add(meta.id); newSourceIds++; }
+      if (meta.type !== plan.type || seen.has(meta.id)) continue;
+      seen.add(meta.id);
+      pending.push(meta);
+    }
+    if (body.metas.length > 0 && newSourceIds === 0) {
+      stalledPages++;
+      if (stalledPages >= 3) throw new Error(sourceRoute + ": mixed provider pagination made no progress for " + stalledPages + " consecutive pages");
+    } else stalledPages = 0;
+    while (pending.length >= plan.pageSize) publishPage(pending.splice(0, plan.pageSize), refreshTtl < CACHE.catalogLinking);
+    const partial = refreshTtl < CACHE.catalogLinking;
+    if (body.metas.length === 0 || (!partial && body.metas.length < sourcePlan.pageSize)) { terminal = true; break; }
+    sourceSkip += body.metas.length;
+    if (page === maxPages - 1) throw new Error(plan.type + "/" + plan.id + ": exceeded MAX_PAGES=" + maxPages);
+  }
+  if (pending.length) publishPage(pending, false);
+  if (!pages.length) publishPage([], false);
+  if (!terminal && pages.length === 0) throw new Error(plan.type + "/" + plan.id + ": provider catalog did not reach a terminal page");
+  return { plan, pages, ids: [...seen] };
+}
 async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX_PAGES) {
   // Source offsets and published offsets are intentionally separate. CinemaBox
   // can shift live results and repeat ids across source pages. We advance the
@@ -296,7 +369,9 @@ export async function buildStaticAddon({
 
     const catalogResults = await mapLimit(plans, concurrency, async (plan) => {
       const bounded = { ...plan, pageSize: plan.pageSize, paged: plan.paged };
-      return buildCatalog(addon, env, stage, bounded, records, maxPages);
+      return bounded.mixedProvider
+        ? buildMixedProviderCatalog(addon, env, stage, bounded, records, maxPages)
+        : buildCatalog(addon, env, stage, bounded, records, maxPages);
     });
 
     const titleMap = new Map();
