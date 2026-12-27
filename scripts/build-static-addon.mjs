@@ -50,7 +50,7 @@ export function staticManifest(source) {
     if (catalog.type !== "movie" || !/^cbx-on-/.test(catalog.id)) continue;
     if (catalogs.some((item) => item.type === "series" && item.id === catalog.id)) continue;
     const arabic = /[\u0600-\u06FF]/.test(catalog.name || "");
-    catalogs.push({ ...catalog, type: "series", name: catalog.name + (arabic ? " — مسلسلات" : " — Series"), staticMixedProvider: true });
+    catalogs.push({ ...catalog, type: "series", name: catalog.name + (arabic ? " — مسلسلات" : " — Series") });
   }
   return {
     ...source,
@@ -98,7 +98,7 @@ export function catalogPlans(manifest) {
         name: catalog.name,
         pageSize: Number(catalog.pageSize) > 0 ? Number(catalog.pageSize) : 50,
         paged: extras.some((extra) => extra.name === "skip"),
-        mixedProvider: catalog.staticMixedProvider === true || /^cbx-on-/.test(catalog.id),
+        mixedProvider: /^cbx-on-/.test(catalog.id),
         values,
       });
     }
