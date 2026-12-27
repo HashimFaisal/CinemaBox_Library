@@ -390,6 +390,34 @@ function previousIndex(outDir) {
   }
 }
 
+function saveCheckpoint(dir, state) {
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, "checkpoint.json");
+  const temporary = target + ".tmp";
+  fs.writeFileSync(temporary, JSON.stringify(state));
+  fs.renameSync(temporary, target);
+}
+
+function loadCheckpoint(dir, fingerprint) {
+  try {
+    const state = JSON.parse(fs.readFileSync(path.join(dir, "checkpoint.json"), "utf8"));
+    if (state?.schema !== 1 || state.fingerprint !== fingerprint ||
+        !state.completedCatalogs || !Array.isArray(state.routes)) return null;
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+function validCheckpointRoute(root, entry) {
+  try {
+    const raw = fs.readFileSync(diskPath(root, "/" + entry.path), "utf8");
+    return sha256(raw) === entry.sha256;
+  } catch {
+    return false;
+  }
+}
+
 export async function buildStaticAddon({
   addon,
   env = {},
@@ -403,6 +431,7 @@ export async function buildStaticAddon({
 } = {}) {
   if (!addon || typeof addon.handle !== "function") throw new TypeError("An addon with handle(request, env) is required");
   const prior = previousIndex(outDir);
+  const checkpointDir = `${outDir}.checkpoint`;
   const stage = `${outDir}.staging-${process.pid}`;
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
@@ -414,17 +443,48 @@ export async function buildStaticAddon({
     const plans = catalogPlans(manifest);
     if (!plans.length) throw new Error("No finite catalogs can be built for the static manifest");
 
-    console.log(`[static-build] catalogs: ${plans.length} variants; concurrency=${concurrency}`);
+    const fingerprint = sha256(json({ id: manifest.id, version: sourceManifest.version, plans }));
+    let checkpoint = loadCheckpoint(checkpointDir, fingerprint);
+    if (!checkpoint) {
+      fs.rmSync(checkpointDir, { recursive: true, force: true });
+      checkpoint = { schema: 1, fingerprint, startedAt: now.toISOString(), completedCatalogs: {}, routes: [] };
+      fs.mkdirSync(checkpointDir, { recursive: true });
+      saveCheckpoint(checkpointDir, checkpoint);
+    }
+
+    // Only trust checkpoint entries whose files still match their recorded hashes.
+    checkpoint.routes = checkpoint.routes.filter((entry) => validCheckpointRoute(checkpointDir, entry));
+    for (const entry of checkpoint.routes) records.set(entry.path, entry);
+    for (const [key, saved] of Object.entries(checkpoint.completedCatalogs)) {
+      if (!Array.isArray(saved?.routes) || !saved.routes.every((entry) => validCheckpointRoute(checkpointDir, entry))) {
+        delete checkpoint.completedCatalogs[key];
+      }
+    }
+    saveCheckpoint(checkpointDir, checkpoint);
+
+    console.log(`[static-build] catalogs: ${plans.length} variants; concurrency=${concurrency}; resumed=${Object.keys(checkpoint.completedCatalogs).length}`);
     let completedCatalogs = 0;
-    const catalogResults = await mapLimit(plans, concurrency, async (plan) => {
+    const catalogResults = await mapLimit(plans, concurrency, async (plan, index) => {
+      const saved = checkpoint.completedCatalogs[String(index)];
+      if (saved && saved.fingerprint === fingerprint && saved.result) {
+        completedCatalogs++;
+        console.log(`[static-build] catalog reused ${completedCatalogs}/${plans.length} ${plan.type}/${plan.id}`);
+        return saved.result;
+      }
       const started = Date.now();
       console.log(`[static-build] catalog start ${plan.type}/${plan.id}`);
       const bounded = { ...plan, pageSize: plan.pageSize, paged: plan.paged };
       const result = await (bounded.mixedProvider
-        ? buildMixedProviderCatalog(addon, env, stage, bounded, records, maxPages)
-        : buildCatalog(addon, env, stage, bounded, records, maxPages));
+        ? buildMixedProviderCatalog(addon, env, checkpointDir, bounded, records, maxPages)
+        : buildCatalog(addon, env, checkpointDir, bounded, records, maxPages));
+      const routeEntries = result.pages.map((page) => records.get(page.route)).filter(Boolean);
+      checkpoint.completedCatalogs[String(index)] = { fingerprint, result, routes: routeEntries };
+      const routeMap = new Map(checkpoint.routes.map((entry) => [entry.path, entry]));
+      for (const entry of routeEntries) routeMap.set(entry.path, entry);
+      checkpoint.routes = [...routeMap.values()];
+      saveCheckpoint(checkpointDir, checkpoint);
       completedCatalogs++;
-      console.log(`[static-build] catalog done ${completedCatalogs}/${plans.length} ${plan.type}/${plan.id}: ${result.ids.length} ids, ${result.pages.length} pages, ${Math.round((Date.now()-started)/1000)}s`);
+      console.log(`[static-build] catalog checkpointed ${completedCatalogs}/${plans.length} ${plan.type}/${plan.id}: ${result.ids.length} ids, ${result.pages.length} pages, ${Math.round((Date.now()-started)/1000)}s`);
       return result;
     });
 
@@ -438,11 +498,17 @@ export async function buildStaticAddon({
     const reusable = [];
     const pendingTitles = [];
     for (const title of titles) {
-      const body = reusableMetadata(outDir, prior, title.type, title.id);
+      const body = reusableMetadata(checkpointDir, checkpoint, title.type, title.id) ||
+        reusableMetadata(outDir, prior, title.type, title.id);
       if (body) {
         const route = `/meta/${encodeURIComponent(title.type)}/${encodeURIComponent(title.id)}.json`;
-        writeRoute(stage, route, body, records);
+        writeRoute(checkpointDir, route, body, records);
         reusable.push({ type: title.type, id: title.id, videos: Array.isArray(body.meta.videos) ? body.meta.videos.length : 0 });
+        const rel = route.slice(1);
+        const routeMap = new Map(checkpoint.routes.map((entry) => [entry.path, entry]));
+        routeMap.set(rel, records.get(rel));
+        checkpoint.routes = [...routeMap.values()];
+        saveCheckpoint(checkpointDir, checkpoint);
       } else pendingTitles.push(title);
     }
     console.log(`[static-build] metadata: ${titles.length} titles; reuse=${reusable.length}; fetch=${pendingTitles.length}; concurrency=${metadataConcurrency}`);
@@ -453,8 +519,13 @@ export async function buildStaticAddon({
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
       const meta = body.meta;
-      writeRoute(stage, route, body, records);
+      writeRoute(checkpointDir, route, body, records);
       completed++;
+      const rel = route.slice(1);
+      const routeMap = new Map(checkpoint.routes.map((entry) => [entry.path, entry]));
+      routeMap.set(rel, records.get(rel));
+      checkpoint.routes = [...routeMap.values()];
+      saveCheckpoint(checkpointDir, checkpoint);
       if (completed % 25 === 0 || Date.now() - lastProgressAt >= 30000 || completed === pendingTitles.length) {
         console.log(`[static-build] metadata progress ${completed}/${pendingTitles.length} fetched (+${reusable.length} reused), elapsed=${Math.round((Date.now()-startedMetadata)/1000)}s`);
         lastProgressAt = Date.now();
@@ -463,7 +534,11 @@ export async function buildStaticAddon({
     });
     const metadataResults = [...reusable, ...fetchedResults];
 
-    const routeList = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const usedPaths = new Set([
+      ...catalogResults.flatMap((result) => result.pages.map((page) => page.route)),
+      ...metadataResults.map((item) => `meta/${encodeURIComponent(item.type)}/${encodeURIComponent(item.id)}.json`),
+    ]);
+    const routeList = [...usedPaths].map((route) => records.get(route)).filter(Boolean).sort((a, b) => a.path.localeCompare(b.path));
     const version = sha256(json(routeList)).slice(0, 16);
     manifest.version = `${sourceManifest.version || "1.0.0"}-static.${version}`;
     const sourceDescription = String(sourceManifest.description || "");
@@ -472,6 +547,14 @@ export async function buildStaticAddon({
       ? "CinemaBox Library: browse movie and series catalogs with full details, seasons and episodes. Search is unavailable in this static edition."
       : "مكتبة CinemaBox لتصفح الأفلام والمسلسلات وفتح التفاصيل والمواسم والحلقات. البحث المباشر غير متاح في النسخة الثابتة.";
     if (sourceManifest.logo) manifest.logo = SITE_ROOT + "/logo.png";
+    // Assemble the public snapshot from verified checkpoint files. The public
+    // directory is swapped only after every route and metadata record is complete.
+    for (const entry of routeList) {
+      const source = diskPath(checkpointDir, "/" + entry.path);
+      const target = diskPath(stage, "/" + entry.path);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(source, target);
+    }
     fs.writeFileSync(path.join(stage, ".nojekyll"), "");
     writeRoute(stage, "/manifest.json", manifest, records);
 
@@ -506,6 +589,7 @@ export async function buildStaticAddon({
       fs.mkdirSync(path.dirname(outDir), { recursive: true });
       fs.renameSync(stage, outDir);
       fs.rmSync(backup, { recursive: true, force: true });
+      fs.rmSync(checkpointDir, { recursive: true, force: true });
     } catch (error) {
       if (fs.existsSync(backup) && !fs.existsSync(outDir)) fs.renameSync(backup, outDir);
       throw error;
