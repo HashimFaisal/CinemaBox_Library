@@ -263,7 +263,8 @@ test("static build retries a temporarily incomplete metadata response", async ()
       } });
       if (pathname === "/meta/movie/cbx_9.json") {
         metadataCalls++;
-        const age = metadataCalls === 1 ? 30 : 3600;
+        if (metadataCalls === 1) return new Response("rate limited", { status: 429 });
+        const age = metadataCalls === 2 ? 30 : 3600;
         return Response.json({ meta: { id: "cbx_9", type: "movie", name: "Nine" } }, { headers: {
           "Cache-Control": "public, s-maxage=" + age,
         } });
@@ -274,10 +275,10 @@ test("static build retries a temporarily incomplete metadata response", async ()
   try {
     const result = await buildStaticAddon({
       addon, outDir, concurrency: 1, metadataConcurrency: 1,
-      metadataRetryDelays: [0], maxPages: 3,
+      metadataRetryDelays: [0, 0], maxPages: 3,
     });
     assert.equal(result.metadataCount, 1);
-    assert.equal(metadataCalls, 2);
+    assert.equal(metadataCalls, 3);
     assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_9.json")));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
