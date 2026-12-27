@@ -27,8 +27,8 @@ jobs:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
           CBX_STATIC_CONCURRENCY: "2"
-          CBX_STATIC_MAX_PAGES: "250"
-          CBX_STATIC_MAX_METAS: "12000"
+          CBX_STATIC_MAX_PAGES: "600"
+          CBX_STATIC_MAX_METAS: "50000"
         run: npm run static:addon:build
       - name: Upload generated static addon for inspection (no deployment)
         if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
