@@ -92,6 +92,39 @@ test("static build accepts a confirmed terminal empty page when s-maxage is hour
   }
 });
 
+test("static build fails closed when source pagination repeats without new titles", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-stalled-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "stalled", name: "Stalled", pageSize: 2, extra: [{ name: "skip" }] }],
+  };
+  const repeated = [
+    { id: "cbx_1", type: "movie", name: "One" },
+    { id: "cbx_2", type: "movie", name: "Two" },
+  ];
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname.startsWith("/catalog/movie/stalled")) return Response.json({ metas: repeated }, { headers: {
+        "Cache-Control": "public, s-maxage=1800",
+        "X-CBX-Refresh-TTL": "1800",
+      } });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    await assert.rejects(
+      () => buildStaticAddon({ addon, outDir, concurrency: 1, maxPages: 10 }),
+      /pagination made no progress for 3 consecutive pages/,
+    );
+    assert.equal(fs.existsSync(outDir), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("static build writes every catalog page and matching metadata, then computes a no-op delta", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-"));
   const outDir = path.join(dir, "static-addon");
