@@ -1,4 +1,5 @@
 name: Validate CinemaBox Library
+# Trigger a resumable live build on this draft branch after tests pass.
 
 on:
   workflow_dispatch:
