@@ -265,8 +265,10 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
   if (!state) {
     state = { items: [], seen: new Set(), nextOffset: 0, exhausted: false, failed: false, pending: null, sources: null };
     directProviderCache.set(cacheKey, state);
-    state.sources = await providerStateSources(tmdb, key, region);
+    state.sources = providerStateSources(tmdb, key, region);
   }
+  state.sources = await state.sources;
+  state.failed = false; // a later request retries the same upstream page after a transient failure
   const target = Math.min(PROVIDER_MAX, at + DIRECT_CATALOG_PAGE_SIZE);
   await fillDirectProviderState({ client, tmdb, key, region, state, target });
   const out = state.items.slice(at, at + DIRECT_CATALOG_PAGE_SIZE);
