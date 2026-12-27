@@ -104,6 +104,36 @@ test("direct provider rows scan past unmatched TMDB pages and cache the mixed re
   clearProviderCache();
 });
 
+
+test("direct provider rows retry CinemaBox bridge failures instead of treating them as no matches", async () => {
+  clearProviderCache();
+  let searchCalls = 0;
+  const tmdb = {
+    async get(path) {
+      if (path.startsWith("watch/providers/")) return { results: [{ provider_id: 8, provider_name: "Netflix" }] };
+      return path === "discover/movie"
+        ? { total_pages: 1, results: [{ id: 31, title: "Retry Hit", release_date: "2025-01-01" }] }
+        : { total_pages: 1, results: [] };
+    },
+  };
+  const client = {
+    async search() {
+      searchCalls++;
+      if (searchCalls === 1) throw new Error("temporary CinemaBox timeout");
+      return { results: [{ id: 310, type: "MOVIE", title: "Retry Hit", year: 2025 }] };
+    },
+  };
+  const first = await directProviderSlice({ client, tmdb, key: "netflix", skip: 0, region: "IQ" });
+  assert.equal(first.length, 0);
+  assert.equal(first.provisional, true, "failed matching is not a complete empty page");
+  const retry = await directProviderSlice({ client, tmdb, key: "netflix", skip: 0, region: "IQ" });
+  assert.equal(retry.length, 1);
+  assert.equal(retry[0].id, 310);
+  assert.equal(retry.provisional, undefined);
+  assert.equal(searchCalls, 2);
+  clearProviderCache();
+});
+
 test("catalogs: every streaming service on home and in Discover", () => {
   assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").filter((c) => !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   const options = discoverOptions("cbx-browse-providers");
