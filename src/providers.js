@@ -211,21 +211,27 @@ async function fillDirectProviderState({ client, tmdb, key, region, state, targe
         const source = state.sources[i];
         if (!source) return { kind, hits: [], failed: false, hasMore: false };
         if (source.failed) return { kind, hits: [], failed: true, hasMore: true };
-        const body = await tmdb.get(`discover/${kind}`, {
-          with_watch_providers: source.ids.join("|"),
-          watch_region: source.region,
-          with_watch_monetization_types: "flatrate",
-          sort_by: "popularity.desc",
-          include_adult: "false",
-          page,
-        }).catch(() => null);
-        if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true, hasMore: true };
-        const totalPages = Math.min(DIRECT_PROVIDER_SCAN_PAGES, Math.max(0, Number(body.total_pages) || (body.results.length ? page : 0)));
+        const pageKey = `${kind}:${page}`;
+        let sourcePage = state.pageCache.get(pageKey);
+        if (!sourcePage) {
+          const body = await tmdb.get(`discover/${kind}`, {
+            with_watch_providers: source.ids.join("|"),
+            watch_region: source.region,
+            with_watch_monetization_types: "flatrate",
+            sort_by: "popularity.desc",
+            include_adult: "false",
+            page,
+          }).catch(() => null);
+          if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true, hasMore: true };
+          const totalPages = Math.min(DIRECT_PROVIDER_SCAN_PAGES, Math.max(0, Number(body.total_pages) || (body.results.length ? page : 0)));
+          sourcePage = { results: body.results, totalPages };
+          state.pageCache.set(pageKey, sourcePage);
+        }
         return {
           kind,
-          hits: body.results.slice(offset, offset + 10),
+          hits: sourcePage.results.slice(offset, offset + 10),
           failed: false,
-          hasMore: page < totalPages || body.results.length > offset + 10,
+          hasMore: page < sourcePage.totalPages || sourcePage.results.length > offset + 10,
         };
       }));
       if (batches.some((batch) => batch.failed)) { state.failed = true; return; }
@@ -272,7 +278,7 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
   const cacheKey = `${region}:${key}`;
   let state = directProviderCache.get(cacheKey);
   if (!state) {
-    state = { items: [], seen: new Set(), nextOffset: 0, exhausted: false, failed: false, pending: null, sources: null };
+    state = { items: [], seen: new Set(), pageCache: new Map(), nextOffset: 0, exhausted: false, failed: false, pending: null, sources: null };
     directProviderCache.set(cacheKey, state);
     state.sources = providerStateSources(tmdb, key, region);
   }
