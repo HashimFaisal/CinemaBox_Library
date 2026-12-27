@@ -64,3 +64,22 @@ HTTP endpoint or a change in the Nuvio app; neither is introduced here.
 This is a build pipeline, not a production release. The static output must be
 built and inspected before any Pages deployment. The existing production
 library is not changed by running this command or the build-only workflow.
+
+## Direct provider catalogs and build limits
+
+Streaming-provider rows in this static build do not depend on generated
+`public/pv` files or a D1 identity registry. The build queries TMDB's provider
+catalogs and bridges candidate titles back to CinemaBox using the addon's
+existing exact-title and near-year matching. It scans the same bounded
+25-page source window used by the former provider-data builder, continues past
+candidate pages that contain no CinemaBox match, and shares the discovered
+results between the movie and series variants. A failed provider lookup remains
+a retryable build error; it is not silently published as an empty service row.
+
+Catalog plans are processed with low concurrency, while title metadata uses a
+separate bounded concurrency setting
+(`CBX_STATIC_META_CONCURRENCY`, default 6). This avoids serial detail requests
+without sending an unbounded burst to CinemaBox.
+
+Normal pushes run syntax and unit tests. The expensive live API build runs only
+when manually dispatched or when a commit message contains `[live-build]`.
