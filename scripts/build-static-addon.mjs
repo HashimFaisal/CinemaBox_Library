@@ -436,6 +436,8 @@ export async function buildStaticAddon({
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
   const records = new Map();
+  fs.mkdirSync(checkpointDir, { recursive: true });
+  fs.mkdirSync(outDir, { recursive: true });
 
   try {
     const { body: sourceManifest } = await addonJson(addon, env, "/manifest.json");
