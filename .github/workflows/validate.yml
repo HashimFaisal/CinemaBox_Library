@@ -1,10 +1,15 @@
 name: Validate CinemaBox Library
 
 on:
+  workflow_dispatch:
   push:
     branches: ["**"]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: cbx-static-validation-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -20,7 +25,7 @@ jobs:
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
       - name: Build static addon from live CinemaBox API (draft branch only)
-        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
         timeout-minutes: 350
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -32,7 +37,7 @@ jobs:
           CBX_STATIC_MAX_METAS: "50000"
         run: npm run static:addon:build
       - name: Upload generated static addon for inspection (no deployment)
-        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
         uses: actions/upload-artifact@v4
         with:
           name: cinemabox-static-addon-draft
