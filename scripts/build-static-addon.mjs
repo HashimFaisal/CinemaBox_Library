@@ -362,6 +362,25 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
   return { plan, pages, ids: [...seen] };
 }
 
+function reusableMetadata(outDir, prior, type, id) {
+  if (!prior || !Array.isArray(prior.routes)) return null;
+  const route = `meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
+  const record = prior.routes.find((item) => item?.path === route);
+  if (!record || typeof record.sha256 !== "string") return null;
+  try {
+    const file = diskPath(outDir, `/${route}`);
+    const raw = fs.readFileSync(file, "utf8");
+    if (sha256(raw) !== record.sha256) return null;
+    const body = JSON.parse(raw);
+    const meta = body?.meta;
+    if (!meta || meta.type !== type || meta.id !== id || typeof meta.name !== "string" || !meta.name) return null;
+    if (type === "series" && !Array.isArray(meta.videos)) return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
+
 function previousIndex(outDir) {
   try {
     const value = JSON.parse(fs.readFileSync(path.join(outDir, "library-index.json"), "utf8"));
@@ -395,11 +414,18 @@ export async function buildStaticAddon({
     const plans = catalogPlans(manifest);
     if (!plans.length) throw new Error("No finite catalogs can be built for the static manifest");
 
+    console.log(`[static-build] catalogs: ${plans.length} variants; concurrency=${concurrency}`);
+    let completedCatalogs = 0;
     const catalogResults = await mapLimit(plans, concurrency, async (plan) => {
+      const started = Date.now();
+      console.log(`[static-build] catalog start ${plan.type}/${plan.id}`);
       const bounded = { ...plan, pageSize: plan.pageSize, paged: plan.paged };
-      return bounded.mixedProvider
+      const result = await (bounded.mixedProvider
         ? buildMixedProviderCatalog(addon, env, stage, bounded, records, maxPages)
-        : buildCatalog(addon, env, stage, bounded, records, maxPages);
+        : buildCatalog(addon, env, stage, bounded, records, maxPages));
+      completedCatalogs++;
+      console.log(`[static-build] catalog done ${completedCatalogs}/${plans.length} ${plan.type}/${plan.id}: ${result.ids.length} ids, ${result.pages.length} pages, ${Math.round((Date.now()-started)/1000)}s`);
+      return result;
     });
 
     const titleMap = new Map();
@@ -409,15 +435,33 @@ export async function buildStaticAddon({
     if (titleMap.size > maxMetas) throw new Error(`Static metadata count ${titleMap.size} exceeds safety limit ${maxMetas}`);
     const titles = [...titleMap.values()];
 
+    const reusable = [];
+    const pendingTitles = [];
+    for (const title of titles) {
+      const body = reusableMetadata(outDir, prior, title.type, title.id);
+      if (body) {
+        const route = `/meta/${encodeURIComponent(title.type)}/${encodeURIComponent(title.id)}.json`;
+        writeRoute(stage, route, body, records);
+        reusable.push({ type: title.type, id: title.id, videos: Array.isArray(body.meta.videos) ? body.meta.videos.length : 0 });
+      } else pendingTitles.push(title);
+    }
+    console.log(`[static-build] metadata: ${titles.length} titles; reuse=${reusable.length}; fetch=${pendingTitles.length}; concurrency=${metadataConcurrency}`);
     let completed = 0;
-    const metadataResults = await mapLimit(titles, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
+    const startedMetadata = Date.now();
+    let lastProgressAt = Date.now();
+    const fetchedResults = await mapLimit(pendingTitles, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
       const meta = body.meta;
       writeRoute(stage, route, body, records);
       completed++;
+      if (completed % 25 === 0 || Date.now() - lastProgressAt >= 30000 || completed === pendingTitles.length) {
+        console.log(`[static-build] metadata progress ${completed}/${pendingTitles.length} fetched (+${reusable.length} reused), elapsed=${Math.round((Date.now()-startedMetadata)/1000)}s`);
+        lastProgressAt = Date.now();
+      }
       return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
     });
+    const metadataResults = [...reusable, ...fetchedResults];
 
     const routeList = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
     const version = sha256(json(routeList)).slice(0, 16);
