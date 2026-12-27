@@ -558,7 +558,7 @@ export async function buildStaticAddon({
     fs.writeFileSync(path.join(stage, ".nojekyll"), "");
     writeRoute(stage, "/manifest.json", manifest, records);
 
-    const finalRoutes = [...records.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const finalRoutes = [...routeList, records.get("manifest.json")].filter(Boolean).sort((a, b) => a.path.localeCompare(b.path));
     const currentByPath = new Map(finalRoutes.map((entry) => [entry.path, entry]));
     const previousByPath = new Map((prior?.routes || []).map((entry) => [entry.path, entry]));
     const upsert = finalRoutes.filter((entry) => previousByPath.get(entry.path)?.sha256 !== entry.sha256);
