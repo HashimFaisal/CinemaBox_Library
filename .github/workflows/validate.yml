@@ -28,7 +28,9 @@ jobs:
         if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
         uses: actions/cache/restore@v4
         with:
-          path: public/static-addon/
+          path: |
+            public/static-addon/
+            public/static-addon.checkpoint/
           key: ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-
@@ -44,11 +46,13 @@ jobs:
           CBX_STATIC_MAX_PAGES: "600"
           CBX_STATIC_MAX_METAS: "50000"
         run: npm run static:addon:build
-      - name: Save completed static snapshot for incremental rebuilds
-        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
+      - name: Save snapshot and resumable checkpoint (even after failure)
+        if: always() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
         uses: actions/cache/save@v4
         with:
-          path: public/static-addon/
+          path: |
+            public/static-addon/
+            public/static-addon.checkpoint/
           key: ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-${{ github.run_id }}
       - name: Upload generated static addon for inspection (no deployment)
         if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
