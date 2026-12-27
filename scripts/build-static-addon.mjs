@@ -255,7 +255,7 @@ async function completeMetadata(addon, env, route, type, id, retryDelays) {
     } catch (error) {
       lastError = error;
       // A permanent client error is not made better by retrying the same id.
-      if (/HTTP 4\\d\\d/.test(String(error?.message || error))) throw error;
+      if (/HTTP 4\d\d/.test(String(error?.message || error))) throw error;
     }
     if (attempt < retryDelays.length) {
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(retryDelays[attempt]) || 0)));
