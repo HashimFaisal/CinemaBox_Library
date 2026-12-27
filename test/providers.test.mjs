@@ -100,7 +100,7 @@ test("direct provider rows scan past unmatched TMDB pages and cache the mixed re
   assert.equal(next.length, 0);
   assert.equal(next.provisional, undefined);
   assert.ok(requested.some((x) => x.path === "discover/tv" && x.page === 2));
-  assert.equal(requested.filter((x) => x.page === 1).length, 4, "both halves of the first TMDB page are read once");
+  assert.equal(requested.filter((x) => x.page === 1).length, 2, "each type page is fetched once and reused for its second half");
   clearProviderCache();
 });
 
