@@ -46,6 +46,58 @@ test("catalog plans enumerate required finite extras and produce Nuvio-compatibl
   assert.equal(catalogRoute(genrePlans[0], 2), "/catalog/series/by-genre/genre=Drama&skip=2.json");
 });
 
+
+test("static provider catalogs split mixed movie and series results into contiguous typed routes", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-provider-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "cbx-on-netflix", name: "On Netflix", pageSize: 2, extra: [{ name: "skip" }] }],
+  };
+  const mixed = [
+    { id: "cbx_1", type: "movie", name: "Movie One" },
+    { id: "cbx_3", type: "series", name: "Series One" },
+    { id: "cbx_4", type: "series", name: "Series Two" },
+    { id: "cbx_2", type: "movie", name: "Movie Two" },
+  ];
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/cbx-on-netflix.json") return Response.json({ metas: mixed.slice(0, 2) }, { headers: {
+        "Cache-Control": "public, s-maxage=1800", "X-CBX-Refresh-TTL": "1800",
+      } });
+      if (pathname === "/catalog/movie/cbx-on-netflix/skip=2.json") return Response.json({ metas: mixed.slice(2, 4) }, { headers: {
+        "Cache-Control": "public, s-maxage=1800", "X-CBX-Refresh-TTL": "1800",
+      } });
+      if (pathname === "/catalog/movie/cbx-on-netflix/skip=4.json") return Response.json({ metas: [] }, { headers: {
+        "Cache-Control": "public, s-maxage=1800", "X-CBX-Refresh-TTL": "1800",
+      } });
+      const match = /^\\/meta\\/(movie|series)\\/(cbx_\\d+)\\.json$/.exec(pathname);
+      if (match) {
+        const meta = mixed.find((item) => item.id === match[2] && item.type === match[1]);
+        return meta ? Response.json({ meta: { ...meta, ...(match[1] === "series" ? { videos: [] } : {}) } }, { headers: {
+          "Cache-Control": "public, s-maxage=3600",
+        } }) : new Response("not found", { status: 404 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    const result = await buildStaticAddon({ addon, outDir, concurrency: 1, maxPages: 5 });
+    assert.equal(result.titleCount, 4);
+    assert.equal(result.movieCount, 2);
+    assert.equal(result.seriesCount, 2);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(outDir, "catalog/movie/cbx-on-netflix.json"), "utf8")).metas.map((x) => x.id), ["cbx_1", "cbx_2"]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(outDir, "catalog/series/cbx-on-netflix.json"), "utf8")).metas.map((x) => x.id), ["cbx_3", "cbx_4"]);
+    const built = JSON.parse(fs.readFileSync(path.join(outDir, "manifest.json"), "utf8"));
+    assert.ok(built.catalogs.some((x) => x.id === "cbx-on-netflix" && x.type === "series"));
+    assert.ok(built.catalogs.every((x) => !Object.hasOwn(x, "staticMixedProvider")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("catalog refresh TTL distinguishes terminal empty pages from partial empty responses", () => {
   const terminal = new Response(null, { headers: {
     "Cache-Control": "public, s-maxage=112",
