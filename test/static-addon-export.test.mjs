@@ -308,3 +308,61 @@ test("static build refuses incomplete catalog pages and preserves the previous o
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test("static build resumes completed catalogs after a failed later catalog", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-resume-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [
+      { type: "movie", id: "first", name: "First", pageSize: 2, extra: [{ name: "skip" }] },
+      { type: "movie", id: "second", name: "Second", pageSize: 2, extra: [{ name: "skip" }] },
+    ],
+  };
+  let firstCalls = 0;
+  let secondCalls = 0;
+  let secondReady = false;
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/first.json") {
+        firstCalls++;
+        return Response.json({ metas: [{ id: "cbx_101", type: "movie", name: "First title" }] }, { headers: {
+          "Cache-Control": "public, s-maxage=1800", "X-CBX-Refresh-TTL": "1800",
+        } });
+      }
+      if (pathname === "/catalog/movie/second.json") {
+        secondCalls++;
+        if (!secondReady) return new Response("temporary upstream failure", { status: 503 });
+        return Response.json({ metas: [{ id: "cbx_102", type: "movie", name: "Second title" }] }, { headers: {
+          "Cache-Control": "public, s-maxage=1800", "X-CBX-Refresh-TTL": "1800",
+        } });
+      }
+      const match = /^\/meta\/movie\/(cbx_\d+)\.json$/.exec(pathname);
+      if (match) return Response.json({ meta: {
+        id: match[1], type: "movie", name: match[1] === "cbx_101" ? "First title" : "Second title",
+      } }, { headers: { "Cache-Control": "public, s-maxage=3600" } });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    await assert.rejects(
+      () => buildStaticAddon({ addon, outDir, concurrency: 1, metadataConcurrency: 1, maxPages: 5 }),
+      /HTTP 503/,
+    );
+    assert.equal(firstCalls, 1);
+    assert.ok(fs.existsSync(outDir + ".checkpoint/checkpoint.json"));
+    secondReady = true;
+    const result = await buildStaticAddon({ addon, outDir, concurrency: 1, metadataConcurrency: 1, maxPages: 5 });
+    assert.equal(firstCalls, 1, "the first completed catalog must not be fetched again");
+    assert.equal(secondCalls, 4, "the failed catalog is retried, while the completed catalog is resumed");
+    assert.equal(result.titleCount, 2);
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_101.json")));
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_102.json")));
+    assert.equal(fs.existsSync(outDir + ".checkpoint"), false, "completed checkpoint is cleaned after atomic publish");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
