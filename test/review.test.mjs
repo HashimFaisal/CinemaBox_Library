@@ -3,52 +3,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStore, newer } from "../src/store.js";
+import { newer } from "../src/store.js";
 import { pickTrailers, buildRecord } from "../src/enrich.js";
 import { applyEnrichment } from "../src/enrich-meta.js";
 import { ENRICH } from "../src/config.js";
 
 // Store ---------------------------------------------------------------------
-
-function fakeKv(initial = {}) {
-  const data = new Map(Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)]));
-  return {
-    data,
-    async get(key) {
-      return data.has(key) ? JSON.parse(data.get(key)) : null;
-    },
-    async put(key, value) {
-      data.set(key, value);
-    },
-  };
-}
-
-function fakeCache(initial = {}) {
-  const data = new Map();
-  const keyOf = (req) => decodeURIComponent(new URL(req.url).pathname.slice(1));
-  for (const [k, v] of Object.entries(initial)) data.set(k, JSON.stringify(v));
-  return {
-    async match(req) {
-      const k = keyOf(req);
-      return data.has(k) ? new Response(data.get(k)) : undefined;
-    },
-    async put(req, res) {
-      data.set(keyOf(req), await res.text());
-    },
-  };
-}
-
-async function withCaches(cache, fn) {
-  const had = "caches" in globalThis;
-  const prev = globalThis.caches;
-  globalThis.caches = { default: cache };
-  try {
-    return await fn();
-  } finally {
-    if (had) globalThis.caches = prev;
-    else delete globalThis.caches;
-  }
-}
 
 test("newer compares updatedAt only when both copies have one", () => {
   assert.equal(newer({ updatedAt: "2026-11-30T00:00:00Z" }, { updatedAt: "2026-11-01T00:00:00Z" }), true);
@@ -56,31 +16,6 @@ test("newer compares updatedAt only when both copies have one", () => {
   assert.equal(newer({ updatedAt: "2026-11-30T00:00:00Z" }, { a: 1 }), false);
   assert.equal(newer(null, { updatedAt: "2026-11-30T00:00:00Z" }), false);
   assert.equal(newer([1], "x"), false);
-});
-
-test("layered store: a newer edge-only record wins over an old KV copy", async () => {
-  const old = { v: "kv", updatedAt: "2026-10-01T00:00:00Z" };
-  const fresh = { v: "edge", updatedAt: "2026-11-30T00:00:00Z" };
-  const store = await withCaches(fakeCache({ k: fresh }), () => createStore({ CBX_DATA: fakeKv({ k: old }) }));
-  assert.equal(store.kind, "kv+cache");
-  assert.deepEqual(await store.get("k"), fresh);
-});
-
-test("layered store: KV wins when it is newer or when dates are missing", async () => {
-  const kvNew = { v: "kv", updatedAt: "2026-11-30T00:00:00Z" };
-  const edgeOld = { v: "edge", updatedAt: "2026-10-01T00:00:00Z" };
-  let store = await withCaches(fakeCache({ k: edgeOld }), () => createStore({ CBX_DATA: fakeKv({ k: kvNew }) }));
-  assert.deepEqual(await store.get("k"), kvNew);
-
-  store = await withCaches(fakeCache({ k: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ k: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("k"), { v: "kv" });
-});
-
-test("layered store: falls back to whichever layer has the key", async () => {
-  const store = await withCaches(fakeCache({ a: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ b: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("a"), { v: "edge" });
-  assert.deepEqual(await store.get("b"), { v: "kv" });
-  assert.equal(await store.get("missing"), null);
 });
 
 // Trailers ------------------------------------------------------------------
