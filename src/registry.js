@@ -93,10 +93,8 @@ export function storeRegistry(store) {
         }
         return owns;
       };
-      const [ownsTmdb, ownsImdb] = await Promise.all([
-        claim("tmdb", link.tmdb),
-        claim("imdb", link.imdb),
-      ]);
+      const ownsTmdb = await claim("tmdb", link.tmdb);
+      const ownsImdb = await claim("imdb", link.imdb);
       const owned = ownedIds({ imdb: link.imdb, tmdb: link.tmdb, ownsImdb, ownsTmdb });
       if (previous.imdb && previous.imdb !== owned.imdb) await release("imdb", previous.imdb);
       if (previous.tmdb && previous.tmdb !== owned.tmdb) await release("tmdb", previous.tmdb);
