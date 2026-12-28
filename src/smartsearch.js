@@ -376,11 +376,11 @@ export async function unifiedSearch({ client, tmdb = null, registry = null, quer
   return out;
 }
 
-// The full list is kept briefly at the edge, so the next pages (skip) and
-// the same query from other users read it instead of searching again.
+// The full list is kept briefly in runtime memory, so later pages (skip)
+// in the same warm instance can reuse the search result.
 export async function smartSearchPage({ store, skip = 0, pageSize, background = null, ...args }) {
   const parts = store ? storeParts(store) : {};
-  const edge = parts.edge && parts.edge !== parts.kv ? parts.edge : null;
+  const edge = parts.edge || null;
   const profile = `${args.maxResults || SMART_SEARCH.max}:${args.tmdbHitLimit || SMART_SEARCH.tmdbHits}:${args.cbxPageLimit || SMART_SEARCH.cbxPages}`;
   const key = args.unified ? `ss5:u:${normalizeName(args.query)}` : `ss5:${args.people ? "p" : "t"}:${args.type}:${profile}:${normalizeName(args.query)}`;
   const compute = async (more) => {
@@ -393,7 +393,7 @@ export async function smartSearchPage({ store, skip = 0, pageSize, background = 
   let list = edge ? await edge.get(key).catch(() => null) : null;
   if (!Array.isArray(list)) {
     list = await compute();
-    // An empty answer is not kept: it may come from a passing TMDB / D1 issue.
+    // An empty answer is not kept: it may come from a transient upstream issue.
     if (edge && !list.partial && list.length) await edge.put(key, list, SMART_SEARCH.ttl).catch(() => null);
     // TMDB answered too late for this request ("لعبة الحبار" without Squid
     // Game): the search is finished after the response, with time to wait,
