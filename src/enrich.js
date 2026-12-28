@@ -505,8 +505,8 @@ function withDeadline(promise, ms) {
 //   record  stored/fresh record (may be { none: true }) or null
 //   pending true when the record is not ready yet (meta gets a short cache)
 // A stored record is current unless OMDb was added after it was built.
-// A stored record is current unless it was built without OMDb (backfill, or
-// before OMDB_API_KEY was added) while OMDb is enabled: OMDb may have the
+// A stored record is current unless it was built while OMDb was disabled (or
+// before OMDB_API_KEY was configured) while OMDb is enabled: OMDb may have the
 // title (unlinked records) or its IMDb data (linked records).
 export function isCurrent(record, omdbEnabled = false) {
   if (!record || record.v !== RECORD_VERSION) return false;
@@ -524,11 +524,11 @@ export function isCurrent(record, omdbEnabled = false) {
 
 const IMDB_RECHECK_MS = 3 * 86400 * 1000;
 
-// OMDb was asked and answered every request (found or "not found"). A quota
-// or network failure leaves the record unchecked, so OMDb is asked again.
+// OMDb was asked and answered (found or "not found"). A quota or network
+// failure leaves the record unchecked, so OMDb is asked again.
 export const omdbAnswered = (omdb) => Boolean(omdb) && !(omdb.failed?.() > 0);
 
-// Background OMDb completion of a backfill record: once per title per 12 h.
+// Background OMDb completion of a record without OMDb data: once per title per 12 h.
 const OMDB_REFRESH_TTL = 12 * 3600;
 
 export async function loadEnrichment({ store, type, cbxId, enabled, omdbEnabled = false, fanout = null, inline = null, waitMs = ENRICH.waitMs, background = null }) {
@@ -537,7 +537,7 @@ export async function loadEnrichment({ store, type, cbxId, enabled, omdbEnabled 
   try {
     const stored = await store.get(enrichKey(type, cbxId));
     if (isCurrent(stored, omdbEnabled)) return { record: stored, pending: false };
-    // Built without OMDb (backfill): TMDB cast, crew and person ids are all
+    // Built without OMDb: TMDB cast, crew and person ids are all
     // there, so the record is used at once; the OMDb part (IMDb rating,
     // awards) is added in the background, at most once per OMDB_REFRESH_TTL.
     if (isCurrent(stored, false) && fanout && background) {
