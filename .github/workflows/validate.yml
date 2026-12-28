@@ -26,6 +26,14 @@ jobs:
         run: npm run check
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
+      - name: Probe the previously failing movie only (no full build)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        continue-on-error: true
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+        run: node scripts/probe-static-meta.mjs
       - name: Restore previous complete static snapshot
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/cache/restore@v4
