@@ -1,19 +1,5 @@
-// Enrichment records in D1 (migrations/0004_enrich_records.sql).
-//
-// Why: the enrichment record of a title (enrich.js: TMDB / OMDb cast, crew,
-// person ids and photos, companies...) used to live in KV and in the edge cache
-// of one data center. KV allows 1000 writes a day on the free plan and the
-// backfill (registry-backfill.yml) wrote to the edge cache of the GitHub runner's
-// data center only, so most titles opened for the first time in Iraq had no
-// record yet: Nuvio received the CinemaBox cast (names and photos, no TMDB
-// person ids) and the actor pages had nothing to open. D1 is global: a record
-// stored once (backfill or first open) is read by every data center.
-//
-// recordStore(store, db) wraps the addon store: enrichment record keys
-// (enrich.js enrichKey "x1:{type}:{id}") are read from the edge cache, then D1,
-// then the previous store (KV records written before 3.5.0); they are written to
-// the edge cache and D1 (not KV). Every other key goes to the store unchanged.
-// Without D1 (tests, KV-only deployments) the store is returned as it is.
+// Compression helpers for enrichment records kept in the current runtime cache.
+// No database or external persistence layer is used.
 
 import { lz4Compress, lz4Decompress } from "./lz4.js";
 import { storeParts } from "./store.js";
@@ -46,8 +32,7 @@ export async function packRecord(record, codec = "lz4") {
   const json = new TextEncoder().encode(text);
   if (codec === "gzip") return `g:${toBase64(await streamBytes(json, new CompressionStream("gzip")))}`;
   if (json.length < COMPRESSION_MIN_BYTES) return text;
-  // D1 keeps text: base64 adds a third, so a payload lz4 barely shrinks (short
-  // Arabic text) is kept plain when that is smaller.
+  // Avoid compression when the encoded payload would be larger than plain JSON.
   const packed = `l:${json.length}:${toBase64(lz4Compress(json))}`;
   return packed.length < json.length ? packed : text;
 }
