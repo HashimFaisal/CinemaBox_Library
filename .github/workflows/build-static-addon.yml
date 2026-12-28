@@ -27,6 +27,15 @@ jobs:
         run: |
           npm run check
           npm test
+      # GitHub-hosted runners are ephemeral. Restore the previous build checkpoint
+      # so a failed 5,000-title batch can resume on the next workflow run.
+      - name: Restore static build checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: public/static-addon.checkpoint
+          key: cinemabox-static-checkpoint-${{ github.run_id }}
+          restore-keys: |
+            cinemabox-static-checkpoint-
       - name: Build static addon directly from CinemaBox API
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -55,6 +64,14 @@ jobs:
             snapshot: index.version,
           }, null, 2));
           NODE
+      # Save the checkpoint even when the build fails. A successful build
+      # removes the checkpoint after publication, so there is nothing to cache.
+      - name: Save static build checkpoint for retry
+        if: always() && hashFiles('public/static-addon.checkpoint/checkpoint.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: public/static-addon.checkpoint
+          key: cinemabox-static-checkpoint-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: cinemabox-static-addon
