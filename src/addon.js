@@ -474,7 +474,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    // Direct API mode: no database, object storage, or external KV service.
+    // Direct API mode: no database or external object/key-value storage.
     // Only this runtime's disposable memory may be reused while it remains warm.
     const baseStore = fallbackStore || (memory ||= memoryStore());
     const directCatalog = !fallbackStore;
@@ -891,6 +891,5 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     return json({ error: "not_found" }, 404);
   }
 
-  // No external quota/saver mode is used in direct API mode.
-  return { handle, saver: async () => false };
+  return { handle };
 }
