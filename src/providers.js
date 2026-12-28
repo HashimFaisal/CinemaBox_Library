@@ -394,6 +394,9 @@ export async function directNuvioSlice({ client, tmdb, id, type, genre = null, s
   if (filter.year) hits = hits.filter((h) => dateYear(h.release_date || h.first_air_date) === Number(filter.year));
   const matches = await bridgeTmdbHits(client, type, hits, DIRECT_CATALOG_PAGE_SIZE);
   const out = hits.map((hit) => liveRaw(matches.get(Number(hit.id)), hit, type)).filter(Boolean).slice(0, DIRECT_CATALOG_PAGE_SIZE);
-  if (!out.length) out.provisional = true;
+  // A successful TMDB page with no CinemaBox-linked titles is a real empty
+  // result, not an upstream outage. Only failed CinemaBox bridge searches
+  // make this page provisional and eligible for a short retry.
+  if (matches.partial) out.provisional = true;
   return out;
 }
