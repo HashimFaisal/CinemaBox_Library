@@ -97,7 +97,7 @@ function makeAddon(up, options = {}) {
 }
 
 async function get(addon, path) {
-  const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`));
+  const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`));
   return { res, body: res.status === 204 ? null : await res.json() };
 }
 
@@ -456,7 +456,7 @@ test("series meta with partially failing seasons is short-cached", async () => {
   assert.ok(body.meta.videos.every((v) => v.season === 1));
 });
 
-test("subrequests per invocation stay far below Cloudflare limits", async () => {
+test("upstream requests per invocation stay within the configured budget", async () => {
   const all = release(4000);
   const up = fakeUpstream({}, { searchPages: pagesOf(all) });
   // Every upstream request and every internal call is charged to the
@@ -911,7 +911,7 @@ test("a title opened before opens at once from its kept meta; an old one is rebu
   // Kept by an older version: answered at once (short cache), rebuilt after.
   await store.put(metaKeepKey("movie", "cbx_43365"), { ...kept, v: "0.0.1", meta: { ...kept.meta, name: "old" } }, 3600);
   const waits = [];
-  const res = await addon.handle(new Request("https://cinemabox-library.pages.dev/meta/movie/cbx_43365.json"), {}, { waitUntil: (p) => waits.push(p) });
+  const res = await addon.handle(new Request("https://cinemabox-library.test/meta/movie/cbx_43365.json"), {}, { waitUntil: (p) => waits.push(p) });
   const body = await res.json();
   assert.equal(body.meta.name, "old");
   assert.match(res.headers.get("cache-control"), new RegExp(`max-age=${CACHE.metaPartial}\\b`));
