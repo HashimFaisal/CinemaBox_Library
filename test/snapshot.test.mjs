@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDelta, buildSnapshot } from "../scripts/build-snapshot.mjs";
+import { splitMetadataBatches } from "../scripts/build-static-addon.mjs";
+
+test("metadata batches contain 5,000 titles each and preserve every title exactly once", () => {
+  const titles = Array.from({ length: 12037 }, (_, id) => ({ id }));
+  const batches = splitMetadataBatches(titles, 5000);
+  assert.deepEqual(batches.map((batch) => batch.length), [5000, 5000, 2037]);
+  assert.deepEqual(batches.flat(), titles);
+});
+
+test("metadata batch splitter handles empty input and clamps invalid sizes", () => {
+  assert.deepEqual(splitMetadataBatches([]), []);
+  assert.deepEqual(splitMetadataBatches([1, 2, 3], 0), [[1], [2], [3]]);
+});
 
 test("delta includes only changed/new sections and removed ids", () => {
   const previous = { version: "old", sections: [
