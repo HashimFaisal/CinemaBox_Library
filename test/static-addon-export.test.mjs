@@ -255,6 +255,41 @@ test("static build writes every catalog page and matching metadata, then compute
 });
 
 
+test("static build prunes catalog titles whose metadata endpoint returns 404", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-stale-meta-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }] }],
+  };
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: [
+        { id: "cbx_404", type: "movie", name: "Removed title" },
+        { id: "cbx_200", type: "movie", name: "Available title" },
+      ] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
+      if (pathname === "/meta/movie/cbx_404.json") return new Response("not found", { status: 404 });
+      if (pathname === "/meta/movie/cbx_200.json") return Response.json({ meta: {
+        id: "cbx_200", type: "movie", name: "Available title",
+      } }, { headers: { "Cache-Control": "public, s-maxage=3600" } });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    const result = await buildStaticAddon({ addon, outDir, concurrency: 1, metadataConcurrency: 1, maxPages: 3 });
+    assert.equal(result.titleCount, 1);
+    assert.equal(result.metadataCount, 1);
+    const catalog = JSON.parse(fs.readFileSync(path.join(outDir, "catalog/movie/films.json"), "utf8"));
+    assert.deepEqual(catalog.metas.map((meta) => meta.id), ["cbx_200"]);
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_200.json")));
+    assert.equal(fs.existsSync(path.join(outDir, "meta/movie/cbx_404.json")), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("static build retries a temporarily incomplete metadata response", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-meta-retry-"));
   const outDir = path.join(dir, "static-addon");
