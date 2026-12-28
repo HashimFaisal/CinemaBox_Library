@@ -8,11 +8,7 @@
     "test": "node scripts/run-tests.mjs && node scripts/test-vercel-adapter.mjs",
     "audit:live": "node scripts/live-audit.mjs",
     "bench:search": "node scripts/search-benchmark.mjs",
-    "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
     "smoke:live": "node scripts/live-smoke.mjs"
-  },
-  "devDependencies": {
-    "wrangler": "^4.0.0"
   },
   "dependencies": {
     "@vercel/functions": "^4.0.8"
