@@ -66,7 +66,7 @@ test("movie with budget, revenue and crew: verified link and full metadata", asy
   assert.match(m.description, /تقييم TMDB: 8\.2\/10 \(26,000 صوت\)/);
   assert.match(m.description, /شركات التوزيع: غير متاح/);
   assert.match(m.description, /آخر تحديث: \d{4}-\d{2}-\d{2} — المصادر: TMDB، OMDb \(IMDb\)/);
-  assert.match(m.description, /صفحة التفاصيل والممثلين: https:\/\/cinemabox-library\.pages\.dev\/title\.html\?type=movie&id=cbx_3413/);
+  assert.match(m.description, /صفحة التفاصيل والممثلين: https:\/\/cinemabox-library\.test\/title\.html\?type=movie&id=cbx_3413/);
   assert.match(res.headers.get("Cache-Control"), /s-maxage=3600/);
 });
 
