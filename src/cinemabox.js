@@ -1,7 +1,7 @@
 // Minimal CinemaBox API client. Every method performs exactly one upstream request
 // (except collections, which are bounded by MAX_COLLECTION_PAGES).
 // A client is created per incoming request and counts its upstream requests so a
-// single invocation never exceeds the Cloudflare subrequest limit.
+// single invocation stays within a bounded upstream-request budget.
 
 import * as sharedBreaker from "./breaker.js";
 import { API_BASES, UPSTREAM_HEADERS, UPSTREAM_TIMEOUT_MS, MAX_COLLECTION_PAGES, SUBREQUEST_BUDGET } from "./config.js";
