@@ -85,7 +85,7 @@ test("Nuvio genre pages treat successful unmatched TMDB results as complete empt
 test("Nuvio genre pages remain provisional when CinemaBox bridge searches fail", async () => {
   const tmdb = {
     async get() {
-      return { total_pages: 1, results: [{ id: 992, name: "A TMDB News title", first_air_date: "2024-01-01" }] };
+      return { total_pages: 1, results: [{ id: 992, name: "A TMDB News title", first_air_date: "2024-01-01", genre_ids: [10763] }] };
     },
   };
   const client = { async search() { throw new Error("temporary CinemaBox timeout"); } };
