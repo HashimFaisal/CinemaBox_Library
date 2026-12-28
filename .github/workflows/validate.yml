@@ -27,7 +27,7 @@ jobs:
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
       - name: Restore previous complete static snapshot
-        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -50,7 +50,7 @@ jobs:
           CBX_STATIC_MAX_METAS: "100000"
         run: npm run static:addon:build
       - name: Save snapshot and resumable checkpoint (even after failure)
-        if: always() && steps.static_build.outcome != 'skipped' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: always() && steps.static_build.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/cache/save@v4
         with:
           path: |
