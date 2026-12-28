@@ -28,3 +28,9 @@ export function storeParts(store) {
   if (store?.edge || store?.kv) return { edge: store.edge || store.kv, kv: store.kv || null };
   return { edge: store, kv: null };
 }
+
+// Compatibility helper for tests and local callers; production Vercel requests
+// use the same disposable in-memory store and no external bindings.
+export function createStore() {
+  return memoryStore();
+}
