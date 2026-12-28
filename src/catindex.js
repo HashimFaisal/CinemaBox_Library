@@ -216,7 +216,7 @@ export async function indexYears(client, fanout, ids, { withInfo = false } = {})
     // Titles a batch could not read (CinemaBox slow, a timeout): asked once
     // more in smaller batches (their own cached URLs), so a build does not end
     // partial (and start again minutes later) for a few slow details.
-    // Within the subrequest budget of this invocation (Workers Free: 50).
+    // Within the upstream request budget of this invocation.
     const slots = Math.max(0, RETRY_SUBREQUESTS - batches.length);
     const missing = sorted.filter((id) => !(String(id) in years) && !gone.includes(id)).slice(0, slots * RETRY_BATCH);
     if (missing.length) {
