@@ -10,6 +10,15 @@ on:
       - ".github/workflows/build-static-addon.yml"
       - "package.json"
       - "package-lock.json"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/build-static-addon.mjs"
+      - "test/snapshot.test.mjs"
+      - ".github/workflows/validate-batch-build.yml"
+      - ".github/workflows/build-static-addon.yml"
+      - "package.json"
+      - "package-lock.json"
 
 permissions:
   contents: read
