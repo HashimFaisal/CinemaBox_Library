@@ -38,7 +38,7 @@ jobs:
             ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-
       - name: Build static addon from live CinemaBox API (draft branch only)
         id: static_build
-        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         timeout-minutes: 350
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -58,7 +58,7 @@ jobs:
             public/static-addon.checkpoint/
           key: ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-${{ github.run_id }}
       - name: Upload generated static addon for inspection (no deployment)
-        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: success() && steps.static_build.outcome == 'success' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/upload-artifact@v4
         with:
           name: cinemabox-static-addon-draft
