@@ -169,16 +169,34 @@ export function splitMetadataBatches(items, batchSize = 5000) {
   return batches;
 }
 
-async function mapLimit(items, limit, worker) {
+export async function mapLimit(items, limit, worker) {
   let next = 0;
+  let firstError = null;
   const results = new Array(items.length);
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
+    while (!firstError && next < items.length) {
       const index = next++;
-      results[index] = await worker(items[index], index);
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (error) {
+        firstError ||= error;
+      }
     }
   }));
+  // Wait for every in-flight worker to settle before returning the failure.
+  // This prevents background requests from continuing for hours after one
+  // title fails, while ensuring no new title starts after the first failure.
+  if (firstError) throw firstError;
   return results;
+}
+
+export function metadataRetryDelay(retryDelay, cacheAgeSeconds) {
+  const configured = Math.max(0, Number(retryDelay) || 0);
+  const age = Math.max(0, Number(cacheAgeSeconds) || 0);
+  // Incomplete metadata is cached briefly upstream (often s-maxage=120).
+  // Retrying before that cache expires only receives the same partial response.
+  const cacheExpiry = age > 0 ? (age + 2) * 1000 : 0;
+  return Math.max(configured, cacheExpiry);
 }
 
 async function addonJson(addon, env, route) {
@@ -259,17 +277,18 @@ async function buildMixedProviderCatalog(addon, env, root, plan, routeRecords, m
 async function completeMetadata(addon, env, route, type, id, retryDelays) {
   let lastError = null;
   for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    let cacheAge = 0;
     try {
       const { body, response } = await addonJson(addon, env, route);
       const meta = body.meta;
       const valid = meta && meta.type === type && typeof meta.id === "string" &&
         meta.id === id && typeof meta.name === "string" && meta.name &&
         (type !== "series" || Array.isArray(meta.videos));
-      const age = sharedMaxAge(response);
-      if (valid && age >= CACHE.meta) return body;
+      cacheAge = sharedMaxAge(response);
+      if (valid && cacheAge >= CACHE.meta) return body;
       lastError = new Error(!valid
         ? route + ": metadata is missing, incomplete, or does not match the catalog identity"
-        : route + ": incomplete metadata (s-maxage=" + age + "s)");
+        : route + ": incomplete metadata (s-maxage=" + cacheAge + "s)");
     } catch (error) {
       lastError = error;
       // A 404 for a catalogued title means CinemaBox no longer resolves that
@@ -280,7 +299,8 @@ async function completeMetadata(addon, env, route, type, id, retryDelays) {
       if (/HTTP (?:400|401|403|405|410|422)\b/.test(String(error?.message || error))) throw error;
     }
     if (attempt < retryDelays.length) {
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(retryDelays[attempt]) || 0)));
+      const delay = metadataRetryDelay(retryDelays[attempt], cacheAge);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
   throw lastError || new Error(route + ": metadata did not become complete");
