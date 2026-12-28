@@ -17,7 +17,7 @@ test("ownedIds publishes only IDs the title actually owns", () => {
 test("memory registry publishes and resolves IMDb/TMDB IDs", async () => {
   const store = memoryStore();
   const reg = createRegistry({ store });
-  assert.equal(reg.kind, "memory");
+  assert.equal(reg.kind, "store");
   assert.deepEqual(await reg.publish("movie", 1, linked("tt0000001", 11)), { imdb: "tt0000001", tmdb: 11 });
   assert.deepEqual(await reg.owned("movie", 1), { imdb: "tt0000001", tmdb: 11 });
   assert.deepEqual(await reg.resolve("imdb", "tt0000001"), { cbx: 1, type: "movie" });
