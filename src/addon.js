@@ -34,8 +34,9 @@ import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { memoryStore, storeParts } from "./store.js";
 
-const KNOWN_MAX = 500;
 import { freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
+
+const KNOWN_MAX = 500;
 
 // Hidden sections (3.33.0): a page is never answered with their titles in it.
 class HiddenUnavailable extends Error {}
