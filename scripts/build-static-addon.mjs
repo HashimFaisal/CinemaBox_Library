@@ -316,11 +316,19 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
     const unique = [];
     for (let itemIndex = 0; itemIndex < body.metas.length; itemIndex++) {
       const meta = body.metas[itemIndex];
-      if (!meta || meta.type !== plan.type || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
-        // Include only the offending public catalog record (bounded) so a live
-        // source-shape mismatch can be diagnosed without dumping the page.
+      if (!meta || typeof meta.id !== "string" || !meta.id || typeof meta.name !== "string") {
+        // Invalid identities remain fatal: skipping them could silently truncate
+        // a catalog or create metadata routes that cannot be resolved.
         const sample = JSON.stringify(meta ?? null);
-        throw new Error(`${sourceRoute}: malformed catalog item at index ${itemIndex}; expected type=${plan.type}, string id and string name; received=${sample.slice(0, 700)}`);
+        throw new Error(`${sourceRoute}: malformed catalog item at index ${itemIndex}; expected string id and string name; received=${sample.slice(0, 700)}`);
+      }
+      // CinemaBox occasionally leaks a record from the opposite media type
+      // into an otherwise type-specific catalog. Keep the static route pure:
+      // skip and report the contaminating record rather than aborting the
+      // entire snapshot or publishing it under the wrong type.
+      if (meta.type !== plan.type) {
+        console.warn(`[static-build] skipped cross-type item ${meta.id} from ${sourceRoute}: expected ${plan.type}, received ${meta.type}`);
+        continue;
       }
       if (seen.has(meta.id)) continue;
       seen.add(meta.id);
