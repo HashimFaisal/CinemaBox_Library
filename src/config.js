@@ -66,17 +66,13 @@ export const UPSTREAM_HEADERS = {
 export const UPSTREAM_TIMEOUT_MS = 12000;
 // Number of items requested from CinemaBox per page and returned to Nuvio per page.
 export const PAGE_SIZE = 50;
-// Cloudflare limits subrequests per invocation (50 on the free plan). Every
-// invocation keeps its own count below this budget.
+// Bound upstream requests per addon invocation to keep latency predictable.
 export const SUBREQUEST_BUDGET = 44;
 export const MAX_COLLECTION_PAGES = 6;
 // Titles whose details are loaded by one internal card batch invocation
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
-// Global card store (cardstore.js, D1). A card younger than freshS is answered
-// as it is; an older one is answered too and read again after the answer.
-// A removed title is checked again after goneFreshS.
 export const CARD_STORE = { freshS: 3 * 24 * 3600, goneFreshS: 24 * 3600 };
 // Format of the card records (edge cache of /_cbx/cards, see edgeCacheKey).
 export const CARD_FORMAT = 1;
@@ -140,8 +136,7 @@ export const INDEX = {
   staleTtl: 48 * 3600,
   // Incomplete index (a child failed): retried soon.
   partialTtl: 300,
-  // KV copy (global fallback). Off: segments would use most of the daily KV
-  // write allowance of the free plan; the edge copy is refreshed in background.
+  // External persistence is disabled; index segments live only in the current runtime.
   useKv: false,
   // KV copy is refreshed at most this often (KV write limits).
   kvRefresh: 20 * 3600,
@@ -441,7 +436,7 @@ export function rowGenre(type, label) {
   return GENRES[type]?.find((g) => GENRE_AR[g] === label || g === label) || null;
 }
 
-// Built per request: Cloudflare Workers report 1970 as the time at global scope.
+// Build timestamps are created inside the request handler.
 const MIN_LAST_YEAR = 2026;
 // Oldest year with its own option per type. Older titles share one "before"
 // option: CinemaBox has only a few series before 1970 (most years of 1950-1969
@@ -755,7 +750,7 @@ export const CACHE = {
   // movie opened from a row is answered without waiting for CinemaBox. Same
   // lifetime as the card batch that read them.
   movieDetails: 3 * 24 * 3600,
-  // Persistent store (KV or edge cache) TTLs, seconds.
+  // In-memory cache TTLs, seconds.
   seasons: 6 * 3600,
   // Seasons reported by the plugin are verified; keep them longer.
   reportedSeasons: 30 * 24 * 3600,
@@ -814,7 +809,7 @@ export const QUOTA = {
   saverAt: 0.8,
   // Shares from which quota.yml opens a warning issue.
   warnAt: [0.7, 0.9],
-  // How long an isolate keeps the stored usage before reading D1 again.
+  // How long a request runtime reuses the last quota reading.
   memoMs: 5 * 60 * 1000,
   // A reading older than this is ignored (the workflow stopped running).
   staleMs: 3 * 3600 * 1000,
