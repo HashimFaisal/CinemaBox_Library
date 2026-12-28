@@ -1,7 +1,7 @@
 // Streaming-service rows (3.14.0, src/providers.js, scripts/build-providers.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearProviderCache, directProviderSlice, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
+import { clearProviderCache, directNuvioSlice, directProviderSlice, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
 import { serviceHits } from "../scripts/build-providers.mjs";
 import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
 import { findCatalog } from "../src/catalogs.js";
@@ -67,6 +67,32 @@ test("rows: pages read from the static data, each item with its own type", async
   clearProviderCache();
 });
 
+
+test("Nuvio genre pages treat successful unmatched TMDB results as complete empty pages", async () => {
+  const tmdb = {
+    async get(path, query) {
+      assert.equal(path, "discover/tv");
+      assert.equal(query.with_genres, 10763, "News genre filter is preserved");
+      return { total_pages: 1, results: [{ id: 991, name: "A TMDB News title", first_air_date: "2024-01-01" }] };
+    },
+  };
+  const client = { async search() { return { results: [] }; } };
+  const result = await directNuvioSlice({ client, tmdb, id: "trending-series", type: "series", genre: "News" });
+  assert.equal(result.length, 0);
+  assert.equal(result.provisional, undefined, "a successful lookup with no CinemaBox match is a definitive empty page");
+});
+
+test("Nuvio genre pages remain provisional when CinemaBox bridge searches fail", async () => {
+  const tmdb = {
+    async get() {
+      return { total_pages: 1, results: [{ id: 992, name: "A TMDB News title", first_air_date: "2024-01-01" }] };
+    },
+  };
+  const client = { async search() { throw new Error("temporary CinemaBox timeout"); } };
+  const result = await directNuvioSlice({ client, tmdb, id: "trending-series", type: "series", genre: "News" });
+  assert.equal(result.length, 0);
+  assert.equal(result.provisional, true, "failed CinemaBox matching must remain retryable");
+});
 
 test("direct provider rows scan past unmatched TMDB pages and cache the mixed result", async () => {
   clearProviderCache();
