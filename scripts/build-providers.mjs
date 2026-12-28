@@ -4,12 +4,6 @@
 
 import { weekWindow } from "../src/providers.js";
 
-export const DB_NAME = null;
-
-export async function cf() {
-  throw new Error("External database snapshot builds are disabled in direct API mode.");
-}
-
 // All TMDB pages of one service, one type, one region. Only already verified
 // TMDB-to-CinemaBox mappings are emitted.
 export async function serviceHits(tmdb, kind, ids, region, map, pages = 25) {
