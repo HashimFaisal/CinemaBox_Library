@@ -1,6 +1,6 @@
 // Live end-to-end audit.
 //   node scripts/live-audit.mjs                      -> runs the addon code locally against the real CinemaBox API
-//   ADDON_URL=https://x.pages.dev node scripts/live-audit.mjs -> audits a deployed addon over HTTP
+//   ADDON_URL=https://<vercel-deployment>.vercel.app node scripts/live-audit.mjs -> audits a deployed addon over HTTP
 // Exits non-zero if any catalog / filter / meta is empty or violates the Nuvio schema.
 
 import { createAddon } from "../src/addon.js";
