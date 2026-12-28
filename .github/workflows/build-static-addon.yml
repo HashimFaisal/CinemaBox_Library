@@ -34,7 +34,8 @@ jobs:
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
           CBX_STATIC_CONCURRENCY: "2"
           CBX_STATIC_MAX_PAGES: "250"
-          CBX_STATIC_MAX_METAS: "12000"
+          CBX_STATIC_BATCH_SIZE: "5000"
+          CBX_STATIC_MAX_METAS: "100000"
         run: npm run static:addon:build
       - name: Verify generated Nuvio resources
         run: |
