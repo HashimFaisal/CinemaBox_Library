@@ -676,6 +676,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       } catch (err) {
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
         if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        console.error("CinemaBox request failed", err?.stack || err);
         return json({ error: "internal_error" }, 500);
       }
       return json({ error: "not_found" }, 404);
@@ -688,6 +689,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         if (err instanceof HiddenUnavailable) return json({ error: "hidden_unavailable" }, 503, 10);
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
         if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
+        console.error("CinemaBox request failed", err?.stack || err);
         return json({ error: "internal_error" }, 500);
       }
     }
@@ -885,7 +887,8 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       if (err instanceof HiddenUnavailable) return json({ error: "hidden_unavailable" }, 503, 10);
       if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
       if (err instanceof UpstreamError || err instanceof TmdbError) return json({ error: "upstream_unavailable", message: err.message }, 502);
-      return json({ error: "internal_error" }, 500);
+      console.error("CinemaBox request failed", err?.stack || err);
+        return json({ error: "internal_error" }, 500);
     }
 
     return json({ error: "not_found" }, 404);
