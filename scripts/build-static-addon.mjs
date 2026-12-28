@@ -469,8 +469,24 @@ export async function buildStaticAddon({
       saveCheckpoint(checkpointDir, checkpoint);
     }
 
-    // Only trust checkpoint entries whose files still match their recorded hashes.
-    checkpoint.routes = checkpoint.routes.filter((entry) => validCheckpointRoute(checkpointDir, entry));
+    // Metadata routes are journaled append-only. Rewriting the full checkpoint
+    // JSON after every one of ~70k titles made the build quadratic in disk I/O.
+    // Replay the journal on resume, validating each route hash before reuse.
+    const metadataJournal = path.join(checkpointDir, "metadata-routes.jsonl");
+    const routeMap = new Map(
+      checkpoint.routes.filter((entry) => validCheckpointRoute(checkpointDir, entry))
+        .map((entry) => [entry.path, entry]),
+    );
+    try {
+      for (const line of fs.readFileSync(metadataJournal, "utf8").split("\n")) {
+        if (!line) continue;
+        try {
+          const entry = JSON.parse(line);
+          if (entry?.path && validCheckpointRoute(checkpointDir, entry)) routeMap.set(entry.path, entry);
+        } catch {}
+      }
+    } catch {}
+    checkpoint.routes = [...routeMap.values()];
     checkpoint.missingMetadata ||= {};
     for (const entry of checkpoint.routes) records.set(entry.path, entry);
     for (const [key, saved] of Object.entries(checkpoint.completedCatalogs)) {
@@ -513,6 +529,10 @@ export async function buildStaticAddon({
     if (titleMap.size > maxMetas) throw new Error(`Static metadata count ${titleMap.size} exceeds safety limit ${maxMetas}`);
     const titles = [...titleMap.values()];
 
+    const journalMetadataRoute = (route) => {
+      const entry = records.get(route);
+      if (entry) fs.appendFileSync(metadataJournal, `${JSON.stringify(entry)}\n`);
+    };
     const reusable = [];
     const pendingTitles = [];
     const missingMetadata = new Map();
@@ -531,10 +551,7 @@ export async function buildStaticAddon({
         writeRoute(checkpointDir, route, body, records);
         reusable.push({ type: title.type, id: title.id, videos: Array.isArray(body.meta.videos) ? body.meta.videos.length : 0 });
         const rel = route.slice(1);
-        const routeMap = new Map(checkpoint.routes.map((entry) => [entry.path, entry]));
-        routeMap.set(rel, records.get(rel));
-        checkpoint.routes = [...routeMap.values()];
-        saveCheckpoint(checkpointDir, checkpoint);
+        journalMetadataRoute(rel);
       } else pendingTitles.push(title);
     }
     console.log(`[static-build] metadata: ${titles.length} titles; reuse=${reusable.length}; fetch=${pendingTitles.length}; concurrency=${metadataConcurrency}`);
@@ -556,16 +573,18 @@ export async function buildStaticAddon({
       const meta = body.meta;
       writeRoute(checkpointDir, route, body, records);
       const rel = route.slice(1);
-      const routeMap = new Map(checkpoint.routes.map((entry) => [entry.path, entry]));
-      routeMap.set(rel, records.get(rel));
-      checkpoint.routes = [...routeMap.values()];
-      saveCheckpoint(checkpointDir, checkpoint);
+      journalMetadataRoute(rel);
       if (completed % 25 === 0 || Date.now() - lastProgressAt >= 30000 || completed === pendingTitles.length) {
         console.log(`[static-build] metadata progress ${completed}/${pendingTitles.length} fetched (+${reusable.length} reused), elapsed=${Math.round((Date.now()-startedMetadata)/1000)}s`);
         lastProgressAt = Date.now();
       }
       return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
     });
+    // Commit the accumulated route journal once, rather than serializing the
+    // ever-growing checkpoint after every metadata response.
+    checkpoint.routes = [...records.values()];
+    saveCheckpoint(checkpointDir, checkpoint);
+
     // Remove unresolved identities from every catalog page that references them.
     // This guarantees that every published catalog card has a matching meta route.
     if (missingMetadata.size) {
