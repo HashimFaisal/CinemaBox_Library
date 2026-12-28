@@ -226,7 +226,7 @@ function stripJson(segment) {
 //                                    external id -> CinemaBox title (CinemaBox plugin);
 //                                    series add the season ids reported from Iraq
 //   /_cbx/registry/status.json               identity registry summary (backend, counts)
-async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, background = null, cardStore = null) {
+async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, background = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
@@ -355,26 +355,9 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const keep = (id, details) => {
       if (addonType(details?.post_info?.type) === "movie") kept.push(edge.put(movieDetailsKey(id), details, CACHE.movieDetails));
     };
-    // Global card store (cardstore.js): stored cards are answered at once,
-    // only titles never read wait for CinemaBox; old cards are read again
-    // after the answer.
-    const stored = cardStore ? await cardStore.getMany(ids).catch(() => new Map()) : new Map();
-    const missing = ids.filter((id) => !stored.has(id));
-    const stale = ids.filter((id) => stored.has(id) && !stored.get(id).fresh);
-    const result = missing.length ? await cardsBatch(client, missing, { keep }) : { cards: {}, complete: true };
-    const fetched = { ...result.cards };
-    for (const [id, entry] of stored) if (!(id in result.cards)) result.cards[id] = entry.card;
-    const saves = [Promise.all(kept)];
-    if (cardStore && Object.keys(fetched).length) saves.push(cardStore.putMany(fetched));
-    if (cardStore && stale.length) {
-      saves.push(cardsBatch(client, stale, { keep: null }).then((again) => (Object.keys(again.cards).length ? cardStore.putMany(again.cards) : 0)));
-    }
-    // Saved after the answer when possible (the batch does not wait for it).
-    const saving = Promise.all(saves).catch(() => {});
-    if (background) background(saving);
-    else await saving;
-    result.complete = ids.every((id) => id in result.cards);
-    return json(result, 200, result.complete ? (stale.length ? CACHE.cardsStale : CACHE.cards) : 0);
+    const result = await cardsBatch(client, ids, { keep });
+    await Promise.all(kept);
+    return json(result, 200, result.complete ? CACHE.cards : 0);
   }
   if (parts[1] === "episodes" && parts.length === 3) {
     const ids = stripJson(parts[2]).split(",").map(Number);
@@ -509,7 +492,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const directCatalog = !fallbackStore;
     const registry = createRegistry({ store: baseStore });
     const store = baseStore;
-    const cardStore = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
@@ -557,7 +539,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const excludeNow = () => {
       if (!hidingDefs.length) return Promise.resolve(null);
       // Never a page with the hidden titles in it: a failure is an error.
-      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background, cardStore: cardStore }).catch(() => { throw new HiddenUnavailable(); });
+      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background }).catch(() => { throw new HiddenUnavailable(); });
       return excluded;
     };
 
@@ -700,7 +682,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     if (parts[0] === "_cbx") {
       try {
-        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), background, cardStore);
+        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), background);
         if (res) return res;
       } catch (err) {
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
@@ -738,7 +720,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       // Release calendar (public/calendar.html, calendar.js).
       if (p[1] === "calendar.json" && p.length === 2) {
         const exclude = await excludeNow();
-        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, cardStore: cardStore, linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
+        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
         const metas = [];
         const seen = new Set();
         for (const r of rows) for (const m of r?.metas || []) if (m?.type === "series" && !seen.has(m.id)) { seen.add(m.id); metas.push(m); }
@@ -825,7 +807,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // anime and cartoon titles stay out of the general rows.
         const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
         const exclude = unionExclude(await excludeNow(), exclusive);
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: cardStore, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directCatalog });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region, directCatalog });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
