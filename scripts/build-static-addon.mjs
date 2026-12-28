@@ -558,28 +558,51 @@ export async function buildStaticAddon({
     let completed = 0;
     const startedMetadata = Date.now();
     let lastProgressAt = Date.now();
-    const fetchedResults = await mapLimit(pendingTitles, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
-      const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
-      const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
-      completed++;
-      if (!body) {
-        const key = `${type}:${id}`;
-        missingMetadata.set(key, { type, id });
-        checkpoint.missingMetadata[key] = now.getTime();
-        saveCheckpoint(checkpointDir, checkpoint);
-        console.warn(`[static-build] skipped unresolved catalog title ${key} (metadata HTTP 404)`);
-        return { type, id, missing: true };
-      }
-      const meta = body.meta;
-      writeRoute(checkpointDir, route, body, records);
-      const rel = route.slice(1);
-      journalMetadataRoute(rel);
-      if (completed % 25 === 0 || Date.now() - lastProgressAt >= 30000 || completed === pendingTitles.length) {
-        console.log(`[static-build] metadata progress ${completed}/${pendingTitles.length} fetched (+${reusable.length} reused), elapsed=${Math.round((Date.now()-startedMetadata)/1000)}s`);
-        lastProgressAt = Date.now();
-      }
-      return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
-    });
+    const fetchedResults = [];
+    // Work in explicit 5,000-title batches. Each completed batch checkpoints
+    // the route journal and progress so a later retry can reuse finished titles.
+    const metadataBatchSize = Math.max(1, Number(process.env.CBX_STATIC_BATCH_SIZE || 5000));
+    const metadataBatchCount = Math.ceil(pendingTitles.length / metadataBatchSize);
+    for (let offset = 0; offset < pendingTitles.length; offset += metadataBatchSize) {
+      const batch = pendingTitles.slice(offset, offset + metadataBatchSize);
+      const batchNumber = Math.floor(offset / metadataBatchSize) + 1;
+      const batchStarted = Date.now();
+      const batchResults = await mapLimit(batch, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
+        const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
+        const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
+        completed++;
+        if (!body) {
+          const key = `${type}:${id}`;
+          missingMetadata.set(key, { type, id });
+          checkpoint.missingMetadata[key] = now.getTime();
+          saveCheckpoint(checkpointDir, checkpoint);
+          console.warn(`[static-build] skipped unresolved catalog title ${key} (metadata HTTP 404)`);
+          return { type, id, missing: true };
+        }
+        const meta = body.meta;
+        writeRoute(checkpointDir, route, body, records);
+        const rel = route.slice(1);
+        journalMetadataRoute(rel);
+        if (completed % 25 === 0 || Date.now() - lastProgressAt >= 30000 || completed === pendingTitles.length) {
+          console.log(`[static-build] metadata progress ${completed}/${pendingTitles.length} fetched (+${reusable.length} reused), elapsed=${Math.round((Date.now()-startedMetadata)/1000)}s`);
+          lastProgressAt = Date.now();
+        }
+        return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
+      });
+      fetchedResults.push(...batchResults);
+      // Persist the accumulated journal index once per batch, not once per title.
+      checkpoint.routes = [...records.values()];
+      checkpoint.metadataProgress = {
+        batchSize: metadataBatchSize,
+        total: pendingTitles.length,
+        completed: Math.min(offset + batch.length, pendingTitles.length),
+        completedBatches: batchNumber,
+        batchCount: metadataBatchCount,
+        updatedAt: now.toISOString(),
+      };
+      saveCheckpoint(checkpointDir, checkpoint);
+      console.log(`[static-build] metadata batch ${batchNumber}/${metadataBatchCount} checkpointed: ${batchResults.length} titles, total ${checkpoint.metadataProgress.completed}/${pendingTitles.length}, elapsed=${Math.round((Date.now()-batchStarted)/1000)}s`);
+    }
     // Commit the accumulated route journal once, rather than serializing the
     // ever-growing checkpoint after every metadata response.
     checkpoint.routes = [...records.values()];
