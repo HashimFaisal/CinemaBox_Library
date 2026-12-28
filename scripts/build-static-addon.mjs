@@ -151,6 +151,13 @@ export function catalogRefreshTtl(response) {
   return header === null ? sharedMaxAge(response) : Number(header) || 0;
 }
 
+// Wait beyond the upstream partial-response cache lifetime before retrying.
+// Retrying inside its 10-second TTL only replays the same incomplete page.
+export function catalogRetryDelay(refreshTtl, attempt) {
+  const cacheExpiry = (Math.max(0, Number(refreshTtl) || 0) + 2) * 1000;
+  return Math.max(1500 * (attempt + 1), cacheExpiry);
+}
+
 async function mapLimit(items, limit, worker) {
   let next = 0;
   const results = new Array(items.length);
@@ -207,7 +214,7 @@ async function buildMixedProviderCatalog(addon, env, root, plan, routeRecords, m
       refreshTtl = catalogRefreshTtl(result.response);
       if (refreshTtl >= CACHE.catalogPartial && (body.metas.length > 0 || refreshTtl >= CACHE.catalogLinking)) break;
       lastError = new Error(sourceRoute + ": incomplete/empty provider page (refresh-ttl=" + refreshTtl + "s)");
-      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, body.metas.length === 0 ? Math.max(CACHE.catalogEmptyRetry, refreshTtl + 1) * 1000 : 1500 * (attempt + 1)));
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, catalogRetryDelay(refreshTtl, attempt)));
     }
     if (!body || !Array.isArray(body.metas) || refreshTtl < CACHE.catalogPartial || (refreshTtl < CACHE.catalogLinking && body.metas.length === 0)) throw lastError || new Error(sourceRoute + ": incomplete provider page");
     if (body.metas.length > sourcePlan.pageSize) throw new Error(sourceRoute + ": returned " + body.metas.length + " items, exceeding page size " + sourcePlan.pageSize);
@@ -298,10 +305,7 @@ async function buildCatalog(addon, env, root, plan, routeRecords, maxPages = MAX
       if (refreshTtl >= CACHE.catalogPartial && (body.metas.length > 0 || refreshTtl >= CACHE.catalogLinking)) break;
       lastError = new Error(`${sourceRoute}: incomplete/empty catalog page (refresh-ttl=${refreshTtl}s, s-maxage=${sharedAge}s)`);
       if (attempt < 2) {
-        const delay = body.metas.length === 0
-          ? Math.max(CACHE.catalogEmptyRetry, refreshTtl + 1) * 1000
-          : 1500 * (attempt + 1);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await new Promise((resolve) => setTimeout(resolve, catalogRetryDelay(refreshTtl, attempt)));
       }
     }
 
