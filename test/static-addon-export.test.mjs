@@ -270,6 +270,9 @@ test("static build prunes catalog titles whose metadata endpoint returns 404", a
         { id: "cbx_404", type: "movie", name: "Removed title" },
         { id: "cbx_200", type: "movie", name: "Available title" },
       ] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
+      if (pathname === "/catalog/movie/films/skip=2.json") return Response.json({ metas: [] }, { headers: {
+        "Cache-Control": "public, s-maxage=1800",
+      } });
       if (pathname === "/meta/movie/cbx_404.json") return new Response("not found", { status: 404 });
       if (pathname === "/meta/movie/cbx_200.json") return Response.json({ meta: {
         id: "cbx_200", type: "movie", name: "Available title",
