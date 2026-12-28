@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDelta, buildSnapshot } from "../scripts/build-snapshot.mjs";
-import { splitMetadataBatches } from "../scripts/build-static-addon.mjs";
+import { splitMetadataBatches, metadataRetryDelay, mapLimit } from "../scripts/build-static-addon.mjs";
 
 test("metadata batches contain 5,000 titles each and preserve every title exactly once", () => {
   const titles = Array.from({ length: 12037 }, (_, id) => ({ id }));
@@ -13,6 +13,29 @@ test("metadata batches contain 5,000 titles each and preserve every title exactl
 test("metadata batch splitter handles empty input and clamps invalid sizes", () => {
   assert.deepEqual(splitMetadataBatches([]), []);
   assert.deepEqual(splitMetadataBatches([1, 2, 3], 0), [[1], [2], [3]]);
+});
+
+test("metadata retries wait for the upstream partial cache to expire", () => {
+  assert.equal(metadataRetryDelay(3000, 120), 122000);
+  assert.equal(metadataRetryDelay(30000, 0), 30000);
+  assert.equal(metadataRetryDelay(180000, 120), 180000);
+});
+
+test("mapLimit stops scheduling new work after the first failure and drains in-flight work", async () => {
+  const started = [];
+  let release;
+  const inFlight = new Promise((resolve) => { release = resolve; });
+  const run = mapLimit([0, 1, 2, 3, 4], 2, async (item) => {
+    started.push(item);
+    if (item === 0) throw new Error("stop batch");
+    await inFlight;
+    return item;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, [0, 1]);
+  release();
+  await assert.rejects(run, /stop batch/);
+  assert.deepEqual(started, [0, 1]);
 });
 
 test("delta includes only changed/new sections and removed ids", () => {
