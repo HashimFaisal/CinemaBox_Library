@@ -521,7 +521,9 @@ export async function buildStaticAddon({
         if (!line) continue;
         try {
           const entry = JSON.parse(line);
-          if (entry?.path && validCheckpointRoute(checkpointDir, entry)) routeMap.set(entry.path, entry);
+          if (entry?.path && validCheckpointRoute(checkpointDir, entry)) {
+            routeMap.set(entry.path, { path: entry.path, sha256: entry.sha256, bytes: entry.bytes });
+          }
         } catch {}
       }
     } catch {}
