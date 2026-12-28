@@ -1,4 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const vercelConfig = JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8"));
+assert.ok(Array.isArray(vercelConfig.rewrites), "Vercel uses modern rewrites");
+assert.equal(vercelConfig.routes, undefined, "deprecated routes configuration is absent");
+assert.deepEqual(vercelConfig.rewrites[0], { source: "/:path*", destination: "/api/:path*" });
 import handler from "../api/[...path].js";
 
 async function invoke(url) {
