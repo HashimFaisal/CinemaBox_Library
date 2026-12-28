@@ -160,7 +160,8 @@ export function catalogRetryDelay(refreshTtl, attempt) {
 
 export function splitMetadataBatches(items, batchSize = 5000) {
   if (!Array.isArray(items)) throw new TypeError("Metadata items must be an array");
-  const size = Math.max(1, Math.floor(Number(batchSize) || 5000));
+  const numericSize = Number(batchSize);
+  const size = Number.isFinite(numericSize) ? Math.max(1, Math.floor(numericSize)) : 5000;
   const batches = [];
   for (let offset = 0; offset < items.length; offset += size) {
     batches.push(items.slice(offset, offset + size));
