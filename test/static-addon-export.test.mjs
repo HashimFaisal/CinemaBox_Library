@@ -366,3 +366,43 @@ test("static build resumes completed catalogs after a failed later catalog", asy
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test("static build skips opposite-type records leaked into a typed CinemaBox catalog", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-cross-type-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "documentaries", name: "Documentaries", pageSize: 50, extra: [] }],
+  };
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/documentaries.json") return Response.json({ metas: [
+        { id: "cbx_movie_1", type: "movie", name: "A Documentary" },
+        { id: "cbx_series_1", type: "series", name: "Beyond Society" },
+      ] }, { headers: {
+        "Cache-Control": "public, s-maxage=1800",
+        "X-CBX-Refresh-TTL": "1800",
+      } });
+      if (pathname === "/meta/movie/cbx_movie_1.json") return Response.json({ meta: {
+        id: "cbx_movie_1", type: "movie", name: "A Documentary",
+      } }, { headers: { "Cache-Control": "public, s-maxage=3600" } });
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    const result = await buildStaticAddon({ addon, outDir, concurrency: 1, metadataConcurrency: 1, maxPages: 3 });
+    assert.equal(result.titleCount, 1);
+    assert.equal(result.movieCount, 1);
+    assert.equal(result.seriesCount, 0);
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(path.join(outDir, "catalog/movie/documentaries.json"), "utf8")).metas.map((item) => item.id),
+      ["cbx_movie_1"],
+    );
+    assert.equal(fs.existsSync(path.join(outDir, "meta/series/cbx_series_1.json")), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
