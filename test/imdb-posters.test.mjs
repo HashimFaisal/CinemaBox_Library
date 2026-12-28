@@ -26,7 +26,7 @@ function setup() {
   const addon = createAddon({ fetchImpl: cbx.fetchImpl, sourceFetch: src.fetchImpl, store });
   const get = async (path) => {
     const ctx = { waitUntil: () => {} };
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), ENV, ctx);
+    const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`), ENV, ctx);
     return { res, body: await res.json() };
   };
   return { get, store };
@@ -187,7 +187,7 @@ test("all sections (home rows, collections, browse, search): poster follows each
   const selfFetch = (req) => addon.handle(req, ENV, { waitUntil: () => {} });
   addon = createAddon({ fetchImpl: fixtureUpstream(), sourceFetch: async () => new Response("{}", { status: 404 }), store, selfFetch });
   const get = async (path) => {
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), ENV, { waitUntil: () => {} });
+    const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`), ENV, { waitUntil: () => {} });
     return { res, body: await res.json() };
   };
   const paths = [];
