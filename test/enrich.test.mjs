@@ -31,7 +31,7 @@ function setup({ fail = null, env = ENV, store = memoryStore() } = {}) {
   const background = [];
   const get = async (path) => {
     const ctx = { waitUntil: (p) => background.push(p) };
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), env, ctx);
+    const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`), env, ctx);
     return { res, body: await res.json() };
   };
   return { addon, get, cbx, src, store, settle: () => Promise.allSettled(background) };
@@ -380,11 +380,11 @@ test("production path: enrichment runs as its own invocation (/_cbx/enrich)", as
     return addon.handle(req, ENV, { waitUntil() {} });
   };
   addon = createAddon({ fetchImpl: cbx.fetchImpl, sourceFetch: src.fetchImpl, selfFetch, store });
-  const res = await addon.handle(new Request("https://cinemabox-library.pages.dev/meta/movie/cbx_3413.json"), ENV, { waitUntil() {} });
+  const res = await addon.handle(new Request("https://cinemabox-library.test/meta/movie/cbx_3413.json"), ENV, { waitUntil() {} });
   const { meta } = await res.json();
   assert.ok(internal.includes("/_cbx/enrich/movie/3413.json"));
   assert.equal(meta.imdb_id, "tt4154796");
-  const direct = await addon.handle(new Request("https://cinemabox-library.pages.dev/_cbx/enrich/movie/3413.json"), ENV);
+  const direct = await addon.handle(new Request("https://cinemabox-library.test/_cbx/enrich/movie/3413.json"), ENV);
   assert.match(direct.headers.get("Cache-Control"), /s-maxage=21600/);
   assert.equal((await addon.handle(new Request("https://x.dev/_cbx/enrich/movie/abc.json"), ENV)).status, 404);
 });
@@ -486,7 +486,7 @@ test("a tt lookup cut short by a CinemaBox error is not remembered as a miss (3.
   const addon = createAddon({ fetchImpl, sourceFetch: src.fetchImpl, store });
   const background = [];
   const get = async (path) => {
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), ENV, { waitUntil: (p) => background.push(p) });
+    const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`), ENV, { waitUntil: (p) => background.push(p) });
     return { res, body: await res.json() };
   };
   const first = await get("/meta/movie/tt4154796.json");
