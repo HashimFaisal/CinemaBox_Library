@@ -158,6 +158,16 @@ export function catalogRetryDelay(refreshTtl, attempt) {
   return Math.max(1500 * (attempt + 1), cacheExpiry);
 }
 
+export function splitMetadataBatches(items, batchSize = 5000) {
+  if (!Array.isArray(items)) throw new TypeError("Metadata items must be an array");
+  const size = Math.max(1, Math.floor(Number(batchSize) || 5000));
+  const batches = [];
+  for (let offset = 0; offset < items.length; offset += size) {
+    batches.push(items.slice(offset, offset + size));
+  }
+  return batches;
+}
+
 async function mapLimit(items, limit, worker) {
   let next = 0;
   const results = new Array(items.length);
@@ -562,10 +572,11 @@ export async function buildStaticAddon({
     // Work in explicit 5,000-title batches. Each completed batch checkpoints
     // the route journal and progress so a later retry can reuse finished titles.
     const metadataBatchSize = Math.max(1, Number(process.env.CBX_STATIC_BATCH_SIZE || 5000));
-    const metadataBatchCount = Math.ceil(pendingTitles.length / metadataBatchSize);
-    for (let offset = 0; offset < pendingTitles.length; offset += metadataBatchSize) {
-      const batch = pendingTitles.slice(offset, offset + metadataBatchSize);
-      const batchNumber = Math.floor(offset / metadataBatchSize) + 1;
+    const metadataBatches = splitMetadataBatches(pendingTitles, metadataBatchSize);
+    const metadataBatchCount = metadataBatches.length;
+    for (let batchIndex = 0; batchIndex < metadataBatches.length; batchIndex++) {
+      const batch = metadataBatches[batchIndex];
+      const batchNumber = batchIndex + 1;
       const batchStarted = Date.now();
       const batchResults = await mapLimit(batch, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
         const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
@@ -595,7 +606,7 @@ export async function buildStaticAddon({
       checkpoint.metadataProgress = {
         batchSize: metadataBatchSize,
         total: pendingTitles.length,
-        completed: Math.min(offset + batch.length, pendingTitles.length),
+        completed: Math.min(batchNumber * metadataBatchSize, pendingTitles.length),
         completedBatches: batchNumber,
         batchCount: metadataBatchCount,
         updatedAt: now.toISOString(),
