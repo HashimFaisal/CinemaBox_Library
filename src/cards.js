@@ -69,24 +69,12 @@ async function fanoutJson(fanout, path) {
 }
 
 // Returns { cards: Map(id -> record), complete }.
-// cardStore (cardstore.js): the global card store. Stored cards are used at
-// once; only titles never read go through the batches (and CinemaBox), old
-// cards are refreshed by a batch after the answer.
-export async function loadCards(client, rawItems, { fanout = null, cardStore = null, background = null } = {}) {
+// Card details are fetched directly; the response may be cached by the HTTP CDN.
+export async function loadCards(client, rawItems, { fanout = null } = {}) {
   const all = cardIds(rawItems);
   const cards = new Map();
   if (!all.length) return { cards, complete: true };
-  let ids = all;
-  if (cardStore && fanout) {
-    const stored = await cardStore.getMany(all).catch(() => new Map());
-    for (const [id, entry] of stored) cards.set(id, entry.card);
-    ids = all.filter((id) => !stored.has(id));
-    const stale = all.filter((id) => stored.has(id) && !stored.get(id).fresh);
-    if (stale.length && background) {
-      background(Promise.all(chunk(stale, CARD_BATCH).map((batch) => fanoutJson(fanout, `/_cbx/cards/${batch.join(",")}.json`))));
-    }
-    if (!ids.length) return { cards, complete: true };
-  }
+  const ids = all;
 
   if (!fanout) {
     const { cards: found, complete } = await cardsBatch(client, ids);
