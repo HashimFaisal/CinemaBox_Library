@@ -73,7 +73,6 @@ export const MAX_COLLECTION_PAGES = 6;
 // (/_cbx/cards/...). A title unknown to one API base is retried on the other,
 // so a batch makes at most 2 * CARD_BATCH requests (below SUBREQUEST_BUDGET).
 export const CARD_BATCH = 20;
-export const CARD_STORE = { freshS: 3 * 24 * 3600, goneFreshS: 24 * 3600 };
 // Format of the card records (edge cache of /_cbx/cards, see edgeCacheKey).
 export const CARD_FORMAT = 1;
 // Search waits at most this long for the cards (details) of its results; after
@@ -136,11 +135,6 @@ export const INDEX = {
   staleTtl: 48 * 3600,
   // Incomplete index (a child failed): retried soon.
   partialTtl: 300,
-  // External persistence is disabled; index segments live only in the current runtime.
-  useKv: false,
-  // KV copy is refreshed at most this often (KV write limits).
-  kvRefresh: 20 * 3600,
-  kvTtl: 7 * 24 * 3600,
   // How long a catalog request waits for an index that is being built.
   waitMs: 25000,
   lockTtl: 90,
@@ -154,10 +148,6 @@ export const INDEX = {
   epoch: 3600,
   // Builds kept per list (the served one and the newer ones).
   keepBuilds: 3,
-  // Global copy in D1 (ixglobal.js): written at most this often per list,
-  // kept this long.
-  globalRefresh: 5 * 3600,
-  globalTtl: 7 * 24 * 3600,
 };
 
 // Season discovery. CinemaBox hides the season list from non-Iraqi IPs, but
@@ -799,18 +789,3 @@ export const ENRICH = {
   },
 };
 
-// Daily request quota of the Workers Free plan (Pages Functions count toward
-// it, static files do not) and the saver mode (quota.js). The usage is read
-// from the Cloudflare GraphQL Analytics API by .github/workflows/quota.yml and
-// stored in registry_state; the Worker only reads it (cached per isolate).
-export const QUOTA = {
-  daily: 100000,
-  // Share of the day's quota from which background work is held back.
-  saverAt: 0.8,
-  // Shares from which quota.yml opens a warning issue.
-  warnAt: [0.7, 0.9],
-  // How long a request runtime reuses the last quota reading.
-  memoMs: 5 * 60 * 1000,
-  // A reading older than this is ignored (the workflow stopped running).
-  staleMs: 3 * 3600 * 1000,
-};
