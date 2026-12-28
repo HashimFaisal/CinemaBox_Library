@@ -356,6 +356,62 @@ test("static build refuses incomplete catalog pages and preserves the previous o
 });
 
 
+test("static build resumes metadata routes from the append-only checkpoint journal", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-meta-journal-"));
+  const outDir = path.join(dir, "static-addon");
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }] }],
+  };
+  let failSecond = true;
+  let firstCalls = 0;
+  let secondCalls = 0;
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: [
+        { id: "cbx_first", type: "movie", name: "First title" },
+        { id: "cbx_second", type: "movie", name: "Second title" },
+      ] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
+      if (pathname === "/catalog/movie/films/skip=2.json") return Response.json({ metas: [] }, {
+        headers: { "Cache-Control": "public, s-maxage=1800" },
+      });
+      if (pathname === "/meta/movie/cbx_first.json") {
+        firstCalls++;
+        return Response.json({ meta: { id: "cbx_first", type: "movie", name: "First title" } });
+      }
+      if (pathname === "/meta/movie/cbx_second.json") {
+        secondCalls++;
+        if (failSecond) return new Response("temporary failure", { status: 500 });
+        return Response.json({ meta: { id: "cbx_second", type: "movie", name: "Second title" } });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    await assert.rejects(
+      buildStaticAddon({ addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [] }),
+      /HTTP 500/,
+    );
+    const journal = path.join(outDir + ".checkpoint", "metadata-routes.jsonl");
+    assert.ok(fs.existsSync(journal));
+    assert.equal(firstCalls, 1);
+
+    failSecond = false;
+    const result = await buildStaticAddon({
+      addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [],
+    });
+    assert.equal(result.metadataCount, 2);
+    assert.equal(firstCalls, 1, "the completed first metadata route is resumed from the journal");
+    assert.equal(secondCalls, 2, "only the failed second metadata route is retried");
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_first.json")));
+    assert.ok(fs.existsSync(path.join(outDir, "meta/movie/cbx_second.json")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("static build resumes completed catalogs after a failed later catalog", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-resume-"));
   const outDir = path.join(dir, "static-addon");
