@@ -1,8 +1,8 @@
 // IMDb rating fallback from Cinemeta (Stremio's free IMDb metadata, no key).
 // Used only when the enrichment record has no OMDb rating (OMDb quota used,
-// backfill built without OMDb, or a title OMDb does not rate), so a page shows
+// OMDb was disabled when the record was built, or OMDb does not rate the title), so a page shows
 // the same IMDb rating as the global catalogs instead of none or the older
-// CinemaBox value. Answers are kept at the edge for a few days.
+// CinemaBox value. Answers are kept in runtime memory for a few days.
 
 import { storeParts } from "./store.js";
 
