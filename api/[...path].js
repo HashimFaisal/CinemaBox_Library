@@ -1,9 +1,28 @@
+import { waitUntil } from "@vercel/functions";
 import { createAddon } from "../src/addon.js";
 
-// One warm instance can reuse the addon's in-memory auxiliary cache.
-// Vercel's CDN caches complete GET responses according to the Cache-Control
-// headers returned by the addon; no database or Cloudflare binding is needed.
+// The addon's per-instance memory is only a short-lived auxiliary cache.
+// Vercel's CDN is the shared response cache; it is keyed by the full URL.
 const addon = createAddon();
+
+function applyCdnCache(response, pathname) {
+  const control = response.headers.get("Cache-Control") || "";
+  if (response.status !== 200 || /\bno-store\b/i.test(control) || !/\bpublic\b/i.test(control)) return;
+
+  const ttlMatch = /\bs-maxage=(\d+)/i.exec(control) || /\bmax-age=(\d+)/i.exec(control);
+  if (!ttlMatch) return;
+  const ttl = Number(ttlMatch[1]);
+  if (!Number.isSafeInteger(ttl) || ttl < 1) return;
+
+  // Serve a recent good page immediately while Vercel revalidates it.
+  // Keep the browser policy from the addon unchanged; this header targets
+  // Vercel's CDN only.
+  const stale = Math.min(Math.max(ttl, 300), 86400);
+  response.headers.set(
+    "Vercel-CDN-Cache-Control",
+    `public, s-maxage=${ttl}, stale-while-revalidate=${stale}, stale-if-error=${stale}`,
+  );
+}
 
 export default async function handler(req, res) {
   try {
@@ -24,7 +43,9 @@ export default async function handler(req, res) {
       method: req.method || "GET",
       headers,
     });
-    const response = await addon.handle(request, process.env, null);
+    const ctx = { waitUntil };
+    const response = await addon.handle(request, process.env, ctx);
+    applyCdnCache(response, pathname);
 
     res.statusCode = response.status;
     response.headers.forEach((value, key) => res.setHeader(key, value));
