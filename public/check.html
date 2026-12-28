@@ -23,18 +23,13 @@
 </main>
 <script>
 (() => {
-  const ADDON = "https://cinemabox-library.pages.dev";
+  const ADDON = window.location.origin;
   const SHOWS = [21289, 20595];
   const out = document.getElementById("out");
   async function run() {
     out.innerHTML = '<div class="row">جاري الفحص...</div>';
     const rows = [];
-    let colo = "?";
-    try {
-      const t = await (await fetch("/cdn-cgi/trace", { cache: "no-store" })).text();
-      colo = (t.match(/^colo=(.+)$/m) || [])[1] || "?";
-    } catch (_) {}
-    rows.push({ cls: "", text: `مركز Cloudflare: ${colo}\nالوقت: ${new Date().toLocaleString("ar-IQ")}` });
+    rows.push({ cls: "", text: `الخادم: ${new URL(ADDON).host}\nالوقت: ${new Date().toLocaleString("ar-IQ")}` });
     for (const id of SHOWS) {
       try {
         const res = await fetch(`${ADDON}/meta/series/cbx_${id}.json`);
