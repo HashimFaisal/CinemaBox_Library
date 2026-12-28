@@ -25,7 +25,7 @@ export function memoryStore() {
 // Generic shape used by catalog-index helpers. In direct mode the edge layer
 // is the same disposable in-memory store; no external cache or database exists.
 export function storeParts(store) {
-  return { edge: store, kv: null };
+  return { edge: store };
 }
 
 // Compatibility helper for tests and local callers; production Vercel requests
