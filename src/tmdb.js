@@ -1,8 +1,8 @@
 // Minimal TMDB (The Movie Database) API v3 client used by the metadata
 // enrichment layer. Every method performs exactly one request. A client is
-// created per invocation and counts its requests (Cloudflare subrequest limit).
+// created per request and keeps upstream calls within a bounded request budget.
 //
-// Authentication (Cloudflare Pages environment variables / secrets):
+// Authentication (Vercel project environment variables):
 //   TMDB_API_KEY        v3 API key  (sent as ?api_key=)
 //   TMDB_ACCESS_TOKEN   v4 read access token (sent as Authorization: Bearer)
 // Without either the enrichment layer is disabled and the addon behaves exactly
