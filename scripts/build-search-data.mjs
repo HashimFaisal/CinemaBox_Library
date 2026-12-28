@@ -28,7 +28,7 @@ import { ONGOING_STATUS } from "../src/text.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "sd");
 const TMP = path.join(ROOT, "public", ".sd-new");
-const BASE = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+const BASE = (process.env.CBX_BASE || process.env.ADDON_URL || "http://localhost:3000").replace(/\/+$/, "");
 const PAGE_SIZE = 100;
 const CONCURRENCY = 6;
 const MAX_PAGES = 1000;
