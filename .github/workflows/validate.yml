@@ -1,4 +1,5 @@
 name: Validate CinemaBox Library
+# Cache-aware catalog retry fix; run the full draft snapshot build.
 # Trigger a resumable live build on this draft branch after tests pass.
 
 on:
