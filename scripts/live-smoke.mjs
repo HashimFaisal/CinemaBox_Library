@@ -1,7 +1,7 @@
 // Production smoke test. A successful upload is not enough: verify that
-// Cloudflare Pages routes requests to the addon Worker and returns JSON.
+// Vercel routes requests to the addon Node.js function and returns JSON.
 import { assertExpectedVersion } from "./smoke-version.mjs";
-const base = (process.env.CBX_BASE || "https://cinemabox-library.pages.dev").replace(/\/$/, "");
+const base = (process.env.CBX_BASE || process.env.ADDON_URL || "http://localhost:3000").replace(/\/$/, "");
 const attempts = Number(process.env.CBX_SMOKE_ATTEMPTS) || 12;
 const delayMs = Number(process.env.CBX_SMOKE_DELAY_MS) || 5000;
 
