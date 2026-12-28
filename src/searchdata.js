@@ -1,6 +1,5 @@
-// Library data built outside the Worker (scripts/build-search-data.mjs) and
-// deployed as static files, read here through the Pages ASSETS binding (no
-// Worker request, no KV / D1 read):
+// Optional search data built by scripts/build-search-data.mjs and deployed as
+// static files under public/sd/. When absent, live CinemaBox/TMDB search is used:
 //
 //   /sd/{type}/{k}.json  sound-alike search: [[skeleton, id, title, year, image], ...]
 //                        of every CinemaBox title whose skeleton starts with k
