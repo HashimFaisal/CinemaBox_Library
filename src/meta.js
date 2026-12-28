@@ -2,7 +2,6 @@ import { CACHE } from "./config.js";
 import { NotFoundError } from "./cinemabox.js";
 import { applyImdbPoster, buildVideos, extractCast, parseContentId, toMeta } from "./mappers.js";
 import { discoverSeasons, loadEpisodes, markWanted } from "./seasons.js";
-import { createSeasonLedger } from "./seasonledger.js";
 import { storeParts } from "./store.js";
 import { applyEnrichment } from "./enrich-meta.js";
 import { withDatasetRating } from "./imdbdata.js";
@@ -155,16 +154,10 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   if (!toMeta(details, "series", [])) throw new NotFoundError("type_mismatch");
 
   const extra = enrichment ? enrichment(showId, "series", details) : null;
-  const ledger = createSeasonLedger(store?.indexDb);
-  const discovery = await discoverSeasons(client, store, showId, details, { fanout, ledger });
-  // Seasons found only by probing may miss seasons added years later (their
-  // ids are far from the first season's): the Iraqi sync
-  // (scripts/iraq-season-sync.mjs, /_cbx/seasons/wanted.json) reads this
-  // series first.
-  if (!discovery.confirmed) {
-    if (ledger) await ledger.opened(showId).catch(() => {});
-    else if (client.remaining() > 4) await markWanted(store, showId);
-  }
+  const discovery = await discoverSeasons(client, store, showId, details, { fanout });
+  // Seasons found only by probing may miss seasons added later; keep a
+  // short-lived runtime marker so the next request can re-check them.
+  if (!discovery.confirmed && client.remaining() > 4) await markWanted(store, showId);
   const { seasonEpisodes, complete: episodesComplete, firstError } = await loadEpisodes(client, discovery.seasons, { fanout });
   // If every season request failed the episode list is unknown: report an error
   // instead of returning a series with no episodes.
