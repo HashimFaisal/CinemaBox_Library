@@ -8,8 +8,8 @@
 // show are allocated close together, so ids around the current season are probed
 // outward in both directions until SEASON_PROBE_MISSES consecutive ids miss.
 //
-// Work is split over several invocations when needed (Cloudflare allows ~50
-// subrequests per invocation): `fanout` calls this addon's internal endpoints
+// Work is split over several invocations when needed to keep upstream request
+// budgets bounded: `fanout` calls this addon's internal endpoints
 // (/_cbx/probe, /_cbx/episodes) which run as separate invocations with their own
 // budget. Without fanout everything runs inline within the remaining budget.
 
@@ -171,8 +171,7 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
   const legacySeasons = Array.isArray(legacy?.seasons) ? legacy.seasons : [];
   const knownIds = new Set([...ledgerSeasons, ...storedSeasons].map((s) => Number(s.id)));
 
-  // Seasons verified before the ledger existed (KV / edge cache, 3.33 and
-  // older) are copied into it once, so they can no longer expire.
+  // Previously verified seasons may still be present in this runtime cache.
   if (ledger && (storedSeasons.length || legacySeasons.length)) {
     const fresh = [...storedSeasons, ...legacySeasons].filter((s) => !ledgerSeasons.some((l) => l.id === Number(s.id)));
     if (fresh.length) await ledger.save(showId, fresh, stored?.reported ? "iraq" : "probe").catch(() => {});
@@ -208,7 +207,7 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
 // v2 entries: probes with the wider miss window and complete reported lists.
 // v1 entries (seasons:) came from a narrower probe and are only reused as
 // already-verified seeds. Since 3.34.0 both are only read (and copied into the
-// season ledger) when D1 is bound.
+// season cache) in the runtime store.
 export const seasonsKey = (showId) => `seasons2:${showId}`;
 const legacySeasonsKey = (showId) => `seasons:${showId}`;
 
