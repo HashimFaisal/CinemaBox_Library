@@ -379,12 +379,12 @@ test("static build resumes metadata routes from the append-only checkpoint journ
       });
       if (pathname === "/meta/movie/cbx_first.json") {
         firstCalls++;
-        return Response.json({ meta: { id: "cbx_first", type: "movie", name: "First title" } });
+        return Response.json({ meta: { id: "cbx_first", type: "movie", name: "First title" } }, { headers: { "Cache-Control": "public, s-maxage=3600" } });
       }
       if (pathname === "/meta/movie/cbx_second.json") {
         secondCalls++;
         if (failSecond) return new Response("temporary failure", { status: 500 });
-        return Response.json({ meta: { id: "cbx_second", type: "movie", name: "Second title" } });
+        return Response.json({ meta: { id: "cbx_second", type: "movie", name: "Second title" } }, { headers: { "Cache-Control": "public, s-maxage=3600" } });
       }
       return new Response("not found", { status: 404 });
     },
