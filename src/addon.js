@@ -385,6 +385,35 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   return null;
 }
 
+// Enrich one CinemaBox title directly from the configured upstream sources.
+// Current records are reused from this runtime cache; missing or stale records
+// are rebuilt from CinemaBox and TMDB/OMDb when those sources are configured.
+async function runEnrichment(client, store, registry, sources, type, showId, details = null) {
+  const stored = await store.get(enrichKey(type, showId));
+  if (isCurrent(stored, Boolean(sources.omdb))) {
+    if (!(await registry.owned(type, showId))) {
+      const title = details?.post_info?.title ?? (stored.none ? "" : (await client.details(showId).catch(() => null))?.post_info?.title);
+      await publishLink(registry, type, showId, stored, title || "");
+    }
+    return { record: stored };
+  }
+  const current = details || await client.details(showId);
+  if (!current?.post_info) throw new NotFoundError();
+  if (addonType(current.post_info.type) !== type) throw new NotFoundError("type_mismatch");
+  const cast = await resolveCast(client, store, showId, current);
+  return enrichTitle({
+    client,
+    tmdb: sources.tmdb,
+    omdb: sources.omdb,
+    store,
+    registry,
+    type,
+    cbxId: showId,
+    details: current,
+    castNames: cast.map((person) => person.name),
+  });
+}
+
 const sameTitle = (a, b) => {
   const wanted = new Set(titleVariants(a));
   return titleVariants(b).some((v) => wanted.has(v));
