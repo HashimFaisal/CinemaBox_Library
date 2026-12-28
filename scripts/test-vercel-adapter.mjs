@@ -7,8 +7,8 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const vercelConfig = JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8"));
 assert.ok(Array.isArray(vercelConfig.rewrites), "Vercel uses modern rewrites");
 assert.equal(vercelConfig.routes, undefined, "deprecated routes configuration is absent");
-assert.deepEqual(vercelConfig.rewrites[0], { source: "/:path*", destination: "/api/:path*" });
-import handler from "../api/[...path].js";
+assert.deepEqual(vercelConfig.rewrites[0], { source: "/:path*", destination: "/api/index?__path=:path*" });
+import handler from "../api/index.js";
 
 async function invoke(url) {
   const headers = new Map();
@@ -22,12 +22,12 @@ async function invoke(url) {
   return { status: res.statusCode, headers, body };
 }
 
-const health = await invoke("/api/health");
+const health = await invoke("/api/index?__path=health");
 assert.equal(health.status, 200, "health endpoint returns HTTP 200");
 assert.match(health.headers.get("content-type") || "", /application\/json/i);
 assert.equal(JSON.parse(health.body).ok, true);
 
-const manifest = await invoke("/api/manifest.json");
+const manifest = await invoke("/api/index?__path=manifest.json");
 assert.equal(manifest.status, 200, "manifest endpoint returns HTTP 200");
 assert.equal(JSON.parse(manifest.body).id, "tv.hashimfaisal.cinemabox.library");
 assert.match(
