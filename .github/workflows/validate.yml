@@ -35,7 +35,7 @@ jobs:
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
         run: node scripts/probe-static-meta.mjs
       - name: Restore previous complete static snapshot
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -46,12 +46,13 @@ jobs:
             ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-
       - name: Build static addon from live CinemaBox API (draft branch only)
         id: static_build
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         timeout-minutes: 350
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          CBX_STATIC_BATCH_SIZE: "5000"
           CBX_STATIC_CONCURRENCY: "2"
           CBX_STATIC_META_CONCURRENCY: "6"
           CBX_STATIC_MAX_PAGES: "600"
