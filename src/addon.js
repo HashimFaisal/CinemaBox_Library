@@ -9,7 +9,7 @@ import { listCatalogId } from "./tmdblists.js";
 import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
 import { animeFillers, applyFillers } from "./anime.js";
 import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
-import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, edgeCacheKey, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
+import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { genreEmpty } from "./emptygenres.js";
 import { NUVIO_CATALOGS } from "./nuvio-catalogs.js";
 import { createClient, NotFoundError, UpstreamError } from "./cinemabox.js";
@@ -434,12 +434,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       await createMetaStore(store.indexDb)?.drop("series", showId);
       for (const id of ids) {
         await storeParts(store).edge.put(metaKeepKey("series", id), { dropped: true }, 60).catch(() => {});
-        if (typeof caches === "undefined" || !caches?.default) continue;
-        try {
-          await caches.default.delete(edgeCacheKey(`${origin}/meta/series/${encodeURIComponent(id)}.json`));
-        } catch {
-          // ignore
-        }
       }
     }
     return json(result, 200, 0);
