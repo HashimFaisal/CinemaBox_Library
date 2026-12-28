@@ -261,8 +261,12 @@ async function completeMetadata(addon, env, route, type, id, retryDelays) {
         : route + ": incomplete metadata (s-maxage=" + age + "s)");
     } catch (error) {
       lastError = error;
-      // A permanent client error is not made better by retrying the same id.
-      if (/HTTP (?:400|401|403|404|405|410|422)\b/.test(String(error?.message || error))) throw error;
+      // A 404 for a catalogued title means CinemaBox no longer resolves that
+      // identity (deleted/stale listing or type mismatch). The static exporter
+      // prunes it from every catalog page instead of failing the whole snapshot.
+      if (/HTTP 404\b/.test(String(error?.message || error))) return null;
+      // Other permanent client errors remain fatal; retrying cannot repair them.
+      if (/HTTP (?:400|401|403|405|410|422)\b/.test(String(error?.message || error))) throw error;
     }
     if (attempt < retryDelays.length) {
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(retryDelays[attempt]) || 0)));
@@ -467,6 +471,7 @@ export async function buildStaticAddon({
 
     // Only trust checkpoint entries whose files still match their recorded hashes.
     checkpoint.routes = checkpoint.routes.filter((entry) => validCheckpointRoute(checkpointDir, entry));
+    checkpoint.missingMetadata ||= {};
     for (const entry of checkpoint.routes) records.set(entry.path, entry);
     for (const [key, saved] of Object.entries(checkpoint.completedCatalogs)) {
       if (!Array.isArray(saved?.routes) || !saved.routes.every((entry) => validCheckpointRoute(checkpointDir, entry))) {
@@ -510,7 +515,15 @@ export async function buildStaticAddon({
 
     const reusable = [];
     const pendingTitles = [];
+    const missingMetadata = new Map();
+    const missingTtlMs = 24 * 60 * 60 * 1000;
     for (const title of titles) {
+      const key = `${title.type}:${title.id}`;
+      const missingAt = Number(checkpoint.missingMetadata[key] || 0);
+      if (missingAt && now.getTime() - missingAt < missingTtlMs) {
+        missingMetadata.set(key, title);
+        continue;
+      }
       const body = reusableMetadata(checkpointDir, checkpoint, title.type, title.id) ||
         reusableMetadata(outDir, prior, title.type, title.id);
       if (body) {
@@ -531,9 +544,17 @@ export async function buildStaticAddon({
     const fetchedResults = await mapLimit(pendingTitles, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
       const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
       const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
+      completed++;
+      if (!body) {
+        const key = `${type}:${id}`;
+        missingMetadata.set(key, { type, id });
+        checkpoint.missingMetadata[key] = now.getTime();
+        saveCheckpoint(checkpointDir, checkpoint);
+        console.warn(`[static-build] skipped unresolved catalog title ${key} (metadata HTTP 404)`);
+        return { type, id, missing: true };
+      }
       const meta = body.meta;
       writeRoute(checkpointDir, route, body, records);
-      completed++;
       const rel = route.slice(1);
       const routeMap = new Map(checkpoint.routes.map((entry) => [entry.path, entry]));
       routeMap.set(rel, records.get(rel));
@@ -545,7 +566,29 @@ export async function buildStaticAddon({
       }
       return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
     });
-    const metadataResults = [...reusable, ...fetchedResults];
+    // Remove unresolved identities from every catalog page that references them.
+    // This guarantees that every published catalog card has a matching meta route.
+    if (missingMetadata.size) {
+      const missingKeys = new Set(missingMetadata.keys());
+      let removedReferences = 0;
+      for (const result of catalogResults) {
+        for (const page of result.pages) {
+          const file = diskPath(checkpointDir, `/${page.route}`);
+          const body = JSON.parse(fs.readFileSync(file, "utf8"));
+          const before = body.metas.length;
+          body.metas = body.metas.filter((meta) => !missingKeys.has(`${meta.type}:${meta.id}`));
+          removedReferences += before - body.metas.length;
+          page.count = body.metas.length;
+          writeRoute(checkpointDir, `/${page.route}`, body, records);
+        }
+        result.ids = result.ids.filter((id) => !missingKeys.has(`${result.plan.type}:${id}`));
+      }
+      console.warn(`[static-build] pruned ${missingMetadata.size} unresolved titles from ${removedReferences} catalog references`);
+    }
+    const metadataResults = [
+      ...reusable,
+      ...fetchedResults.filter((item) => !item.missing),
+    ];
 
     const usedPaths = new Set([
       ...catalogResults.flatMap((result) => result.pages.map((page) => page.route)),
@@ -612,8 +655,8 @@ export async function buildStaticAddon({
       version,
       catalogVariants: plans.length,
       catalogPages: catalogResults.reduce((n, item) => n + item.pages.length, 0),
-      titleCount: titles.length,
-      metadataCount: completed,
+      titleCount: catalogResults.reduce((count, item) => count + item.ids.length, 0),
+      metadataCount: metadataResults.length,
       movieCount: metadataResults.filter((item) => item.type === "movie").length,
       seriesCount: metadataResults.filter((item) => item.type === "series").length,
       routeCount: finalRoutes.length,
