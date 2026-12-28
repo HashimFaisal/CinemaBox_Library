@@ -1,0 +1,34 @@
+name: Validate 5000-title batching
+
+on:
+  push:
+    branches: [architecture/snapshot-delta-device-cache]
+    paths:
+      - "scripts/build-static-addon.mjs"
+      - "test/snapshot.test.mjs"
+      - ".github/workflows/validate-batch-build.yml"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-5000-title-batches
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Syntax and repository checks
+        run: npm run check
+      - name: Unit tests
+        run: npm test
