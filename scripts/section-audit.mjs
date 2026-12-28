@@ -16,7 +16,7 @@ import { HOME_CATALOGS } from "../src/config.js";
 import { readList } from "./build-world.mjs";
 import { WORLD_CATEGORY, WORLD_SECTIONS, assignWorld, worldGenres } from "../src/worldsections.js";
 
-const BASE = (process.env.ADDON_URL || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+const BASE = (process.env.ADDON_URL || "http://localhost:3000").replace(/\/+$/, "");
 const IDMAP = process.env.IDMAP || "/tmp/idmap";
 const MAX_PAGES = Number(process.env.MAX_PAGES || 120);
 const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(",")) : null;
