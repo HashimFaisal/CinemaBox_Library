@@ -6,7 +6,7 @@
 // The titles of those rows are listed once per deploy by
 // scripts/build-exclusive.mjs into public/ex/exclusive.json
 // ({ built, keys: ["m123", "s456", ...] }) and read through ASSETS, so the
-// rule costs no Worker request, KV or D1 read.
+// rule costs no extra upstream request or external storage read.
 //
 // Left alone: the exclusive rows themselves (an Arabic cartoon stays in both
 // rows), every other CinemaBox category row (documentaries, plays, TV shows),
