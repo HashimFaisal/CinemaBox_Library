@@ -8,11 +8,8 @@ import { genreEmpty } from "./emptygenres.js";
 
 export const ADDON_VERSION = "3.47.24";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
-// Version of what the addon answers (catalog pages, title pages, stored meta
-// records). Edge copies and the global meta store are keyed by it, not by
-// ADDON_VERSION: a release that only changes scheduling, quota handling or the
-// status page keeps every cached page, so a deploy no longer rebuilds the
-// whole library (each rebuild costs Worker requests from the daily quota).
+// Version of the data shape returned by catalog and title-page responses.
+// Runtime cache entries are keyed by this version, not by the addon package version.
 // Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
 export const DATA_VERSION = "3.31.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
