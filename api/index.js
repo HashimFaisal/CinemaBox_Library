@@ -8,9 +8,9 @@ const addon = createAddon();
 
 function applyCdnCache(response) {
   const control = response.headers.get("Cache-Control") || "";
-  if (response.status !== 200 || /\\bno-store\\b/i.test(control) || !/\\bpublic\\b/i.test(control)) return;
+  if (response.status !== 200 || /\bno-store\b/i.test(control) || !/\bpublic\b/i.test(control)) return;
 
-  const ttlMatch = /\\bs-maxage=(\\d+)/i.exec(control) || /\\bmax-age=(\\d+)/i.exec(control);
+  const ttlMatch = /\bs-maxage=(\d+)/i.exec(control) || /\bmax-age=(\d+)/i.exec(control);
   if (!ttlMatch) return;
   const ttl = Number(ttlMatch[1]);
   if (!Number.isSafeInteger(ttl) || ttl < 1) return;
@@ -26,7 +26,7 @@ export default async function handler(req, res) {
   try {
     const incoming = new URL(req.url || "/", `https://${req.headers.host || "localhost"}`);
     const route = incoming.searchParams.get("__path") || "";
-    const pathname = route ? `/${route.replace(/^\\/+/, "")}` : "/";
+    const pathname = route ? `/${route.replace(/^\/+/, "")}` : "/";
     const search = new URLSearchParams(incoming.searchParams);
     search.delete("__path");
     const target = new URL(pathname + (search.size ? `?${search.toString()}` : ""), incoming.origin);
