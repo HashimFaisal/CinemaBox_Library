@@ -34,3 +34,10 @@ export function storeParts(store) {
 export function createStore() {
   return memoryStore();
 }
+
+const updatedAt = (value) => (value && typeof value === "object" && typeof value.updatedAt === "string" ? Date.parse(value.updatedAt) : NaN);
+export function newer(a, b) {
+  const ta = updatedAt(a);
+  const tb = updatedAt(b);
+  return Number.isFinite(ta) && Number.isFinite(tb) && ta > tb;
+}
