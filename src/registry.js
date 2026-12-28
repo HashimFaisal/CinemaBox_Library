@@ -61,18 +61,46 @@ export function storeRegistry(store) {
       return Promise.all(items.map(({ scheme, ext, type = null }) => reg.resolve(scheme, ext, type).catch(() => null)));
     },
     async publish(type, cbx, link, { dubbed = false, rank = null } = {}) {
+      const ownKey = linkKey(type, cbx);
+      const previous = await store.get(ownKey).catch(() => null) || {};
+      const release = async (scheme, ext) => {
+        if (!ext) return;
+        const key = scheme === "imdb" ? imdbXrefKey(ext) : tmdbXrefKey(tmdbKind(type), ext);
+        const owner = await store.get(key).catch(() => null);
+        if (owner?.type === type && Number(owner.cbx) === Number(cbx)) {
+          await store.put(key, null, ENRICH.ttl.xref);
+        }
+      };
       if (link.status !== "linked") {
-        await store.put(linkKey(type, cbx), {}, ENRICH.ttl.none);
+        await Promise.all([release("imdb", previous.imdb), release("tmdb", previous.tmdb)]);
+        await store.put(ownKey, {}, ENRICH.ttl.none);
         return {};
       }
+
       const r = rank ?? rankOf(dubbed);
       const xref = { cbx, type, ...(r ? { dubbed: r } : {}) };
+      const claim = async (scheme, ext) => {
+        if (!ext) return false;
+        const key = scheme === "imdb" ? imdbXrefKey(ext) : tmdbXrefKey(tmdbKind(type), ext);
+        const before = await store.get(key).catch(() => null);
+        const owns = await claimXref(store, key, xref);
+        if (owns && before?.cbx && Number(before.cbx) !== Number(cbx) && before.type === type) {
+          const oldKey = linkKey(type, before.cbx);
+          const oldLink = await store.get(oldKey).catch(() => null) || {};
+          if (scheme === "imdb" && oldLink.imdb === ext) delete oldLink.imdb;
+          if (scheme === "tmdb" && Number(oldLink.tmdb) === Number(ext)) delete oldLink.tmdb;
+          await store.put(oldKey, oldLink, ENRICH.ttl.xref);
+        }
+        return owns;
+      };
       const [ownsTmdb, ownsImdb] = await Promise.all([
-        link.tmdb ? claimXref(store, tmdbXrefKey(tmdbKind(type), link.tmdb), xref) : false,
-        link.imdb ? claimXref(store, imdbXrefKey(link.imdb), xref) : false,
+        claim("tmdb", link.tmdb),
+        claim("imdb", link.imdb),
       ]);
       const owned = ownedIds({ imdb: link.imdb, tmdb: link.tmdb, ownsImdb, ownsTmdb });
-      await store.put(linkKey(type, cbx), owned, ENRICH.ttl.xref);
+      if (previous.imdb && previous.imdb !== owned.imdb) await release("imdb", previous.imdb);
+      if (previous.tmdb && previous.tmdb !== owned.tmdb) await release("tmdb", previous.tmdb);
+      await store.put(ownKey, owned, ENRICH.ttl.xref);
       return owned;
     },
     async posterStatus(ids) {
