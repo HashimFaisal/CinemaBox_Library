@@ -66,63 +66,10 @@ export async function unpackRecord(text) {
   }
 }
 
-export function recordStore(store, db) {
-  if (!db || typeof db.prepare !== "function") return store;
-  return { ...recordLayer(store, db), indexDb: db };
-}
-
-function recordLayer(store, db) {
-  const { edge } = storeParts(store);
-  const local = edge && edge !== store ? edge : null;
-  return {
-    ...store,
-    kind: `${store.kind || "store"}+d1`,
-    records: "d1",
-    edge: store.edge || (store.kv ? undefined : store),
-    kv: store.kv,
-    async get(key) {
-      const m = RECORD_KEY.exec(key);
-      if (!m) return store.get(key);
-      if (local) {
-        const hit = await local.get(key);
-        if (hit) return hit;
-      }
-      try {
-        const row = await db.prepare("SELECT data, expires_at FROM enrich_records WHERE type = ? AND cbx = ?").bind(m[1], Number(m[2])).first();
-        if (row && Number(row.expires_at) * 1000 > Date.now()) {
-          const record = await unpackRecord(row.data);
-          if (record) {
-            if (local) await local.put(key, record, Math.min(EDGE_TTL, Number(row.expires_at) - Math.floor(Date.now() / 1000)));
-            return record;
-          }
-        }
-      } catch {
-        // D1 unavailable (or table not migrated yet): previous store below.
-      }
-      // Records written before D1 held them (KV).
-      return store.get(key);
-    },
-    async put(key, value, ttl) {
-      const m = RECORD_KEY.exec(key);
-      if (!m) return store.put(key, value, ttl);
-      const life = Math.max(60, Number(ttl) || 86400);
-      try {
-        const now = Math.floor(Date.now() / 1000);
-        await db
-          .prepare(
-            "INSERT INTO enrich_records (type, cbx, v, none, data, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-              "ON CONFLICT (type, cbx) DO UPDATE SET v = excluded.v, none = excluded.none, data = excluded.data, updated_at = excluded.updated_at, expires_at = excluded.expires_at",
-          )
-          .bind(m[1], Number(m[2]), Number(value?.v) || 0, value?.none ? 1 : 0, await packRecord(value), now, now + life)
-          .run();
-      } catch {
-        // D1 unavailable: keep the record in the previous store instead.
-        return store.put(key, value, ttl);
-      }
-      if (local) await local.put(key, value, Math.min(EDGE_TTL, life));
-      else if (store.kind !== "kv") await store.put(key, value, ttl);
-    },
-  };
+// No database wrapper in direct API mode: enrichment records use the
+// same disposable per-runtime memory cache as every other record.
+export function recordStore(store) {
+  return store;
 }
 
 export const isRecordKey = (key) => RECORD_KEY.test(key);
