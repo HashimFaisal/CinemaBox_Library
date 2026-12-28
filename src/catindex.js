@@ -73,7 +73,7 @@ function indexableLists() {
   }
   for (const type of ["movie", "series"]) {
     add(type, {});
-    // Registry backfill scans wider ranked lists before the full library:
+    // Identity linking can scan wider ranked lists before the full library:
     // the newest and most-viewed 5,000 titles get linked promptly.
     add(type, { sort: "created_at", pages: 50 });
     add(type, { sort: "views", pages: 50 });
