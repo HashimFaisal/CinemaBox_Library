@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "for f in src/*.js scripts/*.mjs functions/*.js; do node --check \"$f\" || exit 1; done && node --check \"scripts/lib/local-d1.mjs\"",
-    "test": "node scripts/run-tests.mjs",
+    "check": "for f in src/*.js scripts/*.mjs functions/*.js api/*.js; do node --check \"$f\" || exit 1; done && node --check \"scripts/lib/local-d1.mjs\"",
+    "test": "node scripts/run-tests.mjs && node scripts/test-vercel-adapter.mjs",
     "audit:live": "node scripts/live-audit.mjs",
     "bench:search": "node scripts/search-benchmark.mjs",
     "deploy": "wrangler pages deploy public --project-name cinemabox-library --branch main",
