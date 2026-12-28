@@ -331,6 +331,63 @@ test("static build retries a temporarily incomplete metadata response", async ()
   }
 });
 
+test("static build accepts valid partial movie metadata and refreshes it on the next build", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-pending-movie-"));
+  const outDir = path.join(dir, "static-addon");
+  let metadataCalls = 0;
+  const manifest = {
+    ...sourceManifest,
+    catalogs: [{ type: "movie", id: "films", name: "Films", pageSize: 2, extra: [{ name: "skip" }] }],
+  };
+  const addon = {
+    async handle(request) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/manifest.json") return Response.json(manifest);
+      if (pathname === "/catalog/movie/films.json") return Response.json({ metas: [
+        { id: "cbx_9", type: "movie", name: "Nine" },
+      ] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
+      if (pathname === "/catalog/movie/films/skip=1.json") return Response.json({ metas: [] }, {
+        headers: { "Cache-Control": "public, s-maxage=1800" },
+      });
+      if (pathname === "/meta/movie/cbx_9.json") {
+        metadataCalls++;
+        const age = metadataCalls === 1 ? 120 : 3600;
+        return Response.json({ meta: {
+          id: "cbx_9", type: "movie", name: "Nine", poster: "https://example.test/nine.jpg",
+        } }, { headers: { "Cache-Control": `public, s-maxage=${age}` } });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  };
+  try {
+    const first = await buildStaticAddon({
+      addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [],
+      maxPages: 3, now: new Date("2026-12-26T00:00:00.000Z"),
+    });
+    assert.equal(first.metadataCount, 1);
+    assert.equal(metadataCalls, 1, "a valid 120-second movie page must not wait/retry in the same build");
+    const firstIndex = JSON.parse(fs.readFileSync(path.join(outDir, "library-index.json"), "utf8"));
+    assert.ok(firstIndex.pendingMetadata["movie:cbx_9"]);
+
+    const second = await buildStaticAddon({
+      addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [],
+      maxPages: 3, now: new Date("2026-12-27T00:00:00.000Z"),
+    });
+    assert.equal(second.metadataCount, 1);
+    assert.equal(metadataCalls, 2, "the pending movie must be refreshed instead of reused from the previous snapshot");
+    const secondIndex = JSON.parse(fs.readFileSync(path.join(outDir, "library-index.json"), "utf8"));
+    assert.equal(Object.hasOwn(secondIndex.pendingMetadata, "movie:cbx_9"), false);
+
+    await buildStaticAddon({
+      addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [],
+      maxPages: 3, now: new Date("2026-12-28T00:00:00.000Z"),
+    });
+    assert.equal(metadataCalls, 2, "a fully refreshed movie page should be reused by later builds");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("static build refuses incomplete catalog pages and preserves the previous output", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cbx-static-addon-invalid-"));
   const outDir = path.join(dir, "static-addon");
