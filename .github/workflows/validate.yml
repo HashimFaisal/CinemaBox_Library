@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: 22
       - name: Install runtime dependencies
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check syntax
         run: npm run check
       - name: Unit tests (real captured CinemaBox fixtures)
