@@ -1,5 +1,5 @@
 // User settings (optional), carried in the addon URL:
-//   https://cinemabox-library.pages.dev/cfg_<base64url JSON>/manifest.json
+//   https://<vercel-deployment>.vercel.app/cfg_<base64url JSON>/manifest.json
 // The settings page (public/setup.html) builds that URL. Without settings the
 // addon is exactly the default one. Only the manifest depends on them
 // (which rows show on the home screen, their order, row search, the genre
