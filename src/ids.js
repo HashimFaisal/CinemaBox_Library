@@ -15,8 +15,7 @@
 // the same work twice (original and Arabic-dubbed copy); the copy keeps its
 // cbx_ id so both stay reachable. The original wins over a dubbed copy.
 //
-// Which ids a title owns is kept by the identity registry (registry.js: D1,
-// or the store keys below when D1 is not bound):
+// Which ids a title owns is kept in the per-runtime identity registry.
 //   idlink:{type}:{cbxId} -> { imdb?, tmdb? } ids owned by the title ({} = none)
 
 import { ENRICH, ID_PREFIX } from "./config.js";
