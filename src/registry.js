@@ -38,7 +38,7 @@ const posterKey = (tt) => `bp1:${tt}`;
 
 export function storeRegistry(store) {
   const reg = {
-    kind: "memory",
+    kind: "store",
     async owned(type, cbx) {
       const link = await store.get(linkKey(type, cbx)).catch(() => null);
       return link && typeof link === "object" ? link : null;
@@ -113,7 +113,7 @@ export function storeRegistry(store) {
       await Promise.all(entries.map(([tt, value]) => store.put(posterKey(tt), value, ttl(value.ok)).catch(() => {})));
     },
     async status() {
-      return { backend: "memory", persistent: false };
+      return { backend: "store", persistent: false };
     },
   };
   return reg;
