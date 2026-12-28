@@ -254,8 +254,8 @@ function applyEpisodes(videos, episodes) {
 
 // TMDB seasons in the episode list (3.37.0).
 //
-// Outside Iraq CinemaBox names only one season of a series, so the library
-// (on Cloudflare) cannot read the other season ids, and a season uploaded
+// Outside Iraq CinemaBox names only one season of a series, so a single API
+// request cannot discover every other season id, and a season uploaded
 // long after the first one was missing from the page. TMDB is the source of
 // truth for which seasons and episodes a series has: every aired season TMDB
 // lists is shown, numbered as TMDB numbers it. Playing an episode needs no
