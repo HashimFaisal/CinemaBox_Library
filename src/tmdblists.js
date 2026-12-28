@@ -2,13 +2,13 @@
 // (https://www.themoviedb.org/list/8704342) becomes a home row, kept to the
 // titles CinemaBox has so every card opens and plays. The settings page puts
 // the list ids and row names in the addon URL (userconfig.js "tl"); the
-// catalog answer depends only on the list id, so one edge copy serves every
-// user of that list:
+// catalog answer depends only on the list id, so a warm runtime can reuse
+// its short-lived cached response:
 //
 //   /catalog/movie/cbx-tl-{listId}.json   (+ /skip=N.json)
 //
-// Cost: at most LIST_PAGES TMDB calls and 2 D1 queries per list, cached at
-// the edge for CACHE.tmdbList.
+// Cost: at most LIST_PAGES TMDB calls and 2 in-memory identity lookups per list,
+// cached in the runtime for CACHE.tmdbList.
 
 import { upstreamType } from "./mappers.js";
 
