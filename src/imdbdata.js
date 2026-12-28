@@ -1,7 +1,7 @@
 // Official IMDb ratings (3.12.0). scripts/build-ratings.mjs turns IMDb's daily
 // dataset title.ratings.tsv.gz (https://datasets.imdbws.com, non-commercial
-// use) into static shards, deployed with the site and read here through the
-// Pages ASSETS binding: no Worker request, no KV / D1 read, no OMDb quota.
+// use) into optional static shards under public/imr/. If absent, metadata
+// falls back to the configured live rating sources.
 //
 //   /imr/{n}.json   { "<tt number>": [rating x10, votes], ... }  n = number % IMR_SHARDS
 //   /imr/info.json  { day, rows, minVotes, shards }
