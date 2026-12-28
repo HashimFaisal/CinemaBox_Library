@@ -8,6 +8,7 @@ import {
   catalogPlans,
   catalogRoute,
   catalogRefreshTtl,
+  catalogRetryDelay,
   staticManifest,
 } from "../scripts/build-static-addon.mjs";
 
@@ -117,6 +118,13 @@ test("static provider catalogs split mixed movie and series results into contigu
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("catalog retries wait until incomplete upstream cache entries expire", () => {
+  assert.equal(catalogRetryDelay(10, 0), 12000);
+  assert.equal(catalogRetryDelay(10, 1), 12000);
+  assert.equal(catalogRetryDelay(0, 0), 2000);
+  assert.equal(catalogRetryDelay(120, 0), 122000);
 });
 
 test("catalog refresh TTL distinguishes terminal empty pages from partial empty responses", () => {
