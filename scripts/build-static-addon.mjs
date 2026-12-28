@@ -285,7 +285,15 @@ async function completeMetadata(addon, env, route, type, id, retryDelays) {
         meta.id === id && typeof meta.name === "string" && meta.name &&
         (type !== "series" || Array.isArray(meta.videos));
       cacheAge = sharedMaxAge(response);
-      if (valid && cacheAge >= CACHE.meta) return body;
+      if (valid && cacheAge >= CACHE.meta) return { body, pendingRefresh: false };
+      // A movie's core details/cast can be usable while optional enrichment or
+      // the IMDb poster availability check is still pending. Save that valid
+      // page now and put it on the next-build refresh queue instead of waiting
+      // through the same 120-second partial cache repeatedly. Series are kept
+      // strict: their short cache can mean seasons/episodes are not complete.
+      if (valid && type === "movie" && cacheAge >= CACHE.metaPartial) {
+        return { body, pendingRefresh: true };
+      }
       lastError = new Error(!valid
         ? route + ": metadata is missing, incomplete, or does not match the catalog identity"
         : route + ": incomplete metadata (s-maxage=" + cacheAge + "s)");
@@ -519,6 +527,21 @@ export async function buildStaticAddon({
     } catch {}
     checkpoint.routes = [...routeMap.values()];
     checkpoint.missingMetadata ||= {};
+    checkpoint.pendingMetadata ||= {};
+    // Replay pending markers in journal order so a later complete response
+    // clears an earlier pending marker after an interrupted build.
+    try {
+      for (const line of fs.readFileSync(metadataJournal, "utf8").split("\n")) {
+        if (!line) continue;
+        try {
+          const entry = JSON.parse(line);
+          if (!entry?.type || !entry?.id || typeof entry.pendingRefresh !== "boolean") continue;
+          const key = `${entry.type}:${entry.id}`;
+          if (entry.pendingRefresh) checkpoint.pendingMetadata[key] = entry.updatedAt || now.toISOString();
+          else delete checkpoint.pendingMetadata[key];
+        } catch {}
+      }
+    } catch {}
     for (const entry of checkpoint.routes) records.set(entry.path, entry);
     for (const [key, saved] of Object.entries(checkpoint.completedCatalogs)) {
       if (!Array.isArray(saved?.routes) || !saved.routes.every((entry) => validCheckpointRoute(checkpointDir, entry))) {
@@ -560,9 +583,11 @@ export async function buildStaticAddon({
     if (titleMap.size > maxMetas) throw new Error(`Static metadata count ${titleMap.size} exceeds safety limit ${maxMetas}`);
     const titles = [...titleMap.values()];
 
-    const journalMetadataRoute = (route) => {
+    const journalMetadataRoute = (route, type, id, pendingRefresh = false) => {
       const entry = records.get(route);
-      if (entry) fs.appendFileSync(metadataJournal, `${JSON.stringify(entry)}\n`);
+      if (entry) fs.appendFileSync(metadataJournal, `${JSON.stringify({
+        ...entry, type, id, pendingRefresh, updatedAt: now.toISOString(),
+      })}\n`);
     };
     const reusable = [];
     const pendingTitles = [];
@@ -575,8 +600,11 @@ export async function buildStaticAddon({
         missingMetadata.set(key, title);
         continue;
       }
-      const body = reusableMetadata(checkpointDir, checkpoint, title.type, title.id) ||
-        reusableMetadata(outDir, prior, title.type, title.id);
+      const needsRefresh = Boolean(checkpoint.pendingMetadata[key] || prior?.pendingMetadata?.[key]);
+      const body = needsRefresh ? null : (
+        reusableMetadata(checkpointDir, checkpoint, title.type, title.id) ||
+        reusableMetadata(outDir, prior, title.type, title.id)
+      );
       if (body) {
         const route = `/meta/${encodeURIComponent(title.type)}/${encodeURIComponent(title.id)}.json`;
         writeRoute(checkpointDir, route, body, records);
@@ -601,9 +629,9 @@ export async function buildStaticAddon({
       const batchStarted = Date.now();
       const batchResults = await mapLimit(batch, Math.max(1, Number(metadataConcurrency) || 1), async ({ type, id }) => {
         const route = `/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`;
-        const body = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
+        const fetched = await completeMetadata(addon, env, route, type, id, metadataRetryDelays);
         completed++;
-        if (!body) {
+        if (!fetched) {
           const key = `${type}:${id}`;
           missingMetadata.set(key, { type, id });
           checkpoint.missingMetadata[key] = now.getTime();
@@ -611,15 +639,19 @@ export async function buildStaticAddon({
           console.warn(`[static-build] skipped unresolved catalog title ${key} (metadata HTTP 404)`);
           return { type, id, missing: true };
         }
+        const { body, pendingRefresh } = fetched;
         const meta = body.meta;
         writeRoute(checkpointDir, route, body, records);
         const rel = route.slice(1);
-        journalMetadataRoute(rel);
+        const key = `${type}:${id}`;
+        if (pendingRefresh) checkpoint.pendingMetadata[key] = now.toISOString();
+        else delete checkpoint.pendingMetadata[key];
+        journalMetadataRoute(rel, type, id, pendingRefresh);
         if (completed % 25 === 0 || Date.now() - lastProgressAt >= 30000 || completed === pendingTitles.length) {
           console.log(`[static-build] metadata progress ${completed}/${pendingTitles.length} fetched (+${reusable.length} reused), elapsed=${Math.round((Date.now()-startedMetadata)/1000)}s`);
           lastProgressAt = Date.now();
         }
-        return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0 };
+        return { type, id, videos: Array.isArray(meta.videos) ? meta.videos.length : 0, pendingRefresh };
       });
       fetchedResults.push(...batchResults);
       // Persist the accumulated journal index once per batch, not once per title.
@@ -709,6 +741,9 @@ export async function buildStaticAddon({
       catalogCount: plans.length,
       titleCount: titles.length,
       routeCount: finalRoutes.length,
+      // Builder-only retry queue: valid movie pages with optional enrichment
+      // still pending are refreshed on the next scheduled snapshot build.
+      pendingMetadata: checkpoint.pendingMetadata || {},
       routes: finalRoutes,
     })}\n`);
 
