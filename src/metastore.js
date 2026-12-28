@@ -28,8 +28,6 @@
 //             while fresh (the scheduled sync builds it again).
 // The edge copy (one data center) is AIOMetadata's memory cache: 5 minutes.
 
-import { packRecord, unpackRecord } from "./records.js";
-
 export const META_STORE = {
   ttl: 7 * 24 * 3600,
   minTtl: 300,
@@ -49,13 +47,6 @@ export const META_STORE = {
   // Longest keep, for records written before 3.8.1 (no keep of their own).
   keep: 180 * 24 * 3600,
   edge: 300,
-  // Size budget of the store (D1 free plan: 500 MB a database, shared with the
-  // registry, enrichment records and catalog index). As AIOMetadata
-  // (META_COLD_STORE_MAX_BYTES): least recently read titles removed past it,
-  // down to 90%.
-  maxBytes: 250 * 1024 * 1024,
-  evictTo: 0.9,
-  evictBatch: 200,
 };
 
 const DAY = 86400e3;
@@ -190,175 +181,8 @@ export function joinMeta(core, parts) {
   return meta;
 }
 
-export function createMetaStore(db) {
-  if (!db || typeof db.prepare !== "function") return null;
-  const unpackParts = async (rows) => {
-    const parts = {};
-    for (const r of rows || []) {
-      const value = await unpackRecord(r.data);
-      if (value === null) return null;
-      parts[r.part] = value;
-    }
-    return parts;
-  };
-  return {
-    // later(promise): runs the read time update after the answer (waitUntil).
-    async get(type, cbx, now = Date.now(), later = null) {
-      try {
-        const [head, rest] = await db.batch([
-          db.prepare("SELECT public_id, v, sources, complete, data, built_at, fresh_until, expires_at, tier, read_at FROM meta_store WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
-          db.prepare("SELECT part, data FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
-        ]);
-        const row = head?.results?.[0];
-        if (!row) return null;
-        if (Number(row.expires_at) * 1000 <= now) {
-          const id = Number(cbx);
-          const expiredAt = Math.floor(now / 1000);
-          // Delete parts first, but only while the parent is still expired.
-          // The predicate also protects a row refreshed between the initial
-          // read and this cleanup batch.
-          try {
-            await db.batch([
-              db.prepare(
-                "DELETE FROM meta_parts WHERE type = ? AND cbx = ? AND EXISTS (SELECT 1 FROM meta_store WHERE type = ? AND cbx = ? AND expires_at <= ?)",
-              ).bind(type, id, type, id, expiredAt),
-              db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ? AND expires_at <= ?").bind(type, id, expiredAt),
-            ]);
-          } catch {
-            // Upkeep remains the fallback if read-time cleanup is unavailable.
-          }
-          return null;
-        }
-        const core = await unpackRecord(row.data);
-        const parts = await unpackParts(rest?.results);
-        if (!core || !parts) return null;
-        const s = Math.floor(now / 1000);
-        if (Number(row.read_at) < s - 86400) {
-          const touch = db.prepare("UPDATE meta_store SET read_at = ? WHERE type = ? AND cbx = ?").bind(s, type, Number(cbx)).run().catch(() => {});
-          if (later) later(touch);
-          else await touch;
-        }
-        return {
-          meta: joinMeta(core, parts), publicId: row.public_id, v: row.v, s: row.sources, complete: Boolean(row.complete),
-          at: Number(row.built_at) * 1000, fresh: Number(row.fresh_until) * 1000, keep: Number(row.expires_at) * 1000, tier: row.tier,
-        };
-      } catch {
-        return null;
-      }
-    },
-    async put(type, cbx, record) {
-      try {
-        const at = Math.floor((Number(record.at) || Date.now()) / 1000);
-        const { core, parts } = splitMeta(record.meta);
-        const packed = await packRecord(core);
-        const packedParts = [];
-        for (const part of META_PARTS) if (parts[part] !== undefined) packedParts.push([part, await packRecord(parts[part])]);
-        const bytes = packed.length + packedParts.reduce((n, [, d]) => n + d.length, 0);
-        const id = Number(cbx);
-        await db.batch([
-          db.prepare(
-            "INSERT INTO meta_store (type, cbx, public_id, v, sources, complete, data, built_at, fresh_until, expires_at, tier, bytes, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-              "ON CONFLICT (type, cbx) DO UPDATE SET public_id = excluded.public_id, v = excluded.v, sources = excluded.sources, complete = excluded.complete, " +
-              "data = excluded.data, built_at = excluded.built_at, fresh_until = excluded.fresh_until, expires_at = excluded.expires_at, tier = excluded.tier, bytes = excluded.bytes, " +
-              "read_at = MAX(meta_store.read_at, excluded.read_at)",
-          ).bind(type, id, String(record.publicId), String(record.v), String(record.s || ""), record.complete ? 1 : 0, packed, at, Math.floor(freshUntil(record) / 1000), Math.floor(keepUntil(record) / 1000), String(record.tier || "hot"), bytes, at),
-          db.prepare("DELETE FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, id),
-          ...packedParts.map(([part, data]) => db.prepare("INSERT INTO meta_parts (type, cbx, part, data) VALUES (?, ?, ?, ?)").bind(type, id, part, data)),
-        ]);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    // Titles among ids whose page is missing or due for a refresh (the sync):
-    // [{ cbx, why: "missing" | "stale" | "version" }] in the order of ids.
-    // version: the running addon version. A page built by another version is
-    // built again too, so a fix reaches every stored page with the next sync
-    // instead of waiting for someone to open each title.
-    async needs(type, ids, now = Date.now(), version = null) {
-      const list = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-      if (!list.length) return [];
-      const known = new Map();
-      for (let i = 0; i < list.length; i += 90) {
-        const part = list.slice(i, i + 90);
-        const { results } = await db
-          .prepare(`SELECT cbx, v, fresh_until, expires_at FROM meta_store WHERE type = ? AND cbx IN (${part.map(() => "?").join(",")})`)
-          .bind(type, ...part)
-          .all();
-        for (const r of results || []) known.set(Number(r.cbx), r);
-      }
-      const s = Math.floor(now / 1000);
-      const out = [];
-      for (const cbx of list) {
-        const r = known.get(cbx);
-        if (!r || Number(r.expires_at) <= s) out.push({ cbx, why: "missing" });
-        else if (Number(r.fresh_until) <= s) out.push({ cbx, why: "stale" });
-        else if (version && String(r.v) !== String(version)) out.push({ cbx, why: "version" });
-      }
-      return out;
-    },
-    // A page that must be built again before it is answered (new seasons).
-    async drop(type, cbx) {
-      try {
-        await db.batch([
-          db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
-          db.prepare("DELETE FROM meta_parts WHERE type = ? AND cbx = ?").bind(type, Number(cbx)),
-        ]);
-      } catch {
-        // ignore
-      }
-    },
-    // Upkeep (after every sync run), as AIOMetadata's sweep + evictIfNeeded:
-    // expired pages removed, then, past maxBytes, the least recently read
-    // titles until the store is back to 90% of it. Whole titles (page + parts).
-    async upkeep(now = Date.now(), maxBytes = META_STORE.maxBytes) {
-      const s = Math.floor(now / 1000);
-      // Parts of the pages removed here only (a NOT EXISTS sweep of the whole
-      // meta_parts table read 560,000 D1 rows a day).
-      const partsOf = (rows) => rows.map((r) => db.prepare("DELETE FROM meta_parts WHERE type = ? AND cbx = ?").bind(r.type, r.cbx));
-      const expired = await db.prepare("DELETE FROM meta_store WHERE expires_at <= ? RETURNING type, cbx").bind(s).all();
-      const gone = expired?.results || [];
-      for (let i = 0; i < gone.length; i += 50) await db.batch(partsOf(gone.slice(i, i + 50)));
-      let bytes = Number((await db.prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM meta_store").first())?.b) || 0;
-      let evicted = 0;
-      const target = Math.floor(maxBytes * META_STORE.evictTo);
-      while (bytes > maxBytes || (evicted && bytes > target)) {
-        const { results } = await db
-          .prepare("SELECT type, cbx, bytes FROM meta_store ORDER BY CASE WHEN read_at > 0 THEN read_at ELSE built_at END ASC LIMIT ?")
-          .bind(META_STORE.evictBatch)
-          .all();
-        if (!results?.length) break;
-        const out = [];
-        for (const r of results) {
-          if (bytes <= target) break;
-          out.push(r);
-          bytes -= Number(r.bytes) || 0;
-        }
-        if (!out.length) break;
-        await db.batch(out.map((r) => db.prepare("DELETE FROM meta_store WHERE type = ? AND cbx = ?").bind(r.type, r.cbx)).concat(partsOf(out)));
-        evicted += out.length;
-      }
-      return { expired: gone.length, evicted, bytes, maxBytes };
-    },
-    async status() {
-      try {
-        const { results } = await db
-          .prepare("SELECT type, tier, COUNT(*) AS n, SUM(complete) AS complete, SUM(CASE WHEN fresh_until > ? THEN 1 ELSE 0 END) AS fresh, COALESCE(SUM(bytes), 0) AS bytes FROM meta_store GROUP BY type, tier")
-          .bind(Math.floor(Date.now() / 1000))
-          .all();
-        const out = {};
-        for (const r of results || []) {
-          const t = (out[r.type] ||= { stored: 0, complete: 0, fresh: 0, bytes: 0, tiers: {} });
-          t.stored += Number(r.n);
-          t.complete += Number(r.complete);
-          t.fresh += Number(r.fresh);
-          t.bytes += Number(r.bytes);
-          t.tiers[r.tier] = Number(r.n);
-        }
-        return out;
-      } catch {
-        return null;
-      }
-    },
-  };
+// There is no persistent metadata database in direct API mode.
+// Title pages are fetched from CinemaBox and may be held in the runtime cache.
+export function createMetaStore() {
+  return null;
 }
