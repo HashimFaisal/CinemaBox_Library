@@ -50,7 +50,7 @@
 import { ENRICH } from "./config.js";
 
 // Version of the matching rules, stored with every link. Titles left
-// unlinked by an older version are checked again by the backfill.
+// unlinked by an older version are checked again when their title is requested.
 export const LINKER_VERSION = 6;
 import { parseReleaseDate } from "./mappers.js";
 
