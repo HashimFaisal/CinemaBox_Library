@@ -6,7 +6,7 @@
 // One HEAD request per IMDb id, without following redirects: 200 + image/* is
 // an image; a redirect (BTTTR forwards unknown ids to metahub) or 404 is none.
 // 5xx, network errors and timeouts are "unknown" (not stored, checked again).
-// Results live in the identity registry (D1 table poster_status, or KV).
+// Results live in the current runtime identity registry.
 
 import { POSTER_CHECK } from "./config.js";
 import { imdbPosterUrl } from "./mappers.js";
