@@ -163,7 +163,7 @@ export function buildManifest(origin = "", { imdb = false, config = DEFAULT_CONF
 const NUVIO_HOME_IDS = new Set(HOME_CATALOGS.filter((c) => c.nuvio).map((c) => c.id));
 const META_PREFIXES = [ID_PREFIX, "tt", "tmdb:"];
 
-// Edge copy of a title page (meta route, metastore.js).
+// Short-lived copy of a title page in this runtime cache.
 // Movies, and series with at least one episode CinemaBox has (not a coming one).
 export const hasPlayable = (meta) => meta?.type !== "series" || (Array.isArray(meta.videos) && meta.videos.some((v) => !v?.upcoming && v?.available !== false));
 export const metaKeepKey = (type, id) => `mk:${type}:${id}`;
@@ -226,16 +226,6 @@ function stripJson(segment) {
 //                                    external id -> CinemaBox title (CinemaBox plugin);
 //                                    series add the season ids reported from Iraq
 //   /_cbx/registry/status.json               identity registry summary (backend, counts)
-////   /_cbx/registry/migrate.json?phase=&cursor=&limit=
-//                                    imports the KV identity keys into D1 (admin
-//                                    token in the X-CBX-Admin header)
-//   /_cbx/registry/backfill.json?type=&mode=recent|full&scan=&max=
-//                                    links titles before they are opened
-//                                    legacy backfill (removed)
-//   /_cbx/enrich/{type}/{id}.json?refresh=1&omdb=0&edge=1
-//                                    options of the backfill (admin token):
-//                                    link again, without OMDb, record kept in
-//                                    the edge cache only (no KV write)
 async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, background = null, cardStore = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
@@ -361,8 +351,8 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     if (!ids.length || ids.length > CARD_BATCH || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
     const { edge } = storeParts(store);
     const kept = [];
-    // Edge cache only: never one KV write per card.
-    const keep = edge.kind === "kv" ? null : (id, details) => {
+    // Keep card details in this runtime cache only.
+    const keep = (id, details) => {
       if (addonType(details?.post_info?.type) === "movie") kept.push(edge.put(movieDetailsKey(id), details, CACHE.movieDetails));
     };
     // Global card store (cardstore.js): stored cards are answered at once,
@@ -393,17 +383,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     return json(result, 200, result.complete ? CACHE.catalog : 0);
   }
   return null;
-}
-
-// Home rows as backfill sources (backfill.js homeTargets).
-function homeRows() {
-  const rows = [];
-  for (const c of HOME_CATALOGS) {
-    if (c.kind === "list") rows.push({ type: c.type, key: indexKey(c.params) });
-    else if (c.kind === "mixed") for (const src of c.sources) rows.push({ type: src.type, key: indexKey(src.params) });
-    else if (c.kind === "collection") rows.push({ type: c.type, collection: c.value });
-  }
-  return rows;
 }
 
 const sameTitle = (a, b) => {
@@ -672,9 +651,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
             }
           }
           const fresh = record.v === metaVersion(type) && record.complete && Date.now() < freshUntil(record);
-          // Saver mode: a complete page is answered as it is, without the
-          // background rebuild (the next open after the quota reset rebuilds it).
-          if (!fresh && !(flow.saver && record.complete)) {
+          if (!fresh) {
             background((async () => {
               const showId = cbx || (await flow.showOf(type, parsed)).id;
               if (showId) await flow.build(type, id, showId);
@@ -859,7 +836,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const parsed = parseAnyId(id);
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
         const flow = metaFlow();
-        flow.saver = false;
         // 1. This runtime's memory copy (no upstream lookup when still warm).
         const kept = await flow.edgeGet(type, id);
         if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
