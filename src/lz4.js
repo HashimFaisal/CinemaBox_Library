@@ -1,6 +1,6 @@
 // LZ4 block format (https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md),
 // 3.8.1. AIOMetadata compresses its cache and cold store with lz4 (lz4-napi,
-// native Node); Workers cannot load native modules, so this is the same block
+// native Node); this implementation is portable across Node runtimes and avoids native modules.
 // format in plain JavaScript, with no dependency. Decoding is byte copies only.
 
 const MIN_MATCH = 4;
