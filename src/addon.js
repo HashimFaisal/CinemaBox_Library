@@ -230,7 +230,7 @@ function stripJson(segment) {
 //                                    token in the X-CBX-Admin header)
 //   /_cbx/registry/backfill.json?type=&mode=recent|full&scan=&max=
 //                                    links titles before they are opened
-//                                    (backfill.js; admin token, D1 only)
+//                                    legacy backfill (removed)
 //   /_cbx/enrich/{type}/{id}.json?refresh=1&omdb=0&edge=1
 //                                    options of the backfill (admin token):
 //                                    link again, without OMDb, record kept in
@@ -249,7 +249,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   }
   // Every indexed list (warm-up after a deploy, scripts/warm-indexes.mjs).
   if (parts.length === 2 && stripJson(parts[1]) === "ixlist") {
-    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.indexDb) }, 200, 0);
+    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: false }, 200, 0);
   }
   if (parts[1] === "links" && parts.length === 3) {
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
@@ -623,7 +623,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
             if (found) applyFranchise(meta, found);
           }
           const record = metaRecord({ type, meta, publicId: id, version: metaVersion(type), sources: metaSources, complete, hints });
-          await Promise.all([flow.edgePut(type, id, record, showId), metaStore ? metaStore.put(type, showId, record) : null]);
+          await flow.edgePut(type, id, record, showId);
           return record;
         },
         async answer(type, id, parsed, record, cbx) {
@@ -858,7 +858,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const parsed = parseAnyId(id);
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
         const flow = metaFlow();
-        flow.saver = await saverNow(d1);
+        flow.saver = false;
         // 1. This runtime's memory copy (no upstream lookup when still warm).
         const kept = await flow.edgeGet(type, id);
         if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
