@@ -1,12 +1,12 @@
 // Streaming-service rows (3.14.0): "on Netflix", "on Shahid", ... with only
-// the titles CinemaBox has. scripts/build-providers.mjs asks TMDB once a day
-// which titles each service offers in the Gulf (watch providers, JustWatch
-// data), keeps those the registry links to a CinemaBox title, and writes
+// the titles CinemaBox has. scripts/build-providers.mjs can prepare optional static data; the runtime
+// resolves provider results directly from TMDB and keeps only CinemaBox-linked
+// titles, and writes
 //
 //   /pv/{key}.json   { built, regions, items: [["m"|"s", cbx], ...] }  most popular first
 //
-// as static files, read here through the Pages ASSETS binding: no TMDB call
-// and no D1 query at request time.
+// as optional static files under public/pv/. When absent, request-time TMDB data
+// is used and filtered through the in-memory identity registry.
 
 import { PAGE_SIZE, discoverOptions } from "./config.js";
 import { NUVIO_CATALOGS, filterNuvioItems } from "./nuvio-catalogs.js";
