@@ -5,7 +5,7 @@
 //
 //   /catalog/{type}/cbx-similar/similar={id}.json   id: tt..., tmdb:N, cbx_N
 //
-// Cost: at most 2 TMDB calls and 2 D1 queries, cached at the edge for a day.
+// Cost: at most 2 TMDB calls and 2 in-memory identity lookups, cached per runtime for a day.
 
 import { parseContentId, upstreamType } from "./mappers.js";
 
