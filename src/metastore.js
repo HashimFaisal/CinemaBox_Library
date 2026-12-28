@@ -1,32 +1,5 @@
-// Global meta store (migrations/0006_meta_store.sql), 3.8.0.
-//
-// Why: building a title page asks CinemaBox for its details (3 to 10 seconds
-// each), and for a series its seasons and episodes too. AIOMetadata answers
-// title pages from a layered cache (Redis, then a cold store on disk, shared by
-// every user) and refreshes them after the answer. Here the edge cache of each
-// data center is the fast layer and D1 the global cold store: a page built
-// once (first open anywhere, or the scheduled sync) is answered at once by
-// every data center, across deploys. CinemaBox is only asked again to refresh
-// a page, after the answer (stale-while-revalidate).
-//
-// Durations: the same as AIOMetadata (META_TTL, metaAirWindow.ts,
-// metaColdStore/stability.ts, defaults):
-//   fresh (answered without a refresh)          7 days
-//     series with a next episode on TMDB         until it aired + 24 hours
-//                                                (+ up to 1 hour jitter, at
-//                                                least 5 minutes)
-//     pre-release status, released < 30 days    6 hours
-//     incomplete (enrichment or poster pending)  10 minutes (still building:
-//                                                AIOMetadata builds in one go)
-//   kept (answered while it is refreshed)
-//     frozen: settled, released / ended > 2 years    180 days
-//     stable: movie released > 180 days, series
-//             ended with its last episode > 90 days   60 days
-//     partial: not complete in Arabic, or still
-//              incomplete (built again meanwhile)     14 days
-//     other (recent, ongoing): not in AIOMetadata's cold store, so kept only
-//             while fresh (the scheduled sync builds it again).
-// The edge copy (one data center) is AIOMetadata's memory cache: 5 minutes.
+// Pure metadata freshness and retention calculations for direct API responses.
+// Complete title pages are held only in the current runtime memory cache.
 
 export const META_STORE = {
   ttl: 7 * 24 * 3600,
