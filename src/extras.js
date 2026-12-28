@@ -3,8 +3,8 @@
 // - Franchise of a film (TMDB collection, as AIOMetadata's collection pages):
 //   "ضمن سلسلة: هاري بوتر — الجزء 3 من 8", every part with its year and
 //   whether CinemaBox has it, and Stremio links that open the parts it has.
-//   Built once with the page (one TMDB collection call, cached at the edge
-//   for a week and shared by all the parts; a D1 lookup for availability).
+//   Built once with the page (one TMDB collection call, cached in runtime
+//   memory for a week; availability comes from the in-memory identity registry).
 // - "[جديد]" on the episodes out in the last NEW_EPISODE_DAYS days.
 // - Series watch time: "مدة المشاهدة: نحو 62 ساعة (73 حلقة متوفرة)".
 // The last two are applied when the page is answered (no rebuild, no request).
