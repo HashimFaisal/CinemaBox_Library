@@ -153,9 +153,3 @@ export function joinMeta(core, parts) {
   for (const part of META_PARTS) if (parts[part] !== undefined) meta[PART_FIELD[part]] = parts[part];
   return meta;
 }
-
-// There is no persistent metadata database in direct API mode.
-// Title pages are fetched from CinemaBox and may be held in the runtime cache.
-export function createMetaStore() {
-  return null;
-}
