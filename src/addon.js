@@ -8,7 +8,6 @@ import { addTmdbSeasons, addUpcomingEpisodes, applySeasons } from "./enrich-meta
 import { listCatalogId } from "./tmdblists.js";
 import { MY_NAME, MY_NAME_EN, myCatalogId } from "./mylist.js";
 import { animeFillers, applyFillers } from "./anime.js";
-import { createQuotaGate, QUOTA_KEY, quotaRecord, quotaSummary } from "./quota.js";
 import { ADDON_VERSION, CACHE, DATA_VERSION, metaVersion, CARD_BATCH, PAGE_SIZE, DISCOVER_CATALOGS, discoverOptions, ENRICH, hiddenSources, hidingRows, HOME_CATALOGS, ID_PREFIX, INDEX, optionHidden, LINK_BATCH, rowGenreLabels, rowHasGenreFilter, SEARCH_CATALOGS } from "./config.js";
 import { genreEmpty } from "./emptygenres.js";
 import { NUVIO_CATALOGS } from "./nuvio-catalogs.js";
@@ -25,7 +24,7 @@ import { allLists, epochLeft, indexKey, indexPages, indexResponse, indexYears, l
 import { movieDetailsKey, resolveCast, resolveMeta } from "./meta.js";
 import { enrichKey, enrichTitle, isCurrent, loadEnrichment, publishLink } from "./enrich.js";
 import { canonicalId, parseAnyId } from "./ids.js";
-import { createRegistry, migrateStep } from "./registry.js";
+import { createRegistry } from "./registry.js";
 import { LINKER_VERSION, titleVariants } from "./linker.js";
 import { addonType, cardFromDetails, parseContentId, toMeta, upstreamType } from "./mappers.js";
 import { createOmdb } from "./omdb.js";
@@ -33,12 +32,10 @@ import { cinemetaRating } from "./imdbrating.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
-import { createSeasonLedger, KNOWN_MAX } from "./seasonledger.js";
 import { memoryStore, storeParts } from "./store.js";
-import { createCardStore } from "./cardstore.js";
-import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
-import { isRecordKey, recordStore } from "./records.js";
-import { backfillStep } from "./backfill.js";
+
+const KNOWN_MAX = 500;
+import { freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 
 // Hidden sections (3.33.0): a page is never answered with their titles in it.
 class HiddenUnavailable extends Error {}
@@ -222,15 +219,13 @@ function stripJson(segment) {
 //   /_cbx/ixpages/{type}/{key}/{from}-{to}.json    pages of a list (index build)
 //   /_cbx/ixyears/{type}/{id,id,...}.json           years from the details (index build)
 //   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
-//   /_cbx/index/{type}/{key}.json?publish=1          also copies the build to D1 (warm-up)
-//   /_cbx/ixlist.json                               every indexed list (warm-up)
+////   /_cbx/ixlist.json                               every indexed list (warm-up)
 //   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
 //   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
 //                                    external id -> CinemaBox title (CinemaBox plugin);
 //                                    series add the season ids reported from Iraq
 //   /_cbx/registry/status.json               identity registry summary (backend, counts)
-//   /_cbx/registry/title/{type}/{id}.json    registry row of a title (D1 only)
-//   /_cbx/registry/migrate.json?phase=&cursor=&limit=
+////   /_cbx/registry/migrate.json?phase=&cursor=&limit=
 //                                    imports the KV identity keys into D1 (admin
 //                                    token in the X-CBX-Admin header)
 //   /_cbx/registry/backfill.json?type=&mode=recent|full&scan=&max=
@@ -240,7 +235,7 @@ function stripJson(segment) {
 //                                    options of the backfill (admin token):
 //                                    link again, without OMDb, record kept in
 //                                    the edge cache only (no KV write)
-async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, admin = null, background = null, cardStore = null) {
+async function handleInternal(client, store, registry, parts, origin, searchParams = new URLSearchParams(), sources = {}, fanout = null, background = null, cardStore = null) {
   if ((parts[1] === "index" || parts[1] === "ixinfo") && parts.length === 4) {
     const type = parts[2];
     const key = stripJson(parts[3]);
@@ -288,7 +283,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // The plugin uses them to open seasons CinemaBox hides outside Iraq
       // (title opened from a global catalog by IMDb/TMDB id), and sends a new
       // report only when CinemaBox lists a season missing here.
-      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb));
+      const known = await knownSeasons(store, ref.cbx);
       if (known.ids.length) {
         body.seasons = known.ids;
         if (known.reported) body.reported = true;
@@ -299,96 +294,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "registry") {
     const what = stripJson(parts[2] || "");
     if (what === "status" && parts.length === 3) return json(await registry.status(), 200, 0);
-    if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store.indexDb)?.status() ?? null }, 200, 0);
-    if (what === "quota" && parts.length === 3) {
-      // Day's Worker requests (quota.js). Read by anyone; ?used=N&limit=L
-      // writes the reading of quota.yml (admin only).
-      const used = searchParams.get("used");
-      if (used !== null) {
-        if (!admin?.token || admin.given !== admin.token) return null;
-        if (registry.kind !== "d1" || !registry.setState) return json({ error: "registry_not_d1" }, 409);
-        const record = quotaRecord({ used, limit: searchParams.get("limit") || undefined });
-        if (!record) return json({ error: "bad_used" }, 400);
-        await registry.setState(QUOTA_KEY, record);
-        admin.quotaSet?.(record);
-        return json(quotaSummary(record), 200, 0);
-      }
-      const raw = registry.getState ? await registry.getState(QUOTA_KEY).catch(() => null) : null;
-      return json(quotaSummary(raw), 200, 0);
-    }
-    if (what === "title" && parts.length === 5 && registry.row) {
-      const type = parts[3];
-      const id = Number(stripJson(parts[4]));
-      if ((type !== "movie" && type !== "series") || !Number.isInteger(id) || id <= 0) return null;
-      const row = await registry.row(type, id);
-      return row ? json({ title: row }, 200, 0) : json({ error: "not_found" }, 404);
-    }
-    if (what === "backfill" && parts.length === 3) {
-      if (!admin?.token || admin.given !== admin.token) return null;
-      if (registry.kind !== "d1") return json({ error: "registry_not_d1" }, 409);
-      if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 409);
-      const type = searchParams.get("type") || "movie";
-      const mode = searchParams.get("mode") || "recent";
-      const result = await backfillStep({
-        registry,
-        type,
-        mode,
-        scan: Number(searchParams.get("scan")) || undefined,
-        max: Number(searchParams.get("max")) || undefined,
-        readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
-        // mode=home: the rows of the home screen, in their order.
-        homeRows: homeRows(),
-        readCollection: async (id) => (await client.collectionAll(id)).map((it) => ({ id: Number(it?.id), type: addonType(it?.type) })),
-        enrichOne: (t, id, how) => backfillEnrich({ client, store, registry, sources, fanout, admin, type: t, id, ...how }),
-      });
-      return json(result, typeof result.error === "string" ? 400 : 200, 0);
-    }
-    if (what === "metaupkeep" && parts.length === 3) {
-      // After every sync run (meta-sync.mjs): expired pages removed, least
-      // recently read titles removed past the size budget (metastore.js).
-      if (!admin?.token || admin.given !== admin.token) return null;
-      const metaStore = createMetaStore(store.indexDb);
-      if (!metaStore) return json({ error: "registry_not_d1" }, 409);
-      const max = Number(searchParams.get("maxBytes"));
-      return json(await metaStore.upkeep(Date.now(), Number.isFinite(max) && max > 0 ? max : undefined), 200, 0);
-    }
-    if (what === "metasync" && parts.length === 3) {
-      // Global meta store sync (meta-sync.yml): the pages of the titles that
-      // have none (or one due for a refresh), newest titles first, then the
-      // home rows, the most viewed and the whole library (backfill.js cursors).
-      if (!admin?.token || admin.given !== admin.token) return null;
-      const metaStore = createMetaStore(store.indexDb);
-      if (!metaStore || registry.kind !== "d1") return json({ error: "registry_not_d1" }, 409);
-      const type = searchParams.get("type") || "movie";
-      const mode = searchParams.get("mode") || "recent";
-      const result = await backfillStep({
-        registry,
-        type,
-        mode,
-        prefix: "metasync",
-        select: (t, ids) => metaStore.needs(t, ids, Date.now(), metaVersion(t)),
-        scan: Number(searchParams.get("scan")) || undefined,
-        max: Number(searchParams.get("max")) || undefined,
-        readEntries: (t, key, from, to) => readListRange({ client, fanout, store, type: t, key, from, to }),
-        homeRows: homeRows(),
-        readCollection: async (id) => (await client.collectionAll(id)).map((it) => ({ id: Number(it?.id), type: addonType(it?.type) })),
-        enrichOne: (t, id) => metaBuild({ fanout, admin, type: t, id }),
-      });
-      return json(result, typeof result.error === "string" ? 400 : 200, 0);
-    }
-    if (what === "migrate" && parts.length === 3) {
-      // Disabled unless CBX_ADMIN_TOKEN is set and sent in X-CBX-Admin.
-      if (!admin?.token || admin.given !== admin.token) return null;
-      if (registry.kind !== "d1" || !admin.kv?.list) return json({ error: "registry_not_d1" }, 409);
-      const result = await migrateStep({
-        kv: admin.kv,
-        db: registry.db,
-        phase: searchParams.get("phase") || "claims",
-        cursor: searchParams.get("cursor") || null,
-        limit: Number(searchParams.get("limit")) || 200,
-      });
-      return json(result, 200, 0);
-    }
     return null;
   }
   if (parts[1] === "ixpages" && parts.length === 5) {
@@ -412,13 +317,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(stripJson(parts[3]));
     if ((type !== "movie" && type !== "series") || !Number.isInteger(showId) || showId <= 0) return null;
     if (!sources.tmdb) return json({ error: "enrichment_disabled" }, 404);
-    const opts = enrichOptions(searchParams);
-    if (opts) {
-      // Backfill options: admin only, and never served from the edge cache.
-      if (!admin?.token || admin.given !== admin.token) return json({ error: "forbidden" }, 403);
-      const { record } = await runEnrichment(client, opts.edge ? edgeWrites(store) : store, registry, opts.omdb ? sources : { ...sources, omdb: null }, type, showId, null, { force: opts.refresh, republish: opts.republish, persist: opts.persist });
-      return json({ record: linkSummary(record) }, 200, 0);
-    }
     const { record } = await runEnrichment(client, store, registry, sources, type, showId);
     return json({ record }, 200, record.none ? Math.round(ENRICH.ttl.edge / 2) : ENRICH.ttl.edge);
   }
@@ -426,12 +324,11 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb) });
+    const result = await reportSeasons(client, store, showId, ids);
     if (result.added > 0) {
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
       const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
-      await createMetaStore(store.indexDb)?.drop("series", showId);
       for (const id of ids) {
         await storeParts(store).edge.put(metaKeepKey("series", id), { dropped: true }, 60).catch(() => {});
       }
@@ -441,17 +338,9 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "seasons" && parts.length === 4 && parts[2] === "known") {
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!ids.length || ids.length > KNOWN_MAX || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const ledger = createSeasonLedger(store.indexDb);
-    if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
-    return json({ shows: await ledger.knownMany(ids) }, 200, 0);
-  }
-  if (parts[1] === "seasons" && parts.length === 3) {
-    const what = stripJson(parts[2]);
-    const ledger = createSeasonLedger(store.indexDb);
-    if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
-    if (what === "status") return json({ version: ADDON_VERSION, ledger: await ledger.status() }, 200, 0);
-    if (what === "wanted") return json({ ids: await ledger.wanted(Number(searchParams.get("limit")) || 200) }, 200, 0);
-    return null;
+    const shows = {};
+    for (const id of ids) shows[id] = await knownSeasons(store, id);
+    return json({ shows }, 200, 0);
   }
   if (parts[1] === "sync" && parts.length === 3 && stripJson(parts[2]) === "next") {
     const total = Number(searchParams.get("total"));
@@ -467,20 +356,6 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     return json(result, 200, result.next === null ? CACHE.meta : 0);
   }
   if (parts[1] === "cards" && parts.length === 3) {
-    if (stripJson(parts[2]) === "migrate") {
-      if (!admin?.token || admin.given !== admin.token) return json({ error: "forbidden" }, 403);
-      if (registry.kind !== "d1" || typeof cardStore?.migrateBatch !== "function") return json({ error: "card_migration_unavailable" }, 409);
-      const key = "r2-card-migration:v1";
-      const saved = await registry.getState(key).catch(() => null);
-      if (saved?.completed) return json({ scanned: 0, copied: 0, skipped: 0, failed: 0, cursor: 0, done: true, completed: true }, 200, 0);
-      const cursor = Math.max(0, Number(searchParams.get("cursor") ?? saved?.cursor ?? 0) || 0);
-      const limit = Math.max(1, Math.min(50, Number(searchParams.get("limit")) || 50));
-      const result = await cardStore.migrateBatch(cursor, limit);
-      const next = result.failed > 0 ? cursor : (result.done ? 0 : result.cursor);
-      const completed = result.done && result.failed === 0;
-      await registry.setState(key, { cursor: next, completed, at: new Date().toISOString() });
-      return json({ ...result, nextCursor: next, completed }, 200, 0);
-    }
     const ids = stripJson(parts[2]).split(",").map(Number);
     if (!ids.length || ids.length > CARD_BATCH || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
     const { edge } = storeParts(store);
@@ -528,115 +403,6 @@ function homeRows() {
     else if (c.kind === "collection") rows.push({ type: c.type, collection: c.value });
   }
   return rows;
-}
-
-// Backfill options of /_cbx/enrich (null when none is given).
-function enrichOptions(searchParams) {
-  const has = ["refresh", "republish", "omdb", "edge", "persist"].some((k) => searchParams.has(k));
-  if (!has) return null;
-  return {
-    refresh: searchParams.get("refresh") === "1",
-    republish: searchParams.get("republish") === "1",
-    omdb: searchParams.get("omdb") !== "0",
-    edge: searchParams.get("edge") === "1",
-    persist: searchParams.get("persist") === "1",
-  };
-}
-
-// The store, with writes kept in the edge cache only (reads still see KV), so
-// the backfill does not use the KV write quota (free plan: 1000/day). The link
-// itself is kept by the identity registry (D1), the enrichment record by the
-// D1 record store (records.js), which every data center reads.
-function edgeWrites(store) {
-  const { edge } = storeParts(store);
-  const put = (k, v, ttl) => (store.records === "d1" && isRecordKey(k) ? store.put(k, v, ttl) : edge.put(k, v, ttl));
-  return { kind: "edge-writes", edge, kv: null, records: store.records, get: (k) => store.get(k), put };
-}
-
-// What the backfill needs to know of a record.
-const linkSummary = (record) =>
-  record?.none ? { none: true, reason: record.reason || null } : { ids: record?.ids || null, method: record?.link?.method || null };
-
-// Entries [from, to) of an indexed list: { entries, count, built } or null.
-async function readListRange({ client, fanout, store, type, key, from, to }) {
-  const size = INDEX.segmentSize;
-  const want = [];
-  for (let n = Math.floor(from / size); n <= Math.floor(Math.max(from, to - 1) / size); n++) want.push(n);
-  let body = null;
-  if (fanout) {
-    const res = await fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`).catch(() => null);
-    body = res?.ok ? await res.json().catch(() => null) : null;
-  } else {
-    body = await indexResponse({ client, fanout: null, store, type, key, want });
-  }
-  const head = body?.head;
-  if (!head || !Number.isInteger(head.count)) return null;
-  const entries = [];
-  for (const n of want) {
-    const seg = body.segments?.[n];
-    if (!Array.isArray(seg)) {
-      if (n * (head.segSize || size) < head.count) return null;
-      continue;
-    }
-    const base = n * (head.segSize || size);
-    for (let i = Math.max(from, base); i < Math.min(to, base + seg.length); i++) entries.push(seg[i - base]);
-  }
-  return { entries, count: head.count, built: head.built ?? null };
-}
-
-// One title page of the meta sync, built and stored in its own invocation.
-async function metaBuild({ fanout, admin, type, id }) {
-  if (!fanout) return { status: "error", error: "no_fanout" };
-  const res = await fanout(`/_cbx/metabuild/${type}/${id}.json?n=${Date.now().toString(36)}`, { "X-CBX-Admin": admin.token });
-  if (!res?.ok) return { status: "error", error: `http_${res?.status ?? "none"}` };
-  const body = await res.json().catch(() => null);
-  return body?.status ? body : { status: "error", error: "bad_answer" };
-}
-
-// One title of the backfill, in its own invocation (own subrequest budget).
-async function backfillEnrich({ client, store, registry, sources, fanout, admin, type, id, force = false, republish = false, persist = false }) {
-  let record;
-  if (fanout) {
-    const nonce = Date.now().toString(36);
-    const res = await fanout(`/_cbx/enrich/${type}/${id}.json?refresh=${force ? 1 : 0}&republish=${republish ? 1 : 0}&omdb=0&edge=1${persist ? "&persist=1" : ""}&n=${nonce}`, { "X-CBX-Admin": admin.token });
-    if (!res?.ok) return { status: "error", error: `http_${res?.status ?? "none"}` };
-    record = (await res.json().catch(() => null))?.record;
-  } else {
-    record = (await runEnrichment(client, edgeWrites(store), registry, { ...sources, omdb: null }, type, id, null, { force, republish, persist })).record;
-  }
-  if (!record) return { status: "error", error: "no_record" };
-  return record.none ? { status: "none" } : { status: "linked", ...(record.ids?.imdb ? { imdb: record.ids.imdb } : {}) };
-}
-
-// Stored record, or link + build now (internal invocation / inline in tests).
-// force: link again even when a current record is stored (backfill).
-// republish: publish the stored link again under the current rules (copy
-// rank of Phase 2); a record without the language of the work is linked again.
-// persist: a current record found in another layer (edge cache, KV) is written
-// to the record store again (D1 when bound: global, records.js).
-async function runEnrichment(client, store, registry, sources, type, showId, details = null, { force = false, republish = false, persist = false } = {}) {
-  let stored = force ? null : await store.get(enrichKey(type, showId));
-  if (republish && stored && !stored.none && !stored.originalLanguageCode) stored = null;
-  if (republish && isCurrent(stored, false)) {
-    const title = details?.post_info?.title ?? (await client.details(showId))?.post_info?.title;
-    await publishLink(registry, type, showId, { ...stored, linker: LINKER_VERSION }, title || "");
-    return { record: stored };
-  }
-  if (isCurrent(stored, Boolean(sources.omdb))) {
-    // A record the identity registry does not know yet (built before the
-    // registry, or whose publication was lost): publish the link once.
-    if (!(await registry.owned(type, showId))) {
-      const title = details?.post_info?.title ?? (stored.none ? "" : (await client.details(showId).catch(() => null))?.post_info?.title);
-      await publishLink(registry, type, showId, stored, title || "");
-    }
-    if (persist) await store.put(enrichKey(type, showId), stored, stored.none ? ENRICH.ttl.none : ENRICH.ttl.linked);
-    return { record: stored };
-  }
-  const d = details || (await client.details(showId));
-  if (!d?.post_info) throw new NotFoundError();
-  if (addonType(d.post_info.type) !== type) throw new NotFoundError("type_mismatch");
-  const cast = await resolveCast(client, store, showId, d);
-  return enrichTitle({ client, tmdb: sources.tmdb, omdb: sources.omdb, store, registry, type, cbxId: showId, details: d, castNames: cast.map((c) => c.name) });
 }
 
 const sameTitle = (a, b) => {
@@ -708,26 +474,13 @@ function withDeadline(promise, ms) {
   return Promise.race([promise, new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
 }
 
-// options.fetchImpl: upstream fetch (tests). options.selfFetch: how internal
-// endpoints of this addon are called (defaults to global fetch of the same origin).
+// options.fetchImpl: upstream fetch (tests). options.selfFetch: internal endpoint fetch.
 // options.sourceFetch: fetch used for TMDB / OMDb (tests).
-// options.d1: identity registry database (tests); in production env.CBX_IDS.
-// options.posterFetch: fetch used to check IMDb posters (posters.js). Tests
-// with a custom upstream and no posterFetch publish the poster URL unchecked.
-export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, store: fixedStore, d1: fixedD1 } = {}) {
+// options.posterFetch: fetch used to check IMDb posters (posters.js).
+export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, store: fixedStore } = {}) {
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
   let memory = null;
-  // Saver mode (quota.js): one D1 read per isolate every few minutes.
-  let quotaDb = null;
-  const quotaGate = createQuotaGate(() =>
-    quotaDb ? quotaDb.prepare("SELECT v FROM registry_state WHERE k = ?1").bind(QUOTA_KEY).first("v") : null,
-  );
-  const saverNow = async (d1) => {
-    if (!d1) return false;
-    quotaDb = d1;
-    return quotaGate.saver().catch(() => false);
-  };
 
   async function handle(request, env = {}, ctx = null) {
     const client = createClient({ ...(fetchImpl ? { fetchImpl } : {}), state: clientState });
@@ -741,18 +494,13 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    // Direct API mode: no persistent Cloudflare bindings or edge-backed data store.
-    // Each catalog/detail request is fetched from CinemaBox; only this isolate's
-    // short-lived memory may be reused while it remains warm.
+    // Direct API mode: no database, object storage, or external KV service.
+    // Only this runtime's disposable memory may be reused while it remains warm.
     const baseStore = fallbackStore || (memory ||= memoryStore());
-    const d1 = fixedD1 || null; // injectable only in tests
-    // Without a persistent store, home/list catalogs must query CinemaBox
-    // directly. Building an id-only index in per-isolate memory discards the
-    // titles/images from search results and forces one details request per id.
-    const directCatalog = !fallbackStore && !d1;
-    const registry = createRegistry({ d1, store: baseStore });
-    const store = recordStore(baseStore, d1);
-    const cardStore = d1 ? createCardStore(d1) : null;
+    const directCatalog = !fallbackStore;
+    const registry = createRegistry({ store: baseStore });
+    const store = baseStore;
+    const cardStore = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
@@ -824,20 +572,16 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           }
         : null;
 
-    // Title pages (meta): edge copy, then the global store (D1, metastore.js),
-    // then built from CinemaBox. A stored page is answered at once; one that is
-    // due for a refresh (or built by another version) is built again after the
-    // answer, for the next open (stale-while-revalidate, like AIOMetadata).
+    // Title pages (meta): this runtime cache first, then direct CinemaBox API fetch.
     const metaFlow = () => {
       const { edge } = storeParts(store);
-      const metaStore = createMetaStore(d1);
       // Pages built with other sources (TMDB/OMDb added or removed) are not
       // used: the answer would miss what the new source adds.
       const metaSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
       const flow = {
         edgeGet: (type, id) => edge.get(metaKeepKey(type, id)).catch(() => null),
         edgePut: (type, id, record, cbx) => edge.put(metaKeepKey(type, id), { ...record, cbx }, META_STORE.edge).catch(() => {}),
-        storeGet: (type, cbx) => (metaStore ? metaStore.get(type, cbx, Date.now(), background) : null),
+        storeGet: async () => null,
         // A stored series page without a playable episode is not answered once
         // it is due for a refresh: it is built again now (3.34.0), so a series
         // listed before its episodes were uploaded does not stay empty.
@@ -937,28 +681,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           }
           return json({ meta: presentMeta(meta) }, 200, fresh ? CACHE.meta : CACHE.metaPartial, fresh ? metaClientTtl(type) : CACHE.metaPartial);
         },
-        metaStore,
       };
       return flow;
     };
-
-    // Sync of the global meta store (meta-sync.yml through /_cbx/metasync):
-    // one title page built and stored, in its own invocation. Admin only.
-    if (parts.length === 4 && parts[0] === "_cbx" && parts[1] === "metabuild") {
-      const admin = env?.CBX_ADMIN_TOKEN || null;
-      if (!admin || request.headers.get("X-CBX-Admin") !== admin) return json({ error: "not_found" }, 404);
-      const type = parts[2];
-      const showId = Number(stripJson(parts[3]));
-      if ((type !== "movie" && type !== "series") || !Number.isInteger(showId) || showId <= 0) return json({ error: "not_found" }, 404);
-      try {
-        const link = await registry.owned(type, showId).catch(() => null);
-        const record = await metaFlow().build(type, canonicalId(showId, link), showId);
-        return json({ status: "linked", id: record.meta.id, complete: record.complete }, 200, 0);
-      } catch (err) {
-        if (err instanceof NotFoundError) return json({ status: "none" }, 200, 0);
-        return json({ status: "error", error: String(err?.message || err) }, 200, 0);
-      }
-    }
 
     // Home rows for the settings page (public/setup.html).
     if (parts.length === 2 && parts[0] === "_cbx" && parts[1] === "homerows.json") {
@@ -968,8 +693,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
 
     if (parts[0] === "_cbx") {
       try {
-        const admin = { token: env?.CBX_ADMIN_TOKEN || null, given: request.headers.get("X-CBX-Admin"), kv: env?.CBX_DATA || null, quotaSet: (v) => quotaGate.set(v) };
-        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), admin, background, cardStore);
+        const res = await handleInternal(client, store, registry, parts, url.origin, url.searchParams, sources, fanoutFor(), background, cardStore);
         if (res) return res;
       } catch (err) {
         if (err instanceof NotFoundError) return json({ error: "not_found" }, 404);
@@ -1135,7 +859,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         if (!parsed || /:\d+:\d+$/.test(id)) return json({ error: "not_found" }, 404);
         const flow = metaFlow();
         flow.saver = await saverNow(d1);
-        // 1. This data center's copy (no lookup at all).
+        // 1. This runtime's memory copy (no upstream lookup when still warm).
         const kept = await flow.edgeGet(type, id);
         if (flow.usable(kept)) return flow.answer(type, id, parsed, kept, kept.cbx);
         // 2. The CinemaBox title of the id.
@@ -1152,7 +876,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           }
           return show.response;
         }
-        // 3. The global store (D1): built once, answered by every data center.
+        // 3. No persistent store: build the page directly from CinemaBox.
         const stored = await flow.storeGet(type, show.id);
         if (flow.usable(stored)) {
           background(flow.edgePut(type, id, stored, show.id));
@@ -1190,6 +914,6 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     return json({ error: "not_found" }, 404);
   }
 
-  // worker.js: refresh-ahead is skipped in saver mode.
-  return { handle, saver: (env = {}) => saverNow(fixedD1 || env?.CBX_IDS || null) };
+  // No external quota/saver mode is used in direct API mode.
+  return { handle, saver: async () => false };
 }
