@@ -27,7 +27,7 @@ jobs:
       - name: Unit tests (real captured CinemaBox fixtures)
         run: npm test
       - name: Restore previous complete static snapshot
-        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
+        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -38,7 +38,7 @@ jobs:
             ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-
       - name: Build static addon from live CinemaBox API (draft branch only)
         id: static_build
-        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
+        if: github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         timeout-minutes: 350
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -50,7 +50,7 @@ jobs:
           CBX_STATIC_MAX_METAS: "50000"
         run: npm run static:addon:build
       - name: Save snapshot and resumable checkpoint (even after failure)
-        if: always() && steps.static_build.outcome != 'skipped' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
+        if: always() && steps.static_build.outcome != 'skipped' && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -58,7 +58,7 @@ jobs:
             public/static-addon.checkpoint/
           key: ${{ runner.os }}-cbx-static-addon-${{ github.ref_name }}-${{ github.run_id }}
       - name: Upload generated static addon for inspection (no deployment)
-        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live-build]'))
+        if: success() && github.ref == 'refs/heads/architecture/snapshot-delta-device-cache'
         uses: actions/upload-artifact@v4
         with:
           name: cinemabox-static-addon-draft
