@@ -2,12 +2,7 @@
 // No database or external persistence layer is used.
 
 import { lz4Compress, lz4Decompress } from "./lz4.js";
-import { storeParts } from "./store.js";
 
-const RECORD_KEY = /^x1:(movie|series):(\d+)$/;
-// Edge copy of a D1 record: short, so a record updated in D1 (backfill in
-// another data center) replaces the local copy within hours.
-const EDGE_TTL = 6 * 3600;
 
 const toBase64 = (bytes) => {
   let s = "";
@@ -57,4 +52,3 @@ export function recordStore(store) {
   return store;
 }
 
-export const isRecordKey = (key) => RECORD_KEY.test(key);
