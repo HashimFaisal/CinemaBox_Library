@@ -344,16 +344,16 @@ test("static build accepts valid partial movie metadata and refreshes it on the 
       const pathname = new URL(request.url).pathname;
       if (pathname === "/manifest.json") return Response.json(manifest);
       if (pathname === "/catalog/movie/films.json") return Response.json({ metas: [
-        { id: "cbx_9", type: "movie", name: "Nine" },
+        { id: "cbx_22486", type: "movie", name: "Nine" },
       ] }, { headers: { "Cache-Control": "public, s-maxage=1800" } });
       if (pathname === "/catalog/movie/films/skip=1.json") return Response.json({ metas: [] }, {
         headers: { "Cache-Control": "public, s-maxage=1800" },
       });
-      if (pathname === "/meta/movie/cbx_9.json") {
+      if (pathname === "/meta/movie/cbx_22486.json") {
         metadataCalls++;
         const age = metadataCalls === 1 ? 120 : 3600;
         return Response.json({ meta: {
-          id: "cbx_9", type: "movie", name: "Nine", poster: "https://example.test/nine.jpg",
+          id: "cbx_22486", type: "movie", name: "Nine", poster: "https://example.test/nine.jpg",
         } }, { headers: { "Cache-Control": `public, s-maxage=${age}` } });
       }
       return new Response("not found", { status: 404 });
@@ -367,7 +367,7 @@ test("static build accepts valid partial movie metadata and refreshes it on the 
     assert.equal(first.metadataCount, 1);
     assert.equal(metadataCalls, 1, "a valid 120-second movie page must not wait/retry in the same build");
     const firstIndex = JSON.parse(fs.readFileSync(path.join(outDir, "library-index.json"), "utf8"));
-    assert.ok(firstIndex.pendingMetadata["movie:cbx_9"]);
+    assert.ok(firstIndex.pendingMetadata["movie:cbx_22486"]);
 
     const second = await buildStaticAddon({
       addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [],
@@ -376,7 +376,7 @@ test("static build accepts valid partial movie metadata and refreshes it on the 
     assert.equal(second.metadataCount, 1);
     assert.equal(metadataCalls, 2, "the pending movie must be refreshed instead of reused from the previous snapshot");
     const secondIndex = JSON.parse(fs.readFileSync(path.join(outDir, "library-index.json"), "utf8"));
-    assert.equal(Object.hasOwn(secondIndex.pendingMetadata, "movie:cbx_9"), false);
+    assert.equal(Object.hasOwn(secondIndex.pendingMetadata, "movie:cbx_22486"), false);
 
     await buildStaticAddon({
       addon, outDir, concurrency: 1, metadataConcurrency: 1, metadataRetryDelays: [],
