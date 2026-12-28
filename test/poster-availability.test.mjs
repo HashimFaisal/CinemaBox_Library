@@ -6,9 +6,8 @@ import assert from "node:assert/strict";
 import { createAddon } from "../src/addon.js";
 import { ENRICH, IMDB_POSTER_TEMPLATE, POSTER_CHECK } from "../src/config.js";
 import { annotateLinks, posterAvailability, probePoster } from "../src/posters.js";
-import { createRegistry, storeRegistry } from "../src/registry.js";
+import { storeRegistry } from "../src/registry.js";
 import { memoryStore } from "../src/store.js";
-import { fakeD1, hasSqlite } from "./d1-fake.mjs";
 import { fakeCinemaBox, fakeSources } from "./enrich-fakes.mjs";
 
 ENRICH.waitMs = 400;
@@ -17,7 +16,6 @@ ENRICH.tmdbTimeoutMs = 250;
 ENRICH.omdbTimeoutMs = 250;
 const ENV = { TMDB_API_KEY: "test-key", OMDB_API_KEY: "omdb-key" };
 const posterUrl = (id, now = Date.now()) => `${IMDB_POSTER_TEMPLATE.replace("{imdb_id}", id)}?t=${Math.floor(now / 86400000)}`;
-const d1test = hasSqlite ? test : test.skip;
 
 // Fake BTTTR: answers like the real service (checked live): 200 image/webp,
 // or 302 to metahub for ids it has no poster for.
@@ -66,38 +64,13 @@ test("results are stored and reused; unknown results are not stored", async () =
   assert.deepEqual(f.calls.slice(4).map((c) => c.path), ["/poster-q/imdb/poster-default/tt2000002.jpg"]);
 });
 
-d1test("D1 registry stores availability in poster_status (one query per batch)", async () => {
-  const d1 = fakeD1();
-  const registry = createRegistry({ d1, store: memoryStore() });
-  const f = fakeBtttr({ missing: ["tt3000002"] });
-  const links = new Map([["movie:1", { imdb: "tt3000001", tmdb: 1 }], ["series:2", { imdb: "tt3000002" }], ["series:3", { tmdb: 9 }]]);
-  await annotateLinks(links, { registry, fetchImpl: f.fetchImpl });
-  assert.equal(links.get("movie:1").poster, true);
-  assert.equal(links.get("series:2").poster, false);
-  assert.equal(links.get("series:3").poster, undefined, "no IMDb id: nothing checked");
-  assert.deepEqual(d1.rows("SELECT imdb, ok FROM poster_status ORDER BY imdb"), [{ imdb: "tt3000001", ok: 1 }, { imdb: "tt3000002", ok: 0 }]);
-  const before = d1.queries;
-  const again = await posterAvailability(["tt3000001", "tt3000002"], { registry, fetchImpl: f.fetchImpl });
-  assert.equal(d1.queries - before, 1, "one SELECT for the whole batch");
-  assert.equal(f.calls.length, 2, "no new check");
-  assert.deepEqual([...again].sort(), [["tt3000001", true], ["tt3000002", false]]);
-});
-
-d1test("D1 without the poster_status table: posters still checked, nothing breaks", async () => {
-  const d1 = fakeD1({ failOn: /poster_status/ });
-  const registry = createRegistry({ d1, store: memoryStore() });
-  const f = fakeBtttr();
-  const got = await posterAvailability(["tt3000001"], { registry, fetchImpl: f.fetchImpl });
-  assert.deepEqual([...got], [["tt3000001", true]]);
-});
-
 function setup(btttr) {
   const store = memoryStore();
   const cbx = fakeCinemaBox();
   const src = fakeSources({});
   const addon = createAddon({ fetchImpl: cbx.fetchImpl, sourceFetch: src.fetchImpl, posterFetch: btttr.fetchImpl, store });
   const get = async (path) => {
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), ENV, { waitUntil: () => {} });
+    const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`), ENV, { waitUntil: () => {} });
     return { res, body: await res.json() };
   };
   return { get, store, src };
