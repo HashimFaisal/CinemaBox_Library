@@ -151,90 +151,62 @@ async function probeAll(client, showId, currentId, fanout) {
 // Returns { seasons, cast, complete, source, confirmed }.
 // confirmed: the list is CinemaBox's own complete list (read in Iraq, or the
 // details themselves listed every season), not only what probing could find.
-export async function discoverSeasons(client, store, showId, details, { fanout = null, ledger = null } = {}) {
+export async function discoverSeasons(client, store, showId, details, { fanout = null } = {}) {
   const info = details?.post_info || {};
   const listed = extractSeasons(details);
   const currentId = Number(info.current_season_id);
-  // The response already lists several seasons (Iraqi IP): use it as is.
   if (listed.length > 1 || !Number.isInteger(currentId) || currentId <= 0) {
     return { seasons: listed, cast: [], complete: true, source: "listed", confirmed: true };
   }
 
   const key = seasonsKey(showId);
-  const [row, stored] = await Promise.all([
-    ledger ? ledger.get(showId).catch(() => null) : null,
-    store.get(key),
-  ]);
-  const ledgerSeasons = Array.isArray(row?.seasons) ? row.seasons : [];
+  const stored = await store.get(key);
   const storedSeasons = Array.isArray(stored?.seasons) ? stored.seasons : [];
-  const legacy = stored || ledgerSeasons.length ? null : await store.get(legacySeasonsKey(showId));
+  const legacy = stored ? null : await store.get(legacySeasonsKey(showId));
   const legacySeasons = Array.isArray(legacy?.seasons) ? legacy.seasons : [];
-  const knownIds = new Set([...ledgerSeasons, ...storedSeasons].map((s) => Number(s.id)));
+  const knownIds = new Set(storedSeasons.map((s) => Number(s.id)));
+  const fromIraq = Boolean(stored?.reported);
 
-  // Previously verified seasons may still be present in this runtime cache.
-  if (ledger && (storedSeasons.length || legacySeasons.length)) {
-    const fresh = [...storedSeasons, ...legacySeasons].filter((s) => !ledgerSeasons.some((l) => l.id === Number(s.id)));
-    if (fresh.length) await ledger.save(showId, fresh, stored?.reported ? "iraq" : "probe").catch(() => {});
-    if (stored?.reported && !row?.iraqAt) await ledger.confirmIraq(showId, storedSeasons.length).catch(() => {});
-  }
-
-  // CinemaBox's complete list from Iraq: exact, no probing. The current
-  // season must be in it; when it is not, CinemaBox changed the series since
-  // and the list is probed again (and asked from Iraq again).
-  const fromIraq = Boolean(row?.iraqAt) || Boolean(stored?.reported);
   if (fromIraq && knownIds.has(currentId)) {
-    return { seasons: mergeSeasons([listed, ledgerSeasons, storedSeasons]), cast: [], complete: true, source: "iraq", confirmed: true };
+    return { seasons: mergeSeasons([listed, storedSeasons]), cast: [], complete: true, source: "iraq", confirmed: true };
   }
-  // A probe of this series is reused for CACHE.seasons (seasons found once
-  // stay in the ledger for good; only the search for more is repeated).
-  const probeAge = row?.probeAt ? Date.now() / 1000 - row.probeAt : Infinity;
-  if (!fromIraq && (probeAge < CACHE.seasons || (!ledger && stored?.probed)) && (ledgerSeasons.length || storedSeasons.length)) {
-    return { seasons: mergeSeasons([listed, ledgerSeasons, storedSeasons]), cast: [], complete: true, source: "probed", confirmed: false };
+  const probeFresh = Boolean(stored?.probed) && Date.now() - Number(stored.at || 0) < CACHE.seasons * 1000;
+  if (!fromIraq && probeFresh && storedSeasons.length) {
+    return { seasons: mergeSeasons([listed, storedSeasons]), cast: [], complete: true, source: "probed", confirmed: false };
   }
 
   const probe = await probeAll(client, showId, currentId, fanout);
-  const seasons = mergeSeasons([listed, probe.found, ledgerSeasons, storedSeasons, legacySeasons]);
-  if (ledger) {
-    const found = [...listed.map((s) => ({ ...s, source: s.id === currentId ? "current" : "probe" })), ...probe.found];
-    await ledger.save(showId, found, "probe").catch(() => {});
-    if (probe.complete) await ledger.probed(showId).catch(() => {});
-  } else if (probe.complete) {
-    await store.put(key, { seasons, probed: true, at: Date.now() }, CACHE.seasons);
-  }
+  const seasons = mergeSeasons([listed, probe.found, storedSeasons, legacySeasons]);
+  if (probe.complete) await store.put(key, { seasons, probed: true, at: Date.now() }, CACHE.seasons);
   return { seasons, cast: probe.cast, complete: probe.complete, source: "probed", confirmed: false };
 }
 
-// v2 entries: probes with the wider miss window and complete reported lists.
-// v1 entries (seasons:) came from a narrower probe and are only reused as
-// already-verified seeds. Since 3.34.0 both are only read (and copied into the
-// season cache) in the runtime store.
+// v2 entries use the wider probe window; older v1 entries are retained as
+// already-verified seeds during the next direct API probe.
 export const seasonsKey = (showId) => `seasons2:${showId}`;
 const legacySeasonsKey = (showId) => `seasons:${showId}`;
 
-// Every season id known for a series (ledger, then the previous store).
-// { ids, reported } — reported: the list was confirmed from Iraq.
-export async function knownSeasons(store, showId, ledger = null) {
-  const row = ledger ? await ledger.get(showId).catch(() => null) : null;
+// Every season id known for a series in this runtime cache.
+export async function knownSeasons(store, showId) {
   const stored = await store.get(seasonsKey(showId)).catch(() => null);
   const ids = new Set();
-  for (const s of [...(row?.seasons || []), ...(Array.isArray(stored?.seasons) ? stored.seasons : [])]) {
-    const n = Number(s?.id);
+  for (const season of Array.isArray(stored?.seasons) ? stored.seasons : []) {
+    const n = Number(season?.id);
     if (Number.isInteger(n) && n > 0) ids.add(n);
   }
-  return { ids: [...ids], reported: Boolean(row?.iraqAt) || Boolean(stored?.reported) };
+  return { ids: [...ids], reported: Boolean(stored?.reported) };
 }
 
 // Season ids of CinemaBox's own list, read on an Iraqi network (the CinemaBox
-// plugin on the user's device, or scripts/iraq-season-sync.mjs). Each id is
+// plugin on the user's device). Each id is
 // verified with CinemaBox before it is stored, so a wrong report cannot add a
 // season of another series. When every id is verified the list is marked as
 // confirmed from Iraq: the series page then lists exactly these seasons.
-export async function reportSeasons(client, store, showId, ids, { ledger = null } = {}) {
+export async function reportSeasons(client, store, showId, ids) {
   const key = seasonsKey(showId);
-  const row = ledger ? await ledger.get(showId).catch(() => null) : null;
   const stored = await store.get(key);
   const storedSeasons = Array.isArray(stored?.seasons) ? stored.seasons : [];
-  const knownList = mergeSeasonsById([row?.seasons || [], storedSeasons]);
+  const knownList = mergeSeasonsById([storedSeasons]);
   const known = new Map(knownList.map((s) => [s.id, s]));
   const reported = [...new Set(ids)];
   const unknown = reported.filter((id) => !known.has(id));
@@ -259,18 +231,10 @@ export async function reportSeasons(client, store, showId, ids, { ledger = null 
   // a report with a foreign id never confirms anything.
   const complete = pending === 0 && rejected === 0;
 
-  if (ledger) {
-    // Known ids named by Iraq are upgraded to source iraq (no request: they
-    // were verified when they were stored).
-    const named = reported.filter((id) => known.has(id)).map((id) => ({ ...known.get(id), source: "iraq" }));
-    await ledger.save(showId, [...named, ...verified.map((s) => ({ ...s, source: "iraq" }))], "iraq");
-    if (complete) await ledger.confirmIraq(showId, reported.length - rejected);
-  } else {
-    const everyKnown = reported.every((id) => known.has(id) || verified.some((s) => s.id === id));
-    if (verified.length || (complete && everyKnown && !stored?.reported)) {
-      const seasons = mergeSeasons([storedSeasons, verified]);
-      await store.put(key, { seasons, probed: Boolean(stored?.probed), reported: complete, at: Date.now() }, CACHE.reportedSeasons);
-    }
+  const everyKnown = reported.every((id) => known.has(id) || verified.some((s) => s.id === id));
+  if (verified.length || (complete && everyKnown && !stored?.reported)) {
+    const seasons = mergeSeasons([storedSeasons, verified]);
+    await store.put(key, { seasons, probed: Boolean(stored?.probed), reported: complete, at: Date.now() }, CACHE.reportedSeasons);
   }
   return { added: verified.length, rejected, pending, known: known.size, complete };
 }
