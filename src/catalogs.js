@@ -246,7 +246,7 @@ async function indexedSlice(client, store, type, params, skip, ctx, year = null)
   for (let attempt = 0; attempt < 3; attempt++) {
     const got = await indexedEntries({ store, fanout: ctx.fanout, background: ctx.background, type, params, skip, year });
     if (!got) return null;
-    // A partial index (a build step failed: CinemaBox slow, D1 limit) that
+    // A partial index (an upstream request timed out) that
     // ends before this page (3.47.9): CinemaBox's own list answers the page
     // instead of an empty page, which ended the row in the apps (Arabic
     // movies stopped at 800 of 1,313).
@@ -541,12 +541,10 @@ const searchFilters = (params = {}) => ({
 });
 
 // CinemaBox search results for one query and filter, all pages up to
-// SECTION_SEARCH.pages; kept briefly at the edge so the rows that share a
-// filter (latest, trending, collections...) read CinemaBox once per query.
+// SECTION_SEARCH.pages; kept briefly in this runtime cache so rows sharing a
+// filter (latest, trending, collections...) can reuse the result.
 async function searchCandidates(client, store, type, q, filters) {
-  // Edge layer only: one KV write per query would use the KV write allowance.
-  const parts = storeParts(store);
-  const edge = parts.edge && parts.edge !== parts.kv ? parts.edge : null;
+  const edge = storeParts(store).edge;
   const key = `ssq1:${type}:${filters.categoryId ?? ""}:${filters.genre ?? ""}:${q.toLowerCase()}`;
   const cached = edge ? await edge.get(key) : null;
   if (Array.isArray(cached)) return { items: cached, complete: true };
@@ -691,15 +689,15 @@ async function hiddenSourceKeys(client, store, src, ctx) {
 }
 
 // Hidden titles of the hidden sections ("m123" / "s456"). Each source is kept
-// a day (edge + KV) and refreshed after 10 minutes in the background
+// in runtime memory for a day and refreshed after 10 minutes in the background
 // (stale-while-revalidate), so the first visit after a refresh is as fast and
 // as complete as the others. The set has incomplete = true when a source could
 // not be read: the answer is then cached seconds, not minutes.
 export async function hiddenTitles(client, store, defs, ctx = {}) {
   const sources = defs.flatMap((d) => hiddenSources(d));
   if (!sources.length) return null;
-  const { edge, kv } = storeParts(store);
-  const keepers = [edge, kv && kv !== edge ? kv : null].filter(Boolean);
+  const { edge } = storeParts(store);
+  const keepers = [edge];
   const save = async (key, entry) => { for (const k of keepers) await k.put(key, entry, HIDE_KEEP_S).catch(() => {}); };
   let incomplete = false;
   const lists = await Promise.all(sources.map(async (src) => {
