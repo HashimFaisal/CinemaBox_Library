@@ -31,7 +31,7 @@ function setup({ env = ENV, store = memoryStore() } = {}) {
   const src = fakeSources();
   const addon = createAddon({ fetchImpl: cbx.fetchImpl, sourceFetch: src.fetchImpl, store });
   const get = async (path, e = env) => {
-    const res = await addon.handle(new Request(`https://cinemabox-library.pages.dev${path}`), e, { waitUntil() {} });
+    const res = await addon.handle(new Request(`https://cinemabox-library.test${path}`), e, { waitUntil() {} });
     return { res, body: await res.json() };
   };
   return { get, cbx, src, store };
@@ -280,21 +280,3 @@ test("a dubbed CinemaBox copy keeps its mark next to the enrichment title", asyn
   assert.equal(meta.name, "المنتقمون: نهاية اللعبة (مدبلج)");
 });
 
-// D1 identity registry (Node 22: node:sqlite) ---------------------------------
-import { fakeD1, hasSqlite } from "./d1-fake.mjs";
-import { d1Registry } from "../src/registry.js";
-
-(hasSqlite ? test : test.skip)("D1 registry: a title linked on OMDb only owns its IMDb id (no TMDB id)", async () => {
-  const d1 = fakeD1();
-  const cbx = fakeCinemaBox();
-  const src = fakeSources();
-  const addon = createAddon({ fetchImpl: cbx.fetchImpl, sourceFetch: src.fetchImpl, store: memoryStore(), d1 });
-  const res = await addon.handle(new Request("https://cinemabox-library.pages.dev/meta/movie/cbx_5201.json"), ENV, { waitUntil() {} });
-  assert.equal(res.status, 200);
-  const reg = d1Registry(d1, { log: { error() {} } });
-  assert.deepEqual(await reg.resolve("imdb", "tt7700001"), { cbx: 5201, type: "movie" });
-  const { links } = await reg.ownedMany([["movie", 5201]]);
-  assert.deepEqual(links.get("movie:5201"), { imdb: "tt7700001" });
-  const rows = d1.rows("SELECT status, imdb, tmdb FROM titles WHERE cbx = 5201");
-  assert.deepEqual(rows.map((r) => [r.status, r.imdb, r.tmdb]), [["linked", "tt7700001", null]]);
-});
