@@ -212,7 +212,6 @@ function stripJson(segment) {
 //   /_cbx/report/{showId}/{seasonId,seasonId,...}.json (CinemaBox's season list
 //                                    read in Iraq: CinemaBox plugin, iraq-season-sync)
 //   /_cbx/seasons/known/{showId,...}.json  known season ids of up to 500 series
-//   /_cbx/seasons/status.json        season ledger summary (seasonledger.js)
 //   /_cbx/seasons/wanted.json?limit=N  series opened whose list is not confirmed from Iraq
 //   /_cbx/cards/{showId,showId,...}.json  (details records for catalog cards)
 //   /_cbx/sync/next.json?total=N  (which series the plugin should read next)
