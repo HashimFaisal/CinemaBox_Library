@@ -222,7 +222,7 @@ function stripJson(segment) {
 //   /_cbx/ixpages/{type}/{key}/{from}-{to}.json    pages of a list (index build)
 //   /_cbx/ixyears/{type}/{id,id,...}.json           years from the details (index build)
 //   /_cbx/ixinfo/{type}/{key}.json                  index summary (audit: counts vs CinemaBox)
-//   /_cbx/index/{type}/{key}.json?publish=1          also copies the build to D1 (warm-up)
+//   /_cbx/index/{type}/{key}.json?publish=1          also publishes the shared snapshot to Upstash
 //   /_cbx/ixlist.json                               every indexed list (warm-up)
 //   /_cbx/links/{m12,s34,...}.json   universal ids of catalog titles (m = movie, s = series)
 //   /_cbx/xref/imdb/{tt}.json?type=  /_cbx/xref/tmdb/{movie|tv}/{id}.json
@@ -235,7 +235,7 @@ function stripJson(segment) {
 //                                    token in the X-CBX-Admin header)
 //   /_cbx/registry/backfill.json?type=&mode=recent|full&scan=&max=
 //                                    links titles before they are opened
-//                                    (backfill.js; admin token, D1 only)
+//                                    (backfill.js; admin token)
 //   /_cbx/enrich/{type}/{id}.json?refresh=1&omdb=0&edge=1
 //                                    options of the backfill (admin token):
 //                                    link again, without OMDb, record kept in
