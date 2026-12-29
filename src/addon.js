@@ -32,7 +32,7 @@ import { cinemetaRating } from "./imdbrating.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
-import { createStore, storeParts } from "./store.js";
+import { createStore, isPersistentStore, storeParts } from "./store.js";
 
 import { freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 
@@ -488,7 +488,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // Direct API mode: shared durable Upstash KV when configured, with a small
     // per-runtime front cache. Local/test execution falls back to memory only.
     const baseStore = fallbackStore || (memory ||= createStore({ env }));
-    const directCatalog = !fallbackStore;
+    const directCatalog = !fallbackStore && !isPersistentStore(baseStore);
     const registry = createRegistry({ store: baseStore });
     const store = baseStore;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
