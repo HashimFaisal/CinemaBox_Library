@@ -312,7 +312,8 @@ function createRedisMetaStore(store) {
 }
 
 export function createMetaStore(db) {
-  // Shared Upstash Redis is the production cold store; D1 remains only as a legacy test adapter.\n  if (db && typeof db.get === "function" && typeof db.put === "function") return createRedisMetaStore(db);\n  if (!db || typeof db.prepare !== "function") return null;
+  if (db?.persistent === true && typeof db.get === "function" && typeof db.put === "function") return createRedisMetaStore(db);
+  if (!db || typeof db.prepare !== "function") return null;
   const unpackParts = async (rows) => {
     const parts = {};
     for (const r of rows || []) {
