@@ -155,7 +155,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   if (!toMeta(details, "series", [])) throw new NotFoundError("type_mismatch");
 
   const extra = enrichment ? enrichment(showId, "series", details) : null;
-  const ledger = createSeasonLedger(store?.indexDb);
+  const ledger = createSeasonLedger(store?.indexDb || store);
   const discovery = await discoverSeasons(client, store, showId, details, { fanout, ledger });
   // Seasons found only by probing may miss seasons added years later (their
   // ids are far from the first season's): the Iraqi sync
