@@ -34,7 +34,7 @@ import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
 import { createSeasonLedger, KNOWN_MAX } from "./seasonledger.js";
-import { memoryStore, storeParts } from "./store.js";
+import { createStore, storeParts } from "./store.js";
 import { createCardStore } from "./cardstore.js";
 import { createMetaStore, freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 import { isRecordKey, recordStore } from "./records.js";
@@ -723,7 +723,7 @@ function withDeadline(promise, ms) {
 export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, store: fixedStore, d1: fixedD1 } = {}) {
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
-  let memory = null;
+  let sharedStore = null;
   // Saver mode (quota.js): one D1 read per isolate every few minutes.
   let quotaDb = null;
   const quotaGate = createQuotaGate(() =>
@@ -747,15 +747,14 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    // Direct API mode: no persistent Cloudflare bindings or edge-backed data store.
-    // Each catalog/detail request is fetched from CinemaBox; only this isolate's
-    // short-lived memory may be reused while it remains warm.
-    const baseStore = fallbackStore || (memory ||= memoryStore());
+    // Shared Upstash Redis is the cross-instance store on Vercel. If it is not
+    // configured, createStore falls back to memory and catalog fetching stays direct.
+    const baseStore = fallbackStore || (sharedStore ||= createStore(env));
     const d1 = fixedD1 || null; // injectable only in tests
     // Without a persistent store, home/list catalogs must query CinemaBox
     // directly. Building an id-only index in per-isolate memory discards the
     // titles/images from search results and forces one details request per id.
-    const directCatalog = !fallbackStore && !d1;
+    const directCatalog = !fallbackStore && !baseStore.persistent && !d1;
     const registry = createRegistry({ d1, store: baseStore });
     const store = recordStore(baseStore, d1);
     const cardStore = d1 ? createCardStore(d1) : null;
