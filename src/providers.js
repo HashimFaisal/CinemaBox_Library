@@ -113,7 +113,8 @@ export const loadAsset = (key) => load(key);
 // One page of a provider row: raw CinemaBox items [{ id, type }].
 export async function providerSlice(def, skip = 0) {
   const data = await load(def.key);
-  const all = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  const listed = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  const all = def.type ? listed.filter((item) => item[0] === (def.type === "series" ? "s" : "m")) : listed;
   // A title listed twice in a daily file (two TMDB results of the same
   // CinemaBox title) counts once before the page is cut (3.47.1): the page
   // stays full and the next page does not start with a title already shown.
@@ -178,18 +179,22 @@ function liveRaw(match, hit, type) {
   return raw;
 }
 
-export async function directProviderSlice({ client, tmdb, key, skip = 0, region = "IQ" }) {
+export async function directProviderSlice({ client, tmdb, key, type = null, skip = 0, region = "IQ" }) {
   if (!client || !tmdb || !PROVIDERS.some((p) => p.key === key)) {
     const empty = [];
     empty.provisional = true;
     return empty;
   }
-  // TMDB returns 20 per type. Two addon pages consume one TMDB page:
-  // 10 movies + 10 series per page, without skipping the other half.
+  // Each typed catalog gets a full 20-title page. The legacy untyped
+  // caller keeps the old mixed 10-movie + 10-series behavior.
   const at = Math.max(0, Number(skip) || 0);
-  const page = Math.floor(at / (DIRECT_CATALOG_PAGE_SIZE * 2)) + 1;
-  const offset = (at % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
-  const kinds = ["movie", "tv"];
+  const typed = type === "movie" || type === "series";
+  const kinds = typed ? [type === "series" ? "tv" : "movie"] : ["movie", "tv"];
+  const pageSize = typed ? DIRECT_CATALOG_PAGE_SIZE : 10;
+  const page = typed
+    ? Math.floor(at / DIRECT_CATALOG_PAGE_SIZE) + 1
+    : Math.floor(at / (DIRECT_CATALOG_PAGE_SIZE * 2)) + 1;
+  const offset = typed ? at % DIRECT_CATALOG_PAGE_SIZE : (at % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
   const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
   const batches = await Promise.all(kinds.map(async (kind, i) => {
     const source = sources[i];
@@ -203,12 +208,12 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
       page,
     }).catch(() => null);
     if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true };
-    return { kind, hits: body.results.slice(offset, offset + 10), failed: false };
+    return { kind, hits: body.results.slice(offset, offset + pageSize), failed: false };
   }));
   const mapped = await Promise.all(batches.map(async ({ kind, hits }) => ({
     kind,
     hits,
-    matches: await bridgeTmdbHits(client, kind === "movie" ? "movie" : "series", hits, 10),
+    matches: await bridgeTmdbHits(client, kind === "movie" ? "movie" : "series", hits, pageSize),
   })));
   const combined = [];
   for (const batch of mapped) {
