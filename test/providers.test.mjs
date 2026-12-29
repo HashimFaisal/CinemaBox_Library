@@ -80,6 +80,55 @@ test("catalogs: every streaming service on home and in Discover", () => {
   assert.equal(discoverOptions("cbx-browse-series-providers").length, 7);
 });
 
+test("a successful provider query with no CinemaBox matches is a complete empty shelf", async () => {
+  clearProviderCache();
+  const tmdb = {
+    async get(path) {
+      if (path === "watch/providers/movie") return { results: [{ provider_id: 8, provider_name: "Netflix" }] };
+      if (path === "discover/movie") return { results: [] };
+      return { results: [] };
+    },
+  };
+  const rows = await directProviderSlice({ client: { async search() { return { results: [] }; } }, tmdb, key: "netflix", type: "movie" });
+  assert.equal(rows.length, 0);
+  assert.equal(rows.provisional, undefined, "an upstream-confirmed empty result is complete");
+  clearProviderCache();
+});
+
+test("a provider lookup failure remains provisional instead of becoming a false empty shelf", async () => {
+  clearProviderCache();
+  const rows = await directProviderSlice({
+    client: { async search() { return { results: [] }; } },
+    tmdb: { async get() { return { results: [] }; } },
+    key: "netflix", type: "movie",
+  });
+  assert.equal(rows.length, 0);
+  assert.equal(rows.provisional, true);
+  clearProviderCache();
+});
+
+test("a successful Nuvio TMDB query with no CinemaBox matches is a complete empty shelf", async () => {
+  const { directNuvioSlice } = await import("../src/providers.js");
+  const rows = await directNuvioSlice({
+    client: { async search() { return { results: [] }; } },
+    tmdb: { async get() { return { results: [] }; } },
+    id: "documentary-series", type: "series",
+  });
+  assert.equal(rows.length, 0);
+  assert.equal(rows.provisional, undefined, "no linked titles is a valid empty shelf");
+});
+
+test("a failed Nuvio TMDB request remains provisional", async () => {
+  const { directNuvioSlice } = await import("../src/providers.js");
+  const rows = await directNuvioSlice({
+    client: { async search() { return { results: [] }; } },
+    tmdb: { async get() { throw new Error("TMDB unavailable"); } },
+    id: "documentary-series", type: "series",
+  });
+  assert.equal(rows.length, 0);
+  assert.equal(rows.provisional, true);
+});
+
 test("live provider catalogs request only their declared media type", async () => {
   const paths = [];
   const tmdb = {
