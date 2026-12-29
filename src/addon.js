@@ -487,7 +487,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     };
     // Direct API mode: shared durable Upstash KV when configured, with a small
     // per-runtime front cache. Local/test execution falls back to memory only.
-    const baseStore = fallbackStore || (memory ||= createStore({ env, fetchImpl: extFetch }));
+    const baseStore = fallbackStore || (memory ||= createStore({ env }));
     const directCatalog = !fallbackStore;
     const registry = createRegistry({ store: baseStore });
     const store = baseStore;
