@@ -1,4 +1,4 @@
-// Card store (migrations/0009_card_store.sql), 3.38.0.
+// Shared catalog-card store (3.38.0). Upstash Redis is used in production; D1 is retained only for tests.
 //
 // The global, permanent copy of the catalog cards (cards.js cardFromDetails).
 // A card read once from CinemaBox is answered from here by every data center;
