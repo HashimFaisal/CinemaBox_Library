@@ -288,7 +288,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // The plugin uses them to open seasons CinemaBox hides outside Iraq
       // (title opened from a global catalog by IMDb/TMDB id), and sends a new
       // report only when CinemaBox lists a season missing here.
-      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb));
+      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb || store));
       if (known.ids.length) {
         body.seasons = known.ids;
         if (known.reported) body.reported = true;
@@ -426,7 +426,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb) });
+    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb || store) });
     if (result.added > 0) {
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
@@ -447,13 +447,13 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "seasons" && parts.length === 4 && parts[2] === "known") {
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!ids.length || ids.length > KNOWN_MAX || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const ledger = createSeasonLedger(store.indexDb);
+    const ledger = createSeasonLedger(store.indexDb || store);
     if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
     return json({ shows: await ledger.knownMany(ids) }, 200, 0);
   }
   if (parts[1] === "seasons" && parts.length === 3) {
     const what = stripJson(parts[2]);
-    const ledger = createSeasonLedger(store.indexDb);
+    const ledger = createSeasonLedger(store.indexDb || store);
     if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
     if (what === "status") return json({ version: ADDON_VERSION, ledger: await ledger.status() }, 200, 0);
     if (what === "wanted") return json({ ids: await ledger.wanted(Number(searchParams.get("limit")) || 200) }, 200, 0);
