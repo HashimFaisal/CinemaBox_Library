@@ -2,7 +2,7 @@
 // Iraqi season sync (3.34.0).
 //
 // CinemaBox lists the seasons of a series only to Iraqi networks; the addon
-// runs on Cloudflare, outside Iraq, where CinemaBox shows only the current
+// runs on Vercel, outside Iraq, where CinemaBox shows only the current
 // season. A season uploaded long after the first one gets an id far from the
 // first season's id (القبيحة: season 1 = 23578, season 2 = 24870), so the
 // addon cannot find it by itself. This script runs on a computer or phone on an
