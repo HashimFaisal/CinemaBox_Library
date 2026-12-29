@@ -66,6 +66,8 @@ export function storeParts(store) {
 
 // Local tests remain isolated. Vercel uses a shared Redis store when its
 // Marketplace integration has injected the standard Upstash REST variables.
+export const isPersistentStore = (store) => store?.kind === "upstash-redis";
+
 export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
   // Vercel Marketplace currently injects KV_REST_API_*; standalone Upstash
   // accounts commonly use UPSTASH_REDIS_REST_*.
