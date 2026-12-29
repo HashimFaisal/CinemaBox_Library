@@ -6,14 +6,12 @@ import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.24";
+export const ADDON_VERSION = "3.47.25";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
-// Version of what the addon answers (catalog pages, title pages, stored meta
-// records). Edge copies and the global meta store are keyed by it, not by
-// ADDON_VERSION: a release that only changes scheduling, quota handling or the
-// status page keeps every cached page, so a deploy no longer rebuilds the
-// whole library (each rebuild costs Worker requests from the daily quota).
-// Bump DATA_VERSION whenever a change alters a catalog or a meta answer.
+// Version of shared data and title metadata. Catalog response caches use
+// ADDON_VERSION separately, so catalog fixes refresh without rebuilding title
+// metadata or cached CinemaBox detail batches. Bump DATA_VERSION when a
+// non-catalog data or meta answer changes.
 export const DATA_VERSION = "3.31.0";
 // Series title pages only (3.21.0: seasons, next season and next episode):
 // bumping it rebuilds series pages as they are opened, catalogs and movie
@@ -24,8 +22,8 @@ export const MOVIE_META_VERSION = "3.22.4";
 export const metaVersion = (type) => (type === "series" ? `${DATA_VERSION}+s${SERIES_META_VERSION}` : `${DATA_VERSION}+m${MOVIE_META_VERSION}`);
 export const ID_PREFIX = "cbx_";
 
-// Edge-cache key of a response. It carries the addon version so a new release
-// never serves responses cached by the previous one (manifest, catalogs, metas).
+// Edge-cache key: manifests and catalog pages follow ADDON_VERSION; title
+// metadata and shared internal data keep their narrower data-version keys.
 export function edgeCacheKey(url) {
   const key = new URL(url);
   // Catalog and meta answers depend on the user's settings only through the
@@ -48,7 +46,14 @@ export function edgeCacheKey(url) {
     key.searchParams.set("__cbx_v", `m${ADDON_VERSION}`);
     return new Request(key.toString(), { method: "GET" });
   }
-  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : /\/meta\/series\//.test(key.pathname) ? metaVersion("series") : /\/meta\/movie\//.test(key.pathname) ? metaVersion("movie") : DATA_VERSION);
+  const catalogPath = /^\/catalog\/(?:movie|series)\//.test(key.pathname);
+  key.searchParams.set("__cbx_v",
+    key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}`
+      : catalogPath ? `catalog${ADDON_VERSION}`
+        : /\/meta\/series\//.test(key.pathname) ? metaVersion("series")
+          : /\/meta\/movie\//.test(key.pathname) ? metaVersion("movie")
+            : DATA_VERSION,
+  );
   return new Request(key.toString(), { method: "GET" });
 }
 
