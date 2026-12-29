@@ -22,14 +22,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = path.join(ROOT, "public");
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_CONCURRENCY || 8));
 const MAX_PAGES = Number(process.env.CBX_MAX_PAGES || 600);
-const TRIES = 4;
+const TRIES = 6;
 const ORIGIN = (process.env.CBX_ORIGIN || "https://cinemabox-library.vercel.app").replace(/\/+$/, "");
 const UA = "cinemabox-library-static-build";
 
 // ---- live production source --------------------------------------------------
 async function get(pathname) {
   const res = await fetch(`${ORIGIN}${pathname}`, {
-    headers: { Accept: "application/json", "User-Agent": UA },
+    headers: { Accept: "application/json", "User-Agent": UA, "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
     signal: AbortSignal.timeout(45000),
   });
   const body = res.ok ? await res.json().catch(() => null) : null;
@@ -72,15 +72,22 @@ const paged = (c) => (c.extra || []).some((e) => e.name === "skip");
 async function pageOf(c, skip) {
   const p = (skip ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/skip=${skip}.json` : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`) + "?__cbx_live=1";
   let got = null;
+  let lastReason = "no response";
   for (let i = 0; i < TRIES; i++) {
-    got = await get(p);
-    const metas = Array.isArray(got.body?.metas) ? got.body.metas : null;
-    // Complete (or only waiting for IMDb links): the page the Worker would cache.
-    if (got.status === 200 && metas && got.refresh >= CACHE.catalogLinking) return { metas, complete: true };
-    await new Promise((resolve) => setTimeout(resolve, 1000 * (i + 1)));
+    try {
+      got = await get(p);
+      const metas = Array.isArray(got.body?.metas) ? got.body.metas : null;
+      // Complete (or only waiting for IMDb links): the page the addon would cache.
+      if (got.status === 200 && metas && got.refresh >= CACHE.catalogLinking) return { metas, complete: true };
+      lastReason = `HTTP ${got.status}; metas=${metas?.length ?? "invalid"}; refresh=${got.refresh}s; cache=${got.ttl}s`;
+    } catch (error) {
+      lastReason = `request error: ${error?.message || error}`;
+    }
+    if (i + 1 < TRIES) await new Promise((resolve) => setTimeout(resolve, [2000, 4000, 8000, 12000, 16000][i] || 16000));
   }
   const metas = Array.isArray(got?.body?.metas) ? got.body.metas : null;
-  return { metas, complete: false };
+  return { metas, complete: false, reason: lastReason };
+}
 }
 
 const catalogDir = path.join(PUBLIC, "catalog");
@@ -93,8 +100,8 @@ async function buildSection(c) {
   const shown = new Set();
   let skip = 0;
   for (let n = 0; n < (paged(c) ? MAX_PAGES : 1); n++) {
-    const { metas, complete } = await pageOf(c, skip);
-    if (!complete) report.partial.push(`${c.id}@${skip}: incomplete response`);
+    const { metas, complete, reason } = await pageOf(c, skip);
+    if (!complete) report.partial.push(`${c.id}@${skip}: ${reason || "incomplete response"}`);
     if (!metas) {
       if (skip === 0) report.partial.push(`${c.id}: no first page`);
       break;
@@ -126,6 +133,8 @@ await pool(STATIC_CATALOGS, buildSection, Math.min(4, CONCURRENCY));
 // Never replace a known-good static catalog set with partial upstream data.
 if (report.partial.length || report.sections !== STATIC_CATALOGS.length || report.pages === 0) {
   fs.rmSync(tmpCatalog, { recursive: true, force: true });
+  console.error("Incomplete catalogue diagnostics (nothing was published):");
+  for (const item of report.partial) console.error(` - ${item}`);
   throw new Error(`Static catalog build incomplete (${report.sections}/${STATIC_CATALOGS.length} sections, ${report.pages} pages, ${report.partial.length} warnings); previous catalog files were preserved.`);
 }
 // Swap with rollback: a failed rename must not delete the last good catalog.
