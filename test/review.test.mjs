@@ -73,7 +73,8 @@ test("Upstash Redis store shares values and acquires atomic locks across instanc
   globalThis.fetch = async (_url, options) => {
     const [command, ...args] = JSON.parse(options.body);
     let result = null;
-    if (command === "GET") result = data.get(args[0]) ?? null;
+    if (command === "PING") result = "PONG";
+    else if (command === "GET") result = data.get(args[0]) ?? null;
     else if (command === "SET") {
       const [key, value, ...flags] = args;
       if (flags.includes("NX") && data.has(key)) result = null;
@@ -89,6 +90,7 @@ test("Upstash Redis store shares values and acquires atomic locks across instanc
     const env = { KV_REST_API_URL: "https://redis.example.test", KV_REST_API_TOKEN: "test-token" };
     const first = createStore(env);
     const second = createStore(env);
+    await Promise.all([first.ready, second.ready]);
     assert.equal(first.kind, "redis");
     assert.equal(first.persistent, true);
     await first.put("shared", { v: "from-first" });
