@@ -116,6 +116,7 @@ export function memoryStore() {
       return true;
     },
     async getSet(key) { return (await this.get(key)) || []; },
+    async removeFromSet(key, value) { const current = (await this.get(key)) || []; await this.put(key, current.filter((v) => String(v) !== String(value))); return true; },
     async putIfAbsent(key, value, ttl = 30) {
       if (await this.get(key) !== null) return false;
       await this.put(key, value, ttl);
