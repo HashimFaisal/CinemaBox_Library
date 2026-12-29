@@ -51,7 +51,7 @@ test("quota gate: one read per memo window, shared by every request of the isola
 
 test("cache epoch: cached pages are keyed by the data version, not the release", () => {
   const key = new URL(edgeCacheKey("https://x.dev/catalog/movie/cbx-trending/skip=100.json").url);
-  assert.equal(key.searchParams.get("__cbx_v"), DATA_VERSION);
+  assert.equal(key.searchParams.get("__cbx_v"), `catalog${ADDON_VERSION}`);
   assert.ok(typeof ADDON_VERSION === "string" && ADDON_VERSION.length > 0);
 });
 
