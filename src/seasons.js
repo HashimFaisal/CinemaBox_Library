@@ -159,13 +159,14 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
     // A season list returned by CinemaBox is stronger than a numeric probe.
     // Persist it in shared Redis without a TTL so every Vercel instance and
     // every user's IMDb/TMDB/cbx request can reuse the verified season IDs.
+    let persistedSeasons = listed;
     if (listed.length) {
       const key = seasonsKey(showId);
       const stored = await store.get(key).catch(() => null);
-      const seasons = mergeSeasons([listed, stored?.seasons]);
-      await store.put(key, { ...stored, seasons, reported: Boolean(stored?.reported), source: "listed", at: Date.now() });
+      persistedSeasons = mergeSeasons([listed, stored?.seasons]);
+      await store.put(key, { ...stored, seasons: persistedSeasons, reported: Boolean(stored?.reported), source: "listed", at: Date.now() });
     }
-    return { seasons: listed.length ? seasons : listed, cast: [], complete: true, source: "listed", confirmed: true };
+    return { seasons: persistedSeasons, cast: [], complete: true, source: "listed", confirmed: true };
   }
 
   const key = seasonsKey(showId);
