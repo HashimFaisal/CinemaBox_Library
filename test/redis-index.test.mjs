@@ -12,9 +12,11 @@ function sharedRedis() {
     const [op, key, value] = command;
     if (op === "GET") return Response.json({ result: data.get(key) ?? null });
     if (op === "SET") {
+      if (command.includes("NX") && data.has(key)) return Response.json({ result: null });
       data.set(key, value);
       return Response.json({ result: "OK" });
     }
+    if (op === "DEL") return Response.json({ result: data.delete(key) ? 1 : 0 });
     throw new Error(`Unexpected Redis command: ${op}`);
   };
   return { data, commands, fetchImpl };
