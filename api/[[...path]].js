@@ -11,6 +11,9 @@ export default async function handler(req, res) {
     }
     const host = req.headers?.host || "localhost";
     const url = new URL(req.url || "/", `https://${host}`);
+    // Vercel rewrites public addon paths through /api; restore the original
+    // path before handing the request to the shared addon router.
+    url.pathname = url.pathname.replace(/^\/api(?=\/|$)/, "") || "/";
     const request = new Request(url, { method: req.method || "GET", headers });
     const response = await worker.fetch(request, process.env, {
       waitUntil(promise) { Promise.resolve(promise).catch(() => {}); },
