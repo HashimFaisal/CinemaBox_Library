@@ -161,7 +161,7 @@ export const INDEX = {
   // that hour, so page 1 and page 2 of a row always come from the same build
   // (no title repeated or skipped between pages after a rebuild). A new build
   // is served from the next hour on.
-  epoch: 3600,
+  epoch: 6 * 3600,
   // Builds kept per list (the served one and the newer ones).
   keepBuilds: 3,
   // Global copy in D1 (ixglobal.js): written at most this often per list,
@@ -736,7 +736,7 @@ export const CACHE = {
   // Apps keep the manifest only briefly, so a new version (and new rows)
   // shows up within minutes instead of an hour.
   manifestClient: 300,
-  catalog: 1800,
+  catalog: 6 * 3600,
   // Complete search answers: the same words are searched again and again.
   search: 1800,
   searchPartial: 15,

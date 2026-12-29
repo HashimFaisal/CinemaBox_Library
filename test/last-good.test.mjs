@@ -33,12 +33,12 @@ test("without a last good copy the build answer stays; searches never use one", 
   assert.notEqual(s.headers.get("X-CBX-Last-Good"), "1");
 });
 
-test("a last good copy counts as current only inside the hour it was built (3.47.6)", async () => {
+test("a last good copy counts as current only inside the six-hour epoch (3.47.6)", async () => {
   const { sameEpoch } = await import("../src/worker.js");
-  const now = Date.UTC(2026, 11, 19, 7, 40);
+  const now = Date.UTC(2026, 11, 19, 12, 40);
   const at = (ms) => new Response("{}", { headers: { "X-CBX-Built": String(ms) } });
-  assert.equal(sameEpoch(at(Date.UTC(2026, 11, 19, 7, 1)), now), true);
-  assert.equal(sameEpoch(at(Date.UTC(2026, 11, 19, 6, 59)), now), false);
+  assert.equal(sameEpoch(at(Date.UTC(2026, 11, 19, 12, 1)), now), true);
+  assert.equal(sameEpoch(at(Date.UTC(2026, 11, 19, 11, 59)), now), false);
   assert.equal(sameEpoch(at(Date.UTC(2026, 11, 17, 7, 30)), now), false);
   assert.equal(sameEpoch(new Response("{}"), now), false);
 });
