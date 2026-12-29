@@ -5,6 +5,7 @@ import { memoryStore } from "../src/store.js";
 
 test("shared-store metadata adapter persists, reports freshness, and drops pages", async () => {
   const store = memoryStore();
+  store.persistent = true;
   const meta = createMetaStore(store);
   assert.ok(meta);
   const now = Date.now();
@@ -31,6 +32,7 @@ test("shared-store metadata adapter persists, reports freshness, and drops pages
 
 test("shared-store metadata adapter marks old versions for refresh", async () => {
   const store = memoryStore();
+  store.persistent = true;
   const meta = createMetaStore(store);
   const record = metaRecord({
     type: "series",
