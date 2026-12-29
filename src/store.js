@@ -22,16 +22,54 @@ export function memoryStore() {
   };
 }
 
-// Generic shape used by catalog-index helpers. In direct mode the edge layer
-// is the same disposable in-memory store; no external cache or database exists.
+// Shared durable KV adapter. Upstash Redis is accessed over its REST API, so
+// Vercel Functions do not hold long-lived TCP connections. Values are JSON and
+// the optional TTL is applied atomically by Redis.
+export function redisStore({ url, token, fetchImpl = fetch, local = memoryStore(), namespace = "cbx:v1:" }) {
+  if (!url || !token) throw new Error("Upstash Redis URL/token are required");
+  const endpoint = url.replace(/\/+$/, "");
+  const request = async (command) => {
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+    });
+    if (!response.ok) throw new Error(`Redis REST HTTP ${response.status}`);
+    const payload = await response.json();
+    if (payload?.error) throw new Error(String(payload.error));
+    return payload?.result;
+  };
+  return {
+    kind: "upstash-redis",
+    async get(key) {
+      const localValue = await local.get(key);
+      if (localValue !== null) return localValue;
+      const raw = await request(["GET", namespace + key]);
+      if (raw == null) return null;
+      const value = JSON.parse(raw);
+      await local.put(key, value, 60);
+      return value;
+    },
+    async put(key, value, ttl) {
+      await local.put(key, value, ttl);
+      const args = ["SET", namespace + key, JSON.stringify(value)];
+      if (Number.isFinite(ttl) && ttl > 0) args.push("EX", String(Math.max(1, Math.ceil(ttl))));
+      await request(args);
+    },
+  };
+}
+
+// Generic shape used by catalog-index helpers.
 export function storeParts(store) {
   return { edge: store };
 }
 
-// Compatibility helper for tests and local callers; production Vercel requests
-// use the same disposable in-memory store and no external bindings.
-export function createStore() {
-  return memoryStore();
+// Local tests remain isolated. Vercel uses a shared Redis store when its
+// Marketplace integration has injected the standard Upstash REST variables.
+export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  return url && token ? redisStore({ url, token, fetchImpl }) : memoryStore();
 }
 
 const updatedAt = (value) => (value && typeof value === "object" && typeof value.updatedAt === "string" ? Date.parse(value.updatedAt) : NaN);
