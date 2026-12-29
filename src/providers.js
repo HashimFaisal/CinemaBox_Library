@@ -153,15 +153,8 @@ async function liveProviderIds(tmdb, key, kind, preferredRegion) {
     let pending = providerLookupCache.get(cacheKey);
     if (!pending) {
       pending = tmdb.get(`watch/providers/${kind}`, { watch_region: region })
-        .then((body) => {
-          const ids = providerIds(body?.results);
-          console.info("[catalog-provider-lookup]", { region, kind, count: Array.isArray(body?.results) ? body.results.length : -1, matched: Object.keys(ids).length });
-          return ids;
-        })
-        .catch((error) => {
-          console.warn("[catalog-provider-lookup-error]", { region, kind, code: String(error?.message || "unknown").slice(0, 80) });
-          return null;
-        });
+        .then((body) => providerIds(body?.results))
+        .catch(() => null);
       providerLookupCache.set(cacheKey, pending);
     }
     const found = await pending;
@@ -198,7 +191,6 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
   const offset = (at % (DIRECT_CATALOG_PAGE_SIZE * 2)) / 2;
   const kinds = ["movie", "tv"];
   const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
-  console.info("[catalog-provider-sources]", { key, sources: sources.map((source, i) => ({ kind: kinds[i], region: source?.region || null, ids: source?.ids?.length || 0 })) });
   const batches = await Promise.all(kinds.map(async (kind, i) => {
     const source = sources[i];
     if (!source) return { kind, hits: [], failed: false };
@@ -209,10 +201,7 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
       sort_by: "popularity.desc",
       include_adult: "false",
       page,
-    }).catch((error) => {
-      console.warn("[catalog-provider-discover-error]", { key, kind, region: source.region, code: String(error?.message || "unknown").slice(0, 80) });
-      return null;
-    });
+    }).catch(() => null);
     if (!body || !Array.isArray(body.results)) return { kind, hits: [], failed: true };
     return { kind, hits: body.results.slice(offset, offset + 10), failed: false };
   }));
@@ -236,7 +225,6 @@ export async function directProviderSlice({ client, tmdb, key, skip = 0, region 
   }
   combined.sort((a, b) => b.date.localeCompare(a.date) || b.popularity - a.popularity);
   const out = combined.slice(0, DIRECT_CATALOG_PAGE_SIZE).map((x) => x.raw);
-  console.info("[catalog-provider-result]", { key, hits: batches.map((b) => ({ kind: b.kind, count: b.hits.length, failed: b.failed })), matched: combined.length });
   if (batches.some((x) => x.failed) || !out.length) out.provisional = true;
   return out;
 }
@@ -329,10 +317,7 @@ export async function directNuvioSlice({ client, tmdb, id, type, genre = null, s
     if (!ids.length) return [];
     request.params.with_keywords = ids.join("|");
   }
-  const body = await tmdb.get(request.endpoint, request.params).catch((error) => {
-    console.warn("[catalog-nuvio-discover-error]", { id, type, code: String(error?.message || "unknown").slice(0, 80) });
-    return null;
-  });
+  const body = await tmdb.get(request.endpoint, request.params).catch(() => null);
   if (!body || !Array.isArray(body.results)) {
     const empty = [];
     empty.provisional = true;
@@ -344,7 +329,6 @@ export async function directNuvioSlice({ client, tmdb, id, type, genre = null, s
   if (filter.year) hits = hits.filter((h) => dateYear(h.release_date || h.first_air_date) === Number(filter.year));
   const matches = await bridgeTmdbHits(client, type, hits, DIRECT_CATALOG_PAGE_SIZE);
   const out = hits.map((hit) => liveRaw(matches.get(Number(hit.id)), hit, type)).filter(Boolean).slice(0, DIRECT_CATALOG_PAGE_SIZE);
-  console.info("[catalog-nuvio-result]", { id, type, hits: hits.length, matched: out.length });
   if (!out.length) out.provisional = true;
   return out;
 }
