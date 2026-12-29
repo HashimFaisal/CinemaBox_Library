@@ -57,6 +57,7 @@ function createStoreSeasonLedger(store) {
         if (!acquired) await new Promise((resolve) => setTimeout(resolve, 25));
       }
     } else acquired = true;
+    if (!acquired) return null;
     try {
       const current = await read(show);
       const next = change({ ...current, seasons: [...(current.seasons || [])] });
