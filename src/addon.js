@@ -1113,7 +1113,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // Complete, prebuilt default catalog pages are served directly by Bunny's
         // CDN. Dynamic searches, genre filters, personal lists and configured
         // manifests continue through the normal addon path.
-        const bunnyBase = String(env?.VERCEL === "1" && env?.VERCEL_ENV === "production" && !env?.BUNNY_STATIC_BUILD ? (env?.BUNNY_CDN_BASE || "https://cbxlibrarycdn.b-cdn.net") : "").replace(/\/+$/, "");
+        const bunnyBase = String(env?.VERCEL === "1" && env?.VERCEL_ENV === "production" && env?.BUNNY_STATIC_ENABLED === "1" && !env?.BUNNY_STATIC_BUILD ? (env?.BUNNY_CDN_BASE || "https://cbxlibrarycdn.b-cdn.net") : "").replace(/\/+$/, "");
         const staticCatalog = buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }).catalogs
           .find((c) => c.type === type && c.id === id && !(c.extra || []).some((e) => e.isRequired)
             && !/^cbx-(my|tl)-/.test(c.id));
