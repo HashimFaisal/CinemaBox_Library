@@ -242,7 +242,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   }
   // Every indexed list (warm-up after a deploy, scripts/warm-indexes.mjs).
   if (parts.length === 2 && stripJson(parts[1]) === "ixlist") {
-    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.indexDb) }, 200, 0);
+    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.indexDb || store.persistent) }, 200, 0);
   }
   if (parts[1] === "links" && parts.length === 3) {
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
@@ -276,7 +276,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // The plugin uses them to open seasons CinemaBox hides outside Iraq
       // (title opened from a global catalog by IMDb/TMDB id), and sends a new
       // report only when CinemaBox lists a season missing here.
-      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb));
+      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb || (store.persistent ? store : null)));
       if (known.ids.length) {
         body.seasons = known.ids;
         if (known.reported) body.reported = true;
@@ -287,7 +287,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "registry") {
     const what = stripJson(parts[2] || "");
     if (what === "status" && parts.length === 3) return json(await registry.status(), 200, 0);
-    if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store.indexDb)?.status() ?? null }, 200, 0);
+    if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store.indexDb || (store.persistent ? store : null))?.status() ?? null }, 200, 0);
     if (what === "quota" && parts.length === 3) {
       // Day's Worker requests (quota.js). Read by anyone; ?used=N&limit=L
       // writes the reading of quota.yml (admin only).
@@ -335,7 +335,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // After every sync run (meta-sync.mjs): expired pages removed, least
       // recently read titles removed past the size budget (metastore.js).
       if (!admin?.token || admin.given !== admin.token) return null;
-      const metaStore = createMetaStore(store.indexDb);
+      const metaStore = createMetaStore(store.indexDb || (store.persistent ? store : null));
       if (!metaStore) return json({ error: "registry_not_d1" }, 409);
       const max = Number(searchParams.get("maxBytes"));
       return json(await metaStore.upkeep(Date.now(), Number.isFinite(max) && max > 0 ? max : undefined), 200, 0);
@@ -345,7 +345,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // have none (or one due for a refresh), newest titles first, then the
       // home rows, the most viewed and the whole library (backfill.js cursors).
       if (!admin?.token || admin.given !== admin.token) return null;
-      const metaStore = createMetaStore(store.indexDb);
+      const metaStore = createMetaStore(store.indexDb || (store.persistent ? store : null));
       if (!metaStore || registry.kind !== "d1") return json({ error: "registry_not_d1" }, 409);
       const type = searchParams.get("type") || "movie";
       const mode = searchParams.get("mode") || "recent";
@@ -414,12 +414,12 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb) });
+    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb || (store.persistent ? store : null)) });
     if (result.added > 0) {
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
       const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
-      await createMetaStore(store.indexDb)?.drop("series", showId);
+      await createMetaStore(store.indexDb || (store.persistent ? store : null))?.drop("series", showId);
       for (const id of ids) {
         await storeParts(store).edge.put(metaKeepKey("series", id), { dropped: true }, 60).catch(() => {});
         if (typeof caches === "undefined" || !caches?.default) continue;
@@ -435,13 +435,13 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "seasons" && parts.length === 4 && parts[2] === "known") {
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!ids.length || ids.length > KNOWN_MAX || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const ledger = createSeasonLedger(store.indexDb);
+    const ledger = createSeasonLedger(store.indexDb || (store.persistent ? store : null));
     if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
     return json({ shows: await ledger.knownMany(ids) }, 200, 0);
   }
   if (parts[1] === "seasons" && parts.length === 3) {
     const what = stripJson(parts[2]);
-    const ledger = createSeasonLedger(store.indexDb);
+    const ledger = createSeasonLedger(store.indexDb || (store.persistent ? store : null));
     if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
     if (what === "status") return json({ version: ADDON_VERSION, ledger: await ledger.status() }, 200, 0);
     if (what === "wanted") return json({ ids: await ledger.wanted(Number(searchParams.get("limit")) || 200) }, 200, 0);
@@ -472,7 +472,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     // Global card store (cardstore.js): stored cards are answered at once,
     // only titles never read wait for CinemaBox; old cards are read again
     // after the answer.
-    const cardStore = createCardStore(store.indexDb);
+    const cardStore = createCardStore(store.indexDb || (store.persistent ? store : null));
     const stored = cardStore ? await cardStore.getMany(ids).catch(() => new Map()) : new Map();
     const missing = ids.filter((id) => !stored.has(id));
     const stale = ids.filter((id) => stored.has(id) && !stored.get(id).fresh);
@@ -692,6 +692,7 @@ function withDeadline(promise, ms) {
 export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, store: fixedStore, d1: fixedD1 } = {}) {
   const clientState = { preferred: 0 };
   const fallbackStore = fixedStore || null;
+  let sharedStore = null;
   let memory = null;
   // Saver mode (quota.js): one D1 read per isolate every few minutes.
   let quotaDb = null;
@@ -716,8 +717,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    const baseStore = fallbackStore || (env?.CBX_DATA || typeof caches !== "undefined" ? createStore(env) : (memory ||= memoryStore()));
-    const d1 = fixedD1 || env?.CBX_IDS || null;
+    const baseStore = fallbackStore || (sharedStore ||= createStore(env));
+    if (baseStore.ready) await baseStore.ready;
+    const d1 = fixedD1 || null; // D1 is injectable only in tests; Vercel uses Upstash.
     const registry = createRegistry({ d1, store: baseStore });
     // Enrichment records in D1 (global), the rest in the store (records.js).
     const store = recordStore(baseStore, d1);
@@ -772,7 +774,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const excludeNow = () => {
       if (!hidingDefs.length) return Promise.resolve(null);
       // Never a page with the hidden titles in it: a failure is an error.
-      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb) }).catch(() => { throw new HiddenUnavailable(); });
+      if (!excluded) excluded = hiddenTitles(client, store, hidingDefs, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb || (store.persistent ? store : null)) }).catch(() => { throw new HiddenUnavailable(); });
       return excluded;
     };
 
@@ -802,7 +804,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // answer, for the next open (stale-while-revalidate, like AIOMetadata).
     const metaFlow = () => {
       const { edge } = storeParts(store);
-      const metaStore = createMetaStore(d1);
+      const metaStore = createMetaStore(d1 || (store.persistent ? store : null));
       // Pages built with other sources (TMDB/OMDb added or removed) are not
       // used: the answer would miss what the new source adds.
       const metaSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
@@ -972,7 +974,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       // Release calendar (public/calendar.html, calendar.js).
       if (p[1] === "calendar.json" && p.length === 2) {
         const exclude = await excludeNow();
-        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
+        const rows = await Promise.all(CALENDAR_ROWS.map((id) => resolveCatalog(client, store, "movie", id, {}, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb || (store.persistent ? store : null)), linking: false, registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude }).catch(() => null)));
         const metas = [];
         const seen = new Set();
         for (const r of rows) for (const m of r?.metas || []) if (m?.type === "series" && !seen.has(m.id)) { seen.add(m.id); metas.push(m); }
@@ -1056,7 +1058,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
         const exclude = await excludeNow();
-        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region });
+        const result = await resolveCatalog(client, store, type, id, extra, { fanout: fanoutFor(), background, cardStore: createCardStore(store.indexDb || (store.persistent ? store : null)), linking: Boolean(sources.tmdb), registry, posterFetch: sources.posterFetch, tmdb: sources.tmdb, exclude, region: config.region });
         if (!result) return json({ error: "catalog_not_found" }, 404);
         // A hidden section that could not be read in full: seconds of cache.
         if (exclude?.incomplete) {
