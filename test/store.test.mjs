@@ -15,6 +15,7 @@ function fakeRedis() {
       return Response.json({ result: "OK" });
     }
     if (op === "GET") return Response.json({ result: data.get(key) ?? null });
+    if (op === "DEL") return Response.json({ result: data.delete(key) ? 1 : 0 });
     throw new Error("Unexpected Redis command");
   };
   return { data, commands, fetchImpl };
@@ -149,4 +150,16 @@ test("Redis build locks use atomic SET NX so only one independent instance acqui
   assert.deepEqual(lockCommand.slice(3), ["NX", "EX", "45"]);
   const stored = JSON.parse(redis.data.get("cbx:v1:catalog:lock"));
   assert.ok(stored.owner === "first" || stored.owner === "second");
+});
+
+
+test("deleting a Redis lock allows another instance to acquire it immediately", async () => {
+  const redis = fakeRedis();
+  const options = { url: "https://redis.example.test", token: "test-token", fetchImpl: redis.fetchImpl };
+  const first = redisStore(options);
+  const second = redisStore(options);
+  assert.equal(await first.putIfAbsent("catalog:lock", { owner: "first" }, 45), true);
+  await first.delete("catalog:lock");
+  assert.equal(await second.putIfAbsent("catalog:lock", { owner: "second" }, 45), true);
+  assert.equal(JSON.parse(redis.data.get("cbx:v1:catalog:lock")).owner, "second");
 });
