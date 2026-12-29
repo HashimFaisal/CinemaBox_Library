@@ -194,24 +194,49 @@ function createRedisMetaStore(store) {
   const keyOf = (type, cbx) => `meta:v1:${type}:${Number(cbx)}`;
   const idsKey = (type) => `meta:v1:ids:${type}`;
   const validType = (type) => type === "movie" || type === "series";
+  const decode = async (record) => {
+    if (!record) return null;
+    const core = await unpackRecord(record.core);
+    if (!core) return null;
+    const parts = {};
+    for (const [name, packed] of Object.entries(record.parts || {})) {
+      const value = await unpackRecord(packed);
+      if (value === null) return null;
+      parts[name] = value;
+    }
+    return { ...record, meta: joinMeta(core, parts) };
+  };
   return {
     async get(type, cbx, now = Date.now(), later = null) {
       if (!validType(type)) return null;
-      const record = await store.get(keyOf(type, cbx)).catch(() => null);
-      if (!record || !record.meta || keepUntil(record) <= now) {
-        if (record) await store.delete(keyOf(type, cbx)).catch(() => {});
+      const key = keyOf(type, cbx);
+      const stored = await store.get(key).catch(() => null);
+      if (!stored || keepUntil(stored) <= now) {
+        if (stored) await store.delete(key).catch(() => {});
         return null;
       }
-      if (later && now - (Number(record.readAt) || 0) > 86400e3) {
-        later(store.put(keyOf(type, cbx), { ...record, readAt: now }, Math.max(60, Math.ceil((keepUntil(record) - now) / 1000))));
+      const record = await decode(stored);
+      if (!record) return null;
+      if (later && now - (Number(stored.readAt) || 0) > 86400e3) {
+        const touch = store.put(key, { ...stored, readAt: now }, Math.max(60, Math.ceil((keepUntil(stored) - now) / 1000)));
+        later(touch);
       }
       return record;
     },
     async put(type, cbx, record) {
       if (!validType(type) || !record?.meta || !Number.isInteger(Number(cbx)) || Number(cbx) <= 0) return false;
-      const ttl = Math.max(60, Math.ceil((keepUntil(record) - Date.now()) / 1000));
       try {
-        await store.put(keyOf(type, cbx), { ...record, readAt: Date.now() }, ttl);
+        const { core, parts } = splitMeta(record.meta);
+        const packedCore = await packRecord(core);
+        const packedParts = {};
+        for (const [name, value] of Object.entries(parts)) packedParts[name] = await packRecord(value);
+        const stored = {
+          publicId: record.publicId, v: record.v, s: record.s || "", complete: Boolean(record.complete),
+          at: Number(record.at) || Date.now(), fresh: freshUntil(record), keep: keepUntil(record),
+          tier: record.tier || "hot", core: packedCore, parts: packedParts, readAt: Date.now(),
+        };
+        const ttl = Math.max(60, Math.ceil((keepUntil(stored) - Date.now()) / 1000));
+        await store.put(keyOf(type, cbx), stored, ttl);
         if (typeof store.addToSet === "function") await store.addToSet(idsKey(type), Number(cbx));
         return true;
       } catch { return false; }
@@ -244,6 +269,7 @@ function createRedisMetaStore(store) {
           const record = await store.get(key).catch(() => null);
           if (!record || keepUntil(record) <= now) {
             await store.delete(key).catch(() => {});
+            if (typeof store.removeFromSet === "function") await store.removeFromSet(idsKey(type), cbx);
             expired++;
             continue;
           }
@@ -257,6 +283,7 @@ function createRedisMetaStore(store) {
       while (bytes > maxBytes && rows.length) {
         const row = rows.shift();
         await store.delete(row.key).catch(() => {});
+        if (typeof store.removeFromSet === "function") await store.removeFromSet(idsKey(row.type), row.cbx);
         bytes -= row.size;
         evicted++;
         if (bytes <= target) break;
