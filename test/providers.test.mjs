@@ -95,11 +95,14 @@ test("a successful provider query with no CinemaBox matches is a complete empty 
   clearProviderCache();
 });
 
-test("a provider lookup failure remains provisional instead of becoming a false empty shelf", async () => {
+test("a provider discovery failure remains provisional instead of becoming a false empty shelf", async () => {
   clearProviderCache();
   const rows = await directProviderSlice({
     client: { async search() { return { results: [] }; } },
-    tmdb: { async get() { return { results: [] }; } },
+    tmdb: { async get(path) {
+      if (path === "watch/providers/movie") return { results: [] };
+      return null;
+    } },
     key: "netflix", type: "movie",
   });
   assert.equal(rows.length, 0);
