@@ -166,11 +166,10 @@ export async function directWorldSlice(client, def, skip, ctx) {
   const key = String(def.key || "").split("/").pop().replace(/^(movie|series)-/, "");
   const section = WORLD_SECTIONS[def.type]?.find((x) => x.key === key);
   if (!section) return { raw: [], cards: new Map(), complete: true };
-  // The API's genre-filtered lists are the source of section membership. Read
-  // one broad page for each genre, then classify the current category page by
-  // priority. The API sorts by release_date (newest first). A 500-result source page
-  // covers ten Nuvio pages while keeping each request much lighter than 2,000.
-  // This prevents sparse sections (e.g. comedy/drama) from ending at 5-20 cards.
+  // CinemaBox genre search stopped including many titles added after id ~39430
+  // (config.js: GENRE_GAP). In direct mode there is no built index to fill that
+  // gap, so classify the current 500-title category page from title details.
+  // The /_cbx/cards batches are edge-cached; read 100 at a time to bound concurrency.
   const upstreamPageSize = 500;
   const page = Math.floor(Math.max(0, Number(skip) || 0) / upstreamPageSize) + 1;
   const offset = Math.max(0, Number(skip) || 0) % upstreamPageSize;
@@ -181,12 +180,41 @@ export async function directWorldSlice(client, def, skip, ctx) {
     pageSize: upstreamPageSize,
     sort: "release_date",
   }).catch(() => null);
+
+  if (ctx?.fanout) {
+    const category = await categoryPromise;
+    if (category && Array.isArray(category.results)) {
+      const categoryItems = resultsOf(category).filter(ofType(def.type));
+      const order = categoryItems.map((item) => Number(item.id));
+      const cards = new Map();
+      let complete = true;
+      for (let i = 0; i < categoryItems.length; i += 100) {
+        const got = await cardsFor(client, categoryItems.slice(i, i + 100), ctx);
+        for (const [id, card] of got.cards) cards.set(Number(id), card);
+        if (!got.complete) complete = false;
+      }
+      const genreIds = Object.fromEntries(worldGenres(def.type).map((genre) => [genre, new Set()]));
+      for (const item of categoryItems) {
+        const id = Number(item.id);
+        const card = cards.get(id);
+        if (!card) continue;
+        for (const genre of Object.keys(genreIds)) {
+          if (cardHasGenre(card, genre)) genreIds[genre].add(id);
+        }
+      }
+      const assigned = assignWorld(def.type, order, genreIds);
+      const byId = new Map(categoryItems.map((item) => [Number(item.id), item]));
+      const raw = (assigned[key] || []).slice(offset, offset + 50)
+        .map((id) => byId.get(Number(id))).filter(Boolean);
+      return { raw, cards, complete };
+    }
+  }
+
+  // Custom transports without internal fanout retain the lightweight genre-list path.
   const genres = section.key === "more"
     ? worldGenres(def.type)
     : [...new Set(WORLD_SECTIONS[def.type].filter((row) => row.rank <= section.rank).flatMap((row) => row.genres))];
   const genrePages = [];
-  // Keep upstream concurrency low: the source can open its circuit when many
-  // genre lists are requested at once.
   for (let i = 0; i < genres.length; i += 5) {
     const batch = await Promise.all(genres.slice(i, i + 5).map((genre) => client.search({
       type: upstreamType(def.type),
@@ -226,10 +254,10 @@ export async function directWorldSlice(client, def, skip, ctx) {
     }
   }
   const assigned = assignWorld(def.type, order, genreIds);
-  const raw = (assigned[key] || []).slice(offset, offset + 50).map((id) => rawById.get(Number(id))).filter(Boolean);
+  const raw = (assigned[key] || []).slice(offset, offset + 50)
+    .map((id) => rawById.get(Number(id))).filter(Boolean);
   return { raw, cards: new Map(), complete };
 }
-
 // ---- indexed lists -----------------------------------------------------------
 // Category / genre / latest lists (and the year filter) are served from the
 // catalog index (catindex.js) when internal invocations are available: the
