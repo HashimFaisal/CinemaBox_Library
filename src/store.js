@@ -51,7 +51,9 @@ export function redisStore({ url, token, fetchImpl = fetch, local = memoryStore(
       return value;
     },
     async put(key, value, ttl) {
-      await local.put(key, value, ttl);
+      // The local front cache is deliberately short even when Redis keeps
+      // the shared record for hours or permanently; other instances may refresh it.
+      await local.put(key, value, 60);
       const args = ["SET", namespace + key, JSON.stringify(value)];
       if (Number.isFinite(ttl) && ttl > 0) args.push("EX", String(Math.max(1, Math.ceil(ttl))));
       await request(args);
