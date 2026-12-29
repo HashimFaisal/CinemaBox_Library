@@ -68,6 +68,15 @@ function redisStore(env) {
       local.delete(key);
       try { await command(["DEL", String(key)]); } catch {}
     },
+    async addToSet(key, value) {
+      try { await command(["SADD", String(key), String(value)]); return true; } catch { return false; }
+    },
+    async getSet(key) {
+      try {
+        const values = await command(["SMEMBERS", String(key)]);
+        return Array.isArray(values) ? values : [];
+      } catch { return []; }
+    },
     async putIfAbsent(key, value, ttl = 30) {
       try {
         const result = await command(["SET", String(key), JSON.stringify(value), "NX", "EX", String(Math.max(1, Math.floor(ttl)))]);
@@ -100,6 +109,13 @@ export function memoryStore() {
       map.set(key, { value: JSON.stringify(value), expires: ttl ? Date.now() + ttl * 1000 : 0 });
     },
     async delete(key) { map.delete(key); },
+    async addToSet(key, value) {
+      const current = (await this.get(key)) || [];
+      if (!current.includes(String(value))) current.push(String(value));
+      await this.put(key, current);
+      return true;
+    },
+    async getSet(key) { return (await this.get(key)) || []; },
     async putIfAbsent(key, value, ttl = 30) {
       if (await this.get(key) !== null) return false;
       await this.put(key, value, ttl);
