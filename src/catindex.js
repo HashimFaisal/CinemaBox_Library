@@ -708,7 +708,7 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
       head = built.head;
       segs = built.segs;
     }
-    await edge.put(lockKey(type, key), null, 60).catch(() => {});
+    await (edge.delete ? edge.delete(lockKey(type, key)) : edge.put(lockKey(type, key), null, 60)).catch(() => {});
   }
   if (!head) return null;
   const segments = {};
@@ -746,7 +746,7 @@ async function scheduleIndexFetch({ store, fanout, background, type, key, want }
   if (!(await acquireIndexLock(edge, type, key))) return;
   const pending = fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`)
     .catch(() => null)
-    .finally(() => edge.put(lockKey(type, key), null, 60).catch(() => {}));
+    .finally(() => (edge.delete ? edge.delete(lockKey(type, key)) : edge.put(lockKey(type, key), null, 60)).catch(() => {}));
   background(pending);
 }
 
