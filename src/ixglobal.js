@@ -13,10 +13,17 @@ import { INDEX } from "./config.js";
 import { packRecord, unpackRecord } from "./records.js";
 
 const dbOf = (store) => (store?.indexDb && typeof store.indexDb.prepare === "function" ? store.indexDb : null);
+const redisOf = (store) => (store?.persistent === true && typeof store.get === "function" && typeof store.put === "function" ? store : null);
+const redisKey = (v, type, key, part = "head") => `ixglobal:v1:${listId(v, type, key)}:${part}`;
 const listId = (v, type, key) => `${v}:${type}:${key}`;
 
 // Built time (ms) of the stored copy of a list, or null.
 export async function globalBuilt(store, v, type, key) {
+  const redis = redisOf(store);
+  if (redis) {
+    const row = await redis.get(redisKey(v, type, key)).catch(() => null);
+    return row && Number(row.expiresAt) > Date.now() ? Number(row.built) : null;
+  }
   const db = dbOf(store);
   if (!db) return null;
   try {
@@ -30,8 +37,24 @@ export async function globalBuilt(store, v, type, key) {
 // Writes a complete build (header + segments) in one batch and removes the
 // segments of the previous build. Returns true when written.
 export async function writeGlobal(store, head, segs) {
+  if (!head?.complete) return false;
+  const redis = redisOf(store);
+  if (redis) {
+    const list = listId(head.v, head.type, head.key);
+    try {
+      const old = await redis.get(redisKey(head.v, head.type, head.key)).catch(() => null);
+      if (old && Number(old.built) >= Number(head.built)) return false;
+      if (old && Number(head.built) - Number(old.built) < INDEX.globalRefresh * 1000) return false;
+      const ttl = INDEX.globalTtl;
+      const writes = [];
+      for (let n = 0; n < segs.length; n++) writes.push(redis.put(redisKey(head.v, head.type, head.key, `seg:${n}`), { built: head.built, data: await packRecord(segs[n], "gzip") }, ttl));
+      writes.push(redis.put(redisKey(head.v, head.type, head.key), { built: head.built, segments: segs.length, expiresAt: Date.now() + ttl * 1000, data: await packRecord(head, "gzip") }, ttl));
+      await Promise.all(writes);
+      return true;
+    } catch { return false; }
+  }
   const db = dbOf(store);
-  if (!db || !head?.complete) return false;
+  if (!db) return false;
   const list = listId(head.v, head.type, head.key);
   try {
     const old = await globalBuilt(store, head.v, head.type, head.key);
@@ -53,6 +76,22 @@ export async function writeGlobal(store, head, segs) {
 
 // The stored copy of a list: { head, segs } or null.
 export async function readGlobal(store, v, type, key) {
+  const redis = redisOf(store);
+  if (redis) {
+    try {
+      const row = await redis.get(redisKey(v, type, key));
+      if (!row || Number(row.expiresAt) <= Date.now()) return null;
+      const head = await unpackRecord(row.data);
+      if (!head || Number(head.built) !== Number(row.built)) return null;
+      const segs = await Promise.all(Array.from({ length: Number(row.segments) || 0 }, async (_, n) => {
+        const segment = await redis.get(redisKey(v, type, key, `seg:${n}`));
+        if (!segment || Number(segment.built) !== Number(row.built)) return null;
+        return unpackRecord(segment.data);
+      }));
+      if (!segs.length || segs.some((segment) => !Array.isArray(segment))) return null;
+      return { head, segs };
+    } catch { return null; }
+  }
   const db = dbOf(store);
   if (!db) return null;
   try {
