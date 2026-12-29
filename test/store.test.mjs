@@ -109,3 +109,26 @@ test("only a shared Upstash backend enables persistent catalog indexing", () => 
   assert.equal(isPersistentStore(memoryStore()), false);
   assert.equal(isPersistentStore(null), false);
 });
+
+
+test("Redis writes keep the per-instance front cache short regardless of shared TTL", async () => {
+  const redis = fakeRedis();
+  const localWrites = [];
+  const local = {
+    async get() { return null; },
+    async put(key, value, ttl) { localWrites.push({ key, ttl }); },
+  };
+  const store = redisStore({ url: "https://redis.example.test", token: "test-token", fetchImpl: redis.fetchImpl, local });
+  await store.put("catalog-index", { count: 9000 }, 48 * 3600);
+  await store.put("verified-seasons", { ids: [1, 2] });
+  assert.deepEqual(localWrites, [
+    { key: "catalog-index", ttl: 60 },
+    { key: "verified-seasons", ttl: 60 },
+  ]);
+  assert.deepEqual(redis.commands.map((command) => command.slice(0, 3)), [
+    ["SET", "cbx:v1:catalog-index", JSON.stringify({ count: 9000 })],
+    ["SET", "cbx:v1:verified-seasons", JSON.stringify({ ids: [1, 2] })],
+  ]);
+  assert.equal(redis.commands[0][3], "EX");
+  assert.equal(redis.commands[1].length, 3, "permanent shared records remain without Redis expiry");
+});
