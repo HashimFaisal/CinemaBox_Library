@@ -342,6 +342,7 @@ const series = (id, name, params) => row(id, "series", name, "list", { params })
 const collection = (id, type, name, value, order = "year") => row(id, type, name, "collection", { value, order });
 // provider -> titles a streaming service offers that CinemaBox has
 //             (providers.js, static data built once a day).
+// Streaming catalog rows are explicitly typed: the same provider key has a movie row and a series row.
 const provider = (id, name, key, type = "movie") => row(id, type, name, "provider", { key });
 // world section -> one daily file of public/ws (worldsections.js), read like
 //                  a streaming row.
