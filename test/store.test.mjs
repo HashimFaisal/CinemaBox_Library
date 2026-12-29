@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createStore, memoryStore, redisStore } from "../src/store.js";
+import { createStore, isPersistentStore, memoryStore, redisStore } from "../src/store.js";
 
 function fakeRedis() {
   const data = new Map();
@@ -101,4 +101,11 @@ test("verified season lists persist across independent Redis instances without T
   const saved = redis.commands.find((command) => command[0] === "SET" && command[1] === "cbx:v1:seasons2:77");
   assert.ok(saved, "season ledger record should be written to shared Redis");
   assert.equal(saved.length, 3, "verified season ledger must not receive a Redis expiry");
+});
+
+
+test("only a shared Upstash backend enables persistent catalog indexing", () => {
+  assert.equal(isPersistentStore({ kind: "upstash-redis" }), true);
+  assert.equal(isPersistentStore(memoryStore()), false);
+  assert.equal(isPersistentStore(null), false);
 });
