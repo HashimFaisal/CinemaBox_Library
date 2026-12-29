@@ -743,7 +743,7 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
       head = built.head;
       segs = built.segs;
     }
-    await edge.put(lockKey(type, key), null, 60).catch(() => {});
+    await releaseLock(edge, lockKey(type, key)).catch(() => {});
   }
   if (!head) return null;
   // publish (warm-up after a deploy, scripts/warm-indexes.mjs): a complete
