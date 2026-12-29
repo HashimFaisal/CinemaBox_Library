@@ -1,52 +1,115 @@
-// Small persistent JSON store used to remember data CinemaBox does not return on
-// every request (cast lists, discovered season ids, year page index).
-// Backends, in order of preference:
-//   1. Cloudflare KV namespace bound as CBX_DATA (global, survives deploys)
-//   2. Cloudflare edge cache (caches.default, per data center)
-//   3. in-memory Map (tests / local runs)
+// Shared JSON storage for the addon.
+// Production: Upstash Redis REST (shared across Vercel instances and regions).
+// Tests/local runs: in-memory store. No Cloudflare bindings or APIs are used.
 
-const CACHE_ORIGIN = "https://cbx-store.internal/";
+const LOCAL_TTL_MS = 60_000;
 
-function kvStore(kv) {
-  return {
-    kind: "kv",
-    async get(key) {
-      try {
-        return await kv.get(key, { type: "json" });
-      } catch {
-        return null;
-      }
-    },
-    async put(key, value, ttl) {
-      try {
-        await kv.put(key, JSON.stringify(value), ttl ? { expirationTtl: Math.max(60, ttl) } : undefined);
-      } catch {
-        // KV write limits reached: data is simply not persisted.
-      }
-    },
+function redisStore(env) {
+  const url = String(env?.KV_REST_API_URL || env?.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, "");
+  const token = String(env?.KV_REST_API_TOKEN || env?.UPSTASH_REDIS_REST_TOKEN || "");
+  if (!url || !token) return null;
+
+  const local = new Map();
+  const fallback = memoryStore();
+  let healthy = false;
+  async function command(parts) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(parts),
+    });
+    if (!response.ok) throw new Error(`redis_http_${response.status}`);
+    const payload = await response.json();
+    if (payload?.error) throw new Error(String(payload.error));
+    return payload?.result;
+  }
+  const ready = command(["PING"]).then((value) => { healthy = value === "PONG"; return healthy; }).catch(() => { healthy = false; return false; });
+  const cacheGet = (key) => {
+    const entry = local.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= Date.now()) { local.delete(key); return undefined; }
+    return entry.value;
   };
-}
+  const cachePut = (key, value, ttl) => {
+    local.set(key, { value, expiresAt: Date.now() + Math.min(LOCAL_TTL_MS, ttl ? ttl * 1000 : LOCAL_TTL_MS) });
+  };
+  const decode = (value) => {
+    if (value == null) return null;
+    try { return JSON.parse(value); } catch { return null; }
+  };
+  const failed = () => { healthy = false; local.clear(); };
 
-function edgeCacheStore(cache) {
-  const keyUrl = (key) => new Request(`${CACHE_ORIGIN}${encodeURIComponent(key)}`);
   return {
-    kind: "cache",
+    ready,
+    get kind() { return healthy ? "redis" : "memory"; },
+    get persistent() { return healthy; },
     async get(key) {
+      await ready;
+      if (!healthy) return fallback.get(key);
+      const cached = cacheGet(key);
+      if (cached !== undefined) return cached;
       try {
-        const hit = await cache.match(keyUrl(key));
-        return hit ? await hit.json() : null;
+        const value = decode(await command(["GET", String(key)]));
+        if (value !== null) cachePut(key, value);
+        return value;
       } catch {
-        return null;
+        failed();
+        return fallback.get(key);
       }
     },
     async put(key, value, ttl) {
+      await ready;
+      if (!healthy) return fallback.put(key, value, ttl);
       try {
-        const res = new Response(JSON.stringify(value), {
-          headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${Math.max(60, ttl || 86400)}` },
-        });
-        await cache.put(keyUrl(key), res);
+        const args = ["SET", String(key), JSON.stringify(value)];
+        if (Number(ttl) > 0) args.push("EX", String(Math.max(1, Math.floor(ttl))));
+        await command(args);
+        cachePut(key, value, ttl);
+        return true;
       } catch {
-        // ignore
+        failed();
+        await fallback.put(key, value, ttl);
+        return false;
+      }
+    },
+    async delete(key) {
+      await ready;
+      local.delete(key);
+      if (!healthy) return fallback.delete(key);
+      try { await command(["DEL", String(key)]); return true; }
+      catch { failed(); return fallback.delete(key); }
+    },
+    async addToSet(key, value) {
+      await ready;
+      if (!healthy) return fallback.addToSet(key, value);
+      try { await command(["SADD", String(key), String(value)]); return true; }
+      catch { failed(); return fallback.addToSet(key, value); }
+    },
+    async getSet(key) {
+      await ready;
+      if (!healthy) return fallback.getSet(key);
+      try {
+        const values = await command(["SMEMBERS", String(key)]);
+        return Array.isArray(values) ? values : [];
+      } catch { failed(); return fallback.getSet(key); }
+    },
+    async removeFromSet(key, value) {
+      await ready;
+      if (!healthy) return fallback.removeFromSet(key, value);
+      try { await command(["SREM", String(key), String(value)]); return true; }
+      catch { failed(); return fallback.removeFromSet(key, value); }
+    },
+    async putIfAbsent(key, value, ttl = 30) {
+      await ready;
+      if (!healthy) return fallback.putIfAbsent(key, value, ttl);
+      try {
+        const result = await command(["SET", String(key), JSON.stringify(value), "NX", "EX", String(Math.max(1, Math.floor(ttl)))]);
+        if (result !== "OK") return false;
+        cachePut(key, value, ttl);
+        return true;
+      } catch {
+        failed();
+        return fallback.putIfAbsent(key, value, ttl);
       }
     },
   };
@@ -56,6 +119,7 @@ export function memoryStore() {
   const map = new Map();
   return {
     kind: "memory",
+    persistent: false,
     map,
     async get(key) {
       const entry = map.get(key);
@@ -68,56 +132,41 @@ export function memoryStore() {
     },
     async put(key, value, ttl) {
       map.set(key, { value: JSON.stringify(value), expires: ttl ? Date.now() + ttl * 1000 : 0 });
+      return true;
+    },
+    async delete(key) { map.delete(key); },
+    async addToSet(key, value) {
+      const current = (await this.get(key)) || [];
+      if (!current.includes(String(value))) current.push(String(value));
+      await this.put(key, current);
+      return true;
+    },
+    async getSet(key) { return (await this.get(key)) || []; },
+    async removeFromSet(key, value) { const current = (await this.get(key)) || []; await this.put(key, current.filter((v) => String(v) !== String(value))); return true; },
+    async putIfAbsent(key, value, ttl = 30) {
+      if (await this.get(key) !== null) return false;
+      await this.put(key, value, ttl);
+      return true;
     },
   };
 }
 
 const stamp = (v) => (v && typeof v === "object" && typeof v.updatedAt === "string" ? Date.parse(v.updatedAt) : NaN);
-// a is newer than b (only when both carry an updatedAt).
 export function newer(a, b) {
   const ta = stamp(a);
   const tb = stamp(b);
   return Number.isFinite(ta) && Number.isFinite(tb) && ta > tb;
 }
 
-// KV (global) and the edge cache together: KV keeps data across data centers,
-// the edge cache keeps it when KV write limits (free plan: 1000/day) are reached.
-function layeredStore(kv, cache) {
-  return {
-    kind: "kv+cache",
-    kv,
-    edge: cache,
-    // Both layers are read together. Records written to the edge only (the
-    // backfill, or KV write limits reached) can be newer than the KV copy:
-    // the one with the later updatedAt wins, so an old KV record does not
-    // hide the current one (and trigger a new enrichment on every open).
-    async get(key) {
-      const [fromKv, fromEdge] = await Promise.all([kv.get(key), cache.get(key)]);
-      if (fromKv == null) return fromEdge ?? null;
-      if (fromEdge == null) return fromKv;
-      return newer(fromEdge, fromKv) ? fromEdge : fromKv;
-    },
-    async put(key, value, ttl) {
-      await Promise.all([kv.put(key, value, ttl), cache.put(key, value, ttl)]);
-    },
-  };
-}
-
-// The two layers of a store, for data that should not use KV writes on every
-// update (catalog index): { edge, kv }. edge is the fast local layer (edge cache,
-// or the store itself), kv the global layer (null without KV).
 export function storeParts(store) {
   if (store?.edge || store?.kv) return { edge: store.edge || store.kv, kv: store.kv || null };
+  // Redis itself is the shared backing layer; its short local front cache is
+  // only an optimization and never the source of truth.
+  if (store?.kind === "redis") return { edge: store, kv: null };
   if (store?.kind === "kv") return { edge: store, kv: store };
   return { edge: store, kv: null };
 }
 
-export function createStore(env) {
-  const hasCache = typeof caches !== "undefined" && caches?.default;
-  if (env?.CBX_DATA && typeof env.CBX_DATA.get === "function") {
-    const kv = kvStore(env.CBX_DATA);
-    return hasCache ? layeredStore(kv, edgeCacheStore(caches.default)) : kv;
-  }
-  if (typeof caches !== "undefined" && caches?.default) return edgeCacheStore(caches.default);
-  return memoryStore();
+export function createStore(env = {}) {
+  return redisStore(env) || memoryStore();
 }

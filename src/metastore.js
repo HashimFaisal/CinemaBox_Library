@@ -1,4 +1,4 @@
-// Global meta store (migrations/0006_meta_store.sql), 3.8.0.
+// Global metadata store (3.8.0). Upstash Redis is the production shared store; the D1 adapter below exists only for legacy unit tests.
 //
 // Why: building a title page asks CinemaBox for its details (3 to 10 seconds
 // each), and for a series its seasons and episodes too. AIOMetadata answers
@@ -190,7 +190,129 @@ export function joinMeta(core, parts) {
   return meta;
 }
 
+function createRedisMetaStore(store) {
+  const keyOf = (type, cbx) => `meta:v1:${type}:${Number(cbx)}`;
+  const idsKey = (type) => `meta:v1:ids:${type}`;
+  const validType = (type) => type === "movie" || type === "series";
+  const decode = async (record) => {
+    if (!record) return null;
+    const core = await unpackRecord(record.core);
+    if (!core) return null;
+    const parts = {};
+    for (const [name, packed] of Object.entries(record.parts || {})) {
+      const value = await unpackRecord(packed);
+      if (value === null) return null;
+      parts[name] = value;
+    }
+    return { ...record, meta: joinMeta(core, parts) };
+  };
+  return {
+    async get(type, cbx, now = Date.now(), later = null) {
+      if (!validType(type)) return null;
+      const key = keyOf(type, cbx);
+      const stored = await store.get(key).catch(() => null);
+      if (!stored || keepUntil(stored) <= now) {
+        if (stored) await store.delete(key).catch(() => {});
+        return null;
+      }
+      const record = await decode(stored);
+      if (!record) return null;
+      if (later && now - (Number(stored.readAt) || 0) > 86400e3) {
+        const touch = store.put(key, { ...stored, readAt: now }, Math.max(60, Math.ceil((keepUntil(stored) - now) / 1000)));
+        later(touch);
+      }
+      return record;
+    },
+    async put(type, cbx, record) {
+      if (!validType(type) || !record?.meta || !Number.isInteger(Number(cbx)) || Number(cbx) <= 0) return false;
+      try {
+        const { core, parts } = splitMeta(record.meta);
+        const packedCore = await packRecord(core);
+        const packedParts = {};
+        for (const [name, value] of Object.entries(parts)) packedParts[name] = await packRecord(value);
+        const stored = {
+          publicId: record.publicId, v: record.v, s: record.s || "", complete: Boolean(record.complete),
+          at: Number(record.at) || Date.now(), fresh: freshUntil(record), keep: keepUntil(record),
+          tier: record.tier || "hot", core: packedCore, parts: packedParts, readAt: Date.now(),
+        };
+        const ttl = Math.max(60, Math.ceil((keepUntil(stored) - Date.now()) / 1000));
+        await store.put(keyOf(type, cbx), stored, ttl);
+        if (typeof store.addToSet === "function") await store.addToSet(idsKey(type), Number(cbx));
+        return true;
+      } catch { return false; }
+    },
+    async needs(type, ids, now = Date.now(), version = null) {
+      if (!validType(type)) return [];
+      const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+      const records = await Promise.all(list.map((id) => store.get(keyOf(type, id)).catch(() => null)));
+      const out = [];
+      list.forEach((cbx, i) => {
+        const record = records[i];
+        if (!record || keepUntil(record) <= now) out.push({ cbx, why: "missing" });
+        else if (freshUntil(record) <= now) out.push({ cbx, why: "stale" });
+        else if (version && String(record.v) !== String(version)) out.push({ cbx, why: "version" });
+      });
+      return out;
+    },
+    async drop(type, cbx) {
+      if (validType(type)) await store.delete(keyOf(type, cbx)).catch(() => {});
+    },
+    async upkeep(now = Date.now(), maxBytes = META_STORE.maxBytes) {
+      let bytes = 0, expired = 0, evicted = 0;
+      const rows = [];
+      for (const type of ["movie", "series"]) {
+        const ids = typeof store.getSet === "function" ? await store.getSet(idsKey(type)) : [];
+        for (const raw of ids) {
+          const cbx = Number(raw);
+          if (!Number.isInteger(cbx) || cbx <= 0) continue;
+          const key = keyOf(type, cbx);
+          const record = await store.get(key).catch(() => null);
+          if (!record || keepUntil(record) <= now) {
+            await store.delete(key).catch(() => {});
+            if (typeof store.removeFromSet === "function") await store.removeFromSet(idsKey(type), cbx);
+            expired++;
+            continue;
+          }
+          const size = JSON.stringify(record).length;
+          bytes += size;
+          rows.push({ type, cbx, key, size, readAt: Number(record.readAt) || Number(record.at) || 0 });
+        }
+      }
+      const target = Math.floor(maxBytes * META_STORE.evictTo);
+      rows.sort((a, b) => a.readAt - b.readAt);
+      while (bytes > maxBytes && rows.length) {
+        const row = rows.shift();
+        await store.delete(row.key).catch(() => {});
+        if (typeof store.removeFromSet === "function") await store.removeFromSet(idsKey(row.type), row.cbx);
+        bytes -= row.size;
+        evicted++;
+        if (bytes <= target) break;
+      }
+      return { expired, evicted, bytes, maxBytes };
+    },
+    async status() {
+      const out = {};
+      for (const type of ["movie", "series"]) {
+        const ids = typeof store.getSet === "function" ? await store.getSet(idsKey(type)) : [];
+        const t = out[type] = { stored: 0, complete: 0, fresh: 0, bytes: 0, tiers: {} };
+        for (const raw of ids) {
+          const record = await store.get(keyOf(type, raw)).catch(() => null);
+          if (!record || keepUntil(record) <= Date.now()) continue;
+          t.stored++;
+          if (record.complete) t.complete++;
+          if (freshUntil(record) > Date.now()) t.fresh++;
+          t.bytes += JSON.stringify(record).length;
+          const tier = String(record.tier || "hot");
+          t.tiers[tier] = (t.tiers[tier] || 0) + 1;
+        }
+      }
+      return out;
+    },
+  };
+}
+
 export function createMetaStore(db) {
+  if (db?.persistent === true && typeof db.get === "function" && typeof db.put === "function") return createRedisMetaStore(db);
   if (!db || typeof db.prepare !== "function") return null;
   const unpackParts = async (rows) => {
     const parts = {};

@@ -155,7 +155,7 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   if (!toMeta(details, "series", [])) throw new NotFoundError("type_mismatch");
 
   const extra = enrichment ? enrichment(showId, "series", details) : null;
-  const ledger = createSeasonLedger(store?.indexDb);
+  const ledger = createSeasonLedger(store?.indexDb || store);
   const discovery = await discoverSeasons(client, store, showId, details, { fanout, ledger });
   // Seasons found only by probing may miss seasons added years later (their
   // ids are far from the first season's): the Iraqi sync
@@ -163,7 +163,9 @@ export async function resolveMeta(client, store, type, id, { metaId = null, fano
   // series first.
   if (!discovery.confirmed) {
     if (ledger) await ledger.opened(showId).catch(() => {});
-    else if (client.remaining() > 4) await markWanted(store, showId);
+    // Keep the one-shot plugin sync queue for compatibility; the permanent
+    // ledger independently retains the series until its Iraq report arrives.
+    if (client.remaining() > 4) await markWanted(store, showId);
   }
   const { seasonEpisodes, complete: episodesComplete, firstError } = await loadEpisodes(client, discovery.seasons, { fanout });
   // If every season request failed the episode list is unknown: report an error

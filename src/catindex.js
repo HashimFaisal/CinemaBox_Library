@@ -296,6 +296,19 @@ const headKey = (type, key) => `${V}:${type}:${key}:head`;
 const kvHeadKey = (type, key) => `${V}:${type}:${key}:kvhead`;
 const segKey = (type, key, built, n) => `${V}:${type}:${key}:${built}:${n}`;
 const lockKey = (type, key) => `${V}:${type}:${key}:lock`;
+
+// Redis-backed stores expose an atomic SET NX operation. This prevents two
+// Vercel instances from rebuilding the same cold catalog simultaneously.
+async function acquireLock(edge, key, ttl) {
+  if (typeof edge.putIfAbsent === "function") return edge.putIfAbsent(key, Date.now(), ttl);
+  if (await edge.get(key)) return false;
+  await edge.put(key, Date.now(), ttl);
+  return true;
+}
+async function releaseLock(edge, key) {
+  if (typeof edge.delete === "function") return edge.delete(key);
+  return edge.put(key, null, 60);
+}
 const dirtyKey = (type, key) => `${V}:${type}:${key}:dirty`;
 // Recent builds of a list, newest first (stable pages, servedHead).
 const histKey = (type, key) => `${V}:${type}:${key}:hist`;
@@ -718,10 +731,11 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
   }
   const fresh = head && Date.now() - Number(head.built) < (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   if (!fresh && adopted && background) {
-    if (!(await edge.get(lockKey(type, key)))) {
-      await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+    const lock = lockKey(type, key);
+    if (await acquireLock(edge, lock, INDEX.lockTtl)) {
       // Own invocation (own subrequest budget), like loadIndex's rebuilds.
-      background(fanout ? fanout(`/_cbx/index/${type}/${key}.json?force=1`) : buildIndex({ client, fanout, store, type, key }));
+      const refresh = fanout ? fanout(`/_cbx/index/${type}/${key}.json?force=1`) : buildIndex({ client, fanout, store, type, key });
+      background(Promise.resolve(refresh).finally(() => releaseLock(edge, lock)));
     }
   } else if (!fresh) {
     const built = await buildIndex({ client, fanout, store, type, key });
@@ -729,7 +743,7 @@ export async function indexResponse({ client, fanout, store, type, key, want = [
       head = built.head;
       segs = built.segs;
     }
-    await edge.put(lockKey(type, key), null, 60).catch(() => {});
+    await releaseLock(edge, lockKey(type, key)).catch(() => {});
   }
   if (!head) return null;
   // publish (warm-up after a deploy, scripts/warm-indexes.mjs): a complete
@@ -776,11 +790,11 @@ async function fetchIndex(fanout, type, key, want, timeoutMs) {
 async function scheduleIndexFetch({ store, fanout, background, type, key, want }) {
   if (!background) return;
   const { edge } = storeParts(store);
-  if (await edge.get(lockKey(type, key))) return;
-  await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+  const lock = lockKey(type, key);
+  if (!(await acquireLock(edge, lock, INDEX.lockTtl))) return;
   const pending = fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`)
     .catch(() => null)
-    .finally(() => edge.put(lockKey(type, key), null, 60).catch(() => {}));
+    .finally(() => releaseLock(edge, lock).catch(() => {}));
   background(pending);
 }
 
@@ -852,12 +866,16 @@ async function loadIndex({ store, fanout, background, type, key, want = [], newe
   const age = Date.now() - Number(head.built);
   const stale = age > (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   const dirty = age > INDEX.dirtyRebuildAfter * 1000 && (await edge.get(dirtyKey(type, key)));
-  if ((stale || dirty) && background && !(await edge.get(lockKey(type, key)))) {
-    await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+  const lock = lockKey(type, key);
+  if ((stale || dirty) && background && await acquireLock(edge, lock, INDEX.lockTtl)) {
     background(
       (async () => {
-        if (dirty) await edge.put(dirtyKey(type, key), null, 60);
-        await fanout(`/_cbx/index/${type}/${key}.json?force=${dirty ? 1 : 0}`);
+        try {
+          if (dirty) await edge.put(dirtyKey(type, key), null, 60);
+          await fanout(`/_cbx/index/${type}/${key}.json?force=${dirty ? 1 : 0}`);
+        } finally {
+          await releaseLock(edge, lock);
+        }
       })(),
     );
   }

@@ -58,29 +58,30 @@ test("newer compares updatedAt only when both copies have one", () => {
   assert.equal(newer([1], "x"), false);
 });
 
-test("layered store: a newer edge-only record wins over an old KV copy", async () => {
-  const old = { v: "kv", updatedAt: "2026-10-01T00:00:00Z" };
-  const fresh = { v: "edge", updatedAt: "2026-11-30T00:00:00Z" };
-  const store = await withCaches(fakeCache({ k: fresh }), () => createStore({ CBX_DATA: fakeKv({ k: old }) }));
-  assert.equal(store.kind, "kv+cache");
-  assert.deepEqual(await store.get("k"), fresh);
+test("shared store: Cloudflare KV and edge cache are ignored", async () => {
+  const kv = fakeKv({ k: { v: "legacy" } });
+  const cache = fakeCache({ k: { v: "edge" } });
+  const store = await withCaches(cache, () => createStore({ CBX_DATA: kv }));
+  assert.equal(store.kind, "memory");
+  assert.equal(store.persistent, false);
+  assert.equal(await store.get("k"), null, "legacy Cloudflare data is not read");
+  await store.put("fresh", { v: "memory" });
+  assert.deepEqual(await store.get("fresh"), { v: "memory" });
+  assert.deepEqual(await kv.get("k"), { v: "legacy" }, "legacy KV is untouched");
 });
 
-test("layered store: KV wins when it is newer or when dates are missing", async () => {
-  const kvNew = { v: "kv", updatedAt: "2026-11-30T00:00:00Z" };
-  const edgeOld = { v: "edge", updatedAt: "2026-10-01T00:00:00Z" };
-  let store = await withCaches(fakeCache({ k: edgeOld }), () => createStore({ CBX_DATA: fakeKv({ k: kvNew }) }));
-  assert.deepEqual(await store.get("k"), kvNew);
-
-  store = await withCaches(fakeCache({ k: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ k: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("k"), { v: "kv" });
-});
-
-test("layered store: falls back to whichever layer has the key", async () => {
-  const store = await withCaches(fakeCache({ a: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ b: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("a"), { v: "edge" });
-  assert.deepEqual(await store.get("b"), { v: "kv" });
-  assert.equal(await store.get("missing"), null);
+test("shared store: local fallback supports storage consumer operations", async () => {
+  const store = createStore({});
+  await store.addToSet("ids", 42);
+  await store.addToSet("ids", 42);
+  await store.addToSet("ids", 84);
+  assert.deepEqual((await store.getSet("ids")).sort(), ["42", "84"]);
+  await store.removeFromSet("ids", 42);
+  assert.deepEqual(await store.getSet("ids"), ["84"]);
+  assert.equal(await store.putIfAbsent("lock", "one", 30), true);
+  assert.equal(await store.putIfAbsent("lock", "two", 30), false);
+  await store.delete("lock");
+  assert.equal(await store.get("lock"), null);
 });
 
 // Trailers ------------------------------------------------------------------
