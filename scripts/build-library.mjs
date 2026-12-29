@@ -23,7 +23,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = path.join(ROOT, "public");
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_CONCURRENCY || 8));
 const MAX_PAGES = Number(process.env.CBX_MAX_PAGES || 600);
-const TRIES = 6;
+const TRIES = 4;
 const ORIGIN = (process.env.CBX_ORIGIN || "https://cinemabox-library.vercel.app").replace(/\/+$/, "");
 const UA = "cinemabox-library-static-build";
 
@@ -95,7 +95,14 @@ async function pageOf(c, skip) {
     } catch (error) {
       lastReason = `request error: ${error?.message || error}`;
     }
-    if (i + 1 < TRIES) await new Promise((resolve) => setTimeout(resolve, [2000, 4000, 8000, 12000, 16000][i] || 16000));
+    if (i + 1 < TRIES) {
+      // Partial addon pages advertise when they should be retried. Retrying
+      // every few seconds only repeats the same incomplete index/card result.
+      const backoffSeconds = [2, 4, 8, 12][i] || 12;
+      const advertisedSeconds = Math.max(Number(got?.refresh) || 0, Number(got?.ttl) || 0);
+      const waitSeconds = Math.max(backoffSeconds, Math.min(300, advertisedSeconds));
+      await new Promise((resolve) => setTimeout(resolve, (waitSeconds + 2) * 1000));
+    }
   }
   const metas = Array.isArray(got?.body?.metas) ? got.body.metas : null;
   return { metas, complete: false, reason: lastReason };
