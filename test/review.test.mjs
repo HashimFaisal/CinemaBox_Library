@@ -58,28 +58,35 @@ test("newer compares updatedAt only when both copies have one", () => {
   assert.equal(newer([1], "x"), false);
 });
 
-test("layered store: a newer edge-only record wins over an old KV copy", async () => {
-  const old = { v: "kv", updatedAt: "2026-10-01T00:00:00Z" };
-  const fresh = { v: "edge", updatedAt: "2026-11-30T00:00:00Z" };
-  const store = await withCaches(fakeCache({ k: fresh }), () => createStore({ CBX_DATA: fakeKv({ k: old }) }));
-  assert.equal(store.kind, "kv+cache");
-  assert.deepEqual(await store.get("k"), fresh);
+test("Upstash store: shared Redis is selected and persists JSON values", async () => {
+  const previousFetch = globalThis.fetch;
+  const data = new Map();
+  globalThis.fetch = async (_url, init) => {
+    const [command, ...args] = JSON.parse(init.body);
+    let result = null;
+    if (command === "PING") result = "PONG";
+    else if (command === "SET") { data.set(args[0], args[1]); result = "OK"; }
+    else if (command === "GET") result = data.get(args[0]) ?? null;
+    return new Response(JSON.stringify({ result }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const store = createStore({ KV_REST_API_URL: "https://redis.example.test", KV_REST_API_TOKEN: "test-token" });
+    await store.ready;
+    assert.equal(store.kind, "redis");
+    assert.equal(store.persistent, true);
+    await store.put("k", { v: "shared" }, 60);
+    assert.deepEqual(await store.get("k"), { v: "shared" });
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
-test("layered store: KV wins when it is newer or when dates are missing", async () => {
-  const kvNew = { v: "kv", updatedAt: "2026-11-30T00:00:00Z" };
-  const edgeOld = { v: "edge", updatedAt: "2026-10-01T00:00:00Z" };
-  let store = await withCaches(fakeCache({ k: edgeOld }), () => createStore({ CBX_DATA: fakeKv({ k: kvNew }) }));
-  assert.deepEqual(await store.get("k"), kvNew);
-
-  store = await withCaches(fakeCache({ k: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ k: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("k"), { v: "kv" });
-});
-
-test("layered store: falls back to whichever layer has the key", async () => {
-  const store = await withCaches(fakeCache({ a: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ b: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("a"), { v: "edge" });
-  assert.deepEqual(await store.get("b"), { v: "kv" });
+test("store: without Upstash credentials, tests use isolated memory storage", async () => {
+  const store = createStore({});
+  assert.equal(store.kind, "memory");
+  assert.equal(store.persistent, false);
+  await store.put("k", { v: "local" });
+  assert.deepEqual(await store.get("k"), { v: "local" });
   assert.equal(await store.get("missing"), null);
 });
 
