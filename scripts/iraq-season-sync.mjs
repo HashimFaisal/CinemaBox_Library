@@ -9,13 +9,13 @@
 // Iraqi network, reads CinemaBox's own season list of EVERY series, and sends
 // to the addon only the lists it does not already have. The addon verifies
 // every season id with CinemaBox before storing it (src/seasons.js
-// reportSeasons) and keeps it for good (D1 season ledger).
+// reportSeasons) and keeps it in the shared Upstash season ledger.
 //
 // Usage (Node.js 18 or newer):
 //   node scripts/iraq-season-sync.mjs              every series
 //   node scripts/iraq-season-sync.mjs --wanted     only series opened in an app
 //                                                  whose list is not confirmed yet
-//   options: --concurrency=6  --limit=N  --addon=https://cinemabox-library.pages.dev
+//   options: --concurrency=6  --limit=N  --addon=https://YOUR-VERCEL-DOMAIN
 //
 // Run it once a day (Windows Task Scheduler, cron, Termux on Android): see
 // README "مزامنة المواسم من العراق". Nothing about the user is sent: only
@@ -27,7 +27,7 @@ const args = Object.fromEntries(
     return m ? [m[1], m[2] ?? true] : [a, true];
   }),
 );
-const ADDON = String(args.addon || "https://cinemabox-library.pages.dev").replace(/\/+$/, "");
+const ADDON = String(args.addon || process.env.CBX_ADDON_URL || "").replace(/\/+$/, "");
 const BASES = ["https://cinema.albox.co/api/v4", "https://pucinema.albox.co/api/v4"];
 const HEADERS = { Accept: "application/json", "Accept-Language": "ar", "User-Agent": "okhttp/4.12.0" };
 const CONCURRENCY = Math.max(1, Math.min(12, Number(args.concurrency) || 6));
@@ -135,6 +135,7 @@ async function report(show, ids) {
 }
 
 async function main() {
+  if (!ADDON) throw new Error("Set CBX_ADDON_URL or pass --addon=https://YOUR-VERCEL-DOMAIN");
   const check = await cinemabox(`shows/shows/dynamic/${CHECK_SHOW}`).catch(() => null);
   if (seasonCards(check).length < 2) {
     console.error("هذا الجهاز ليس على شبكة عراقية (سينما بوكس لا تعرض قائمة المواسم هنا). شغّل السكربت على جهاز متصل بالإنترنت داخل العراق.");
