@@ -8,8 +8,9 @@ function fakeRedis() {
   const fetchImpl = async (_url, init) => {
     const command = JSON.parse(init.body);
     commands.push(command);
-    const [op, key, value, expiry, seconds] = command;
+    const [op, key, value, ...options] = command;
     if (op === "SET") {
+      if (options.includes("NX") && data.has(key)) return Response.json({ result: null });
       data.set(key, value);
       return Response.json({ result: "OK" });
     }
@@ -131,4 +132,21 @@ test("Redis writes keep the per-instance front cache short regardless of shared 
   ]);
   assert.equal(redis.commands[0][3], "EX");
   assert.equal(redis.commands[1].length, 3, "permanent shared records remain without Redis expiry");
+});
+
+
+test("Redis build locks use atomic SET NX so only one independent instance acquires them", async () => {
+  const redis = fakeRedis();
+  const options = { url: "https://redis.example.test", token: "test-token", fetchImpl: redis.fetchImpl };
+  const first = redisStore(options);
+  const second = redisStore(options);
+  const results = await Promise.all([
+    first.putIfAbsent("catalog:lock", { owner: "first" }, 45),
+    second.putIfAbsent("catalog:lock", { owner: "second" }, 45),
+  ]);
+  assert.equal(results.filter(Boolean).length, 1);
+  const lockCommand = redis.commands.find((command) => command[0] === "SET");
+  assert.deepEqual(lockCommand.slice(3), ["NX", "EX", "45"]);
+  const stored = JSON.parse(redis.data.get("cbx:v1:catalog:lock"));
+  assert.ok(stored.owner === "first" || stored.owner === "second");
 });
