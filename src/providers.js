@@ -198,7 +198,7 @@ export async function directProviderSlice({ client, tmdb, key, type = null, skip
   const sources = await Promise.all(kinds.map((kind) => liveProviderIds(tmdb, key, kind, region)));
   const batches = await Promise.all(kinds.map(async (kind, i) => {
     const source = sources[i];
-    if (!source) return { kind, hits: [], failed: false };
+    if (!source) return { kind, hits: [], failed: true };
     const body = await tmdb.get(`discover/${kind}`, {
       with_watch_providers: source.ids.join("|"),
       watch_region: source.region,
@@ -230,7 +230,7 @@ export async function directProviderSlice({ client, tmdb, key, type = null, skip
   }
   combined.sort((a, b) => b.date.localeCompare(a.date) || b.popularity - a.popularity);
   const out = combined.slice(0, DIRECT_CATALOG_PAGE_SIZE).map((x) => x.raw);
-  if (batches.some((x) => x.failed) || !out.length) out.provisional = true;
+  if (batches.some((x) => x.failed)) out.provisional = true;
   return out;
 }
 
@@ -334,6 +334,6 @@ export async function directNuvioSlice({ client, tmdb, id, type, genre = null, s
   if (filter.year) hits = hits.filter((h) => dateYear(h.release_date || h.first_air_date) === Number(filter.year));
   const matches = await bridgeTmdbHits(client, type, hits, DIRECT_CATALOG_PAGE_SIZE);
   const out = hits.map((hit) => liveRaw(matches.get(Number(hit.id)), hit, type)).filter(Boolean).slice(0, DIRECT_CATALOG_PAGE_SIZE);
-  if (!out.length) out.provisional = true;
+  // A successful TMDB response with no CinemaBox-linked titles is a valid empty shelf.
   return out;
 }
