@@ -3,7 +3,7 @@
 // cold store, Stremio's static addon example) serve many users for free.
 //
 // The addon runs here, inside GitHub Actions, against a copy of the
-// production D1 database (scripts/d1-snapshot.mjs). It builds:
+// shared Upstash Redis registry. It builds:
 //   public/catalog/{type}/{id}.json and .../skip=N.json
 //       every page of every section, served by Cloudflare Pages as plain
 //       files (free, unlimited, never counted in the Workers 100,000/day);
@@ -21,7 +21,7 @@
 //
 // Usage (Node 22+):
 //   node --experimental-sqlite scripts/build-library.mjs
-//   CBX_DB=.cache/d1.sqlite        D1 copy (scripts/d1-snapshot.mjs)
+//   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN shared registry credentials
 //   CBX_META_OUT=.cache/meta-site  where the GitHub Pages site is written
 //   CBX_META=0                     sections only (hourly runs)
 //   CBX_META_BUDGET_MB=900         size cap of the meta site (GitHub: 1 GB)
@@ -35,12 +35,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildManifest, createAddon } from "../src/addon.js";
 import { CACHE, PAGE_SIZE } from "../src/config.js";
-import { memoryStore } from "../src/store.js";
-import { openLocalD1 } from "./lib/local-d1.mjs";
+import { createStore } from "../src/store.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = path.join(ROOT, "public");
-const DB_FILE = path.resolve(process.env.CBX_DB || path.join(ROOT, ".cache", "d1.sqlite"));
 const META_ON = process.env.CBX_META !== "0";
 const INLINE_META = process.env.CBX_INLINE_META === "1";
 const META_OUT = INLINE_META ? PUBLIC : path.resolve(process.env.CBX_META_OUT || path.join(ROOT, ".cache", "meta-site"));
@@ -81,18 +79,20 @@ const ASSETS = {
   },
 };
 
-const d1 = await openLocalD1(DB_FILE);
 const env = {
-  CBX_IDS: d1,
   ASSETS,
   TMDB_API_KEY: process.env.TMDB_API_KEY || undefined,
   TMDB_ACCESS_TOKEN: process.env.TMDB_ACCESS_TOKEN || undefined,
   OMDB_API_KEY: process.env.OMDB_API_KEY || undefined,
 };
+const store = createStore(env);
+if (store.ready) await store.ready;
+if (!store.persistent) throw new Error("Shared Upstash Redis is unavailable; refusing to build a catalogue with unverified cbx_ IDs.");
 let addon = null;
-// Internal fan-out (/_cbx/...) stays in this process.
+// Internal fan-out (/_cbx/...) stays in this process; the same Redis registry
+// used by production preserves verified IMDb/TMDB ownership during the build.
 const selfFetch = (req) => addon.handle(req instanceof Request ? req : new Request(req), env, ctx);
-addon = createAddon({ selfFetch, store: memoryStore(), d1 });
+addon = createAddon({ selfFetch, store });
 
 async function get(pathname) {
   const res = await addon.handle(new Request(`${ORIGIN}${pathname}`, { headers: { Accept: "application/json", "User-Agent": UA } }), env, ctx);
@@ -188,7 +188,6 @@ await settle();
 // Never replace a known-good static catalog set with partial upstream data.
 if (report.partial.length || report.sections !== STATIC_CATALOGS.length || report.pages === 0) {
   fs.rmSync(tmpCatalog, { recursive: true, force: true });
-  d1.close();
   throw new Error(`Static catalog build incomplete (${report.sections}/${STATIC_CATALOGS.length} sections, ${report.pages} pages, ${report.partial.length} warnings); previous catalog files were preserved.`);
 }
 // Swap with rollback: a failed rename must not delete the last good catalog.
@@ -214,18 +213,9 @@ if (META_ON) {
   // of the sections first, then every CinemaBox title of the registry
   // (search results, library entries) under its public id and cbx_ alias.
   const ids = new Map([...seen.keys()].map((k) => [k, 1]));
-  try {
-    for (const r of d1.db.prepare("SELECT type, cbx, status, imdb, tmdb FROM titles").all()) {
-      const pub = r.status === "linked" && r.imdb ? r.imdb : r.status === "linked" && r.tmdb ? `tmdb:${r.tmdb}` : `cbx_${r.cbx}`;
-      if (!ids.has(`${r.type}/${pub}`)) ids.set(`${r.type}/${pub}`, 2);
-      if (!ids.has(`${r.type}/cbx_${r.cbx}`)) ids.set(`${r.type}/cbx_${r.cbx}`, 3);
-    }
-  } catch (e) {
-    console.warn(`registry ids skipped: ${e.message}`);
-  }
-  for (const row of d1.db.prepare("SELECT type, public_id FROM meta_store").all()) {
-    if (!ids.has(`${row.type}/${row.public_id}`)) ids.set(`${row.type}/${row.public_id}`, 2);
-  }
+  // Catalog ids already include each section title's verified public id.
+  // The Redis-backed registry remains the source of truth while meta pages
+  // are built through the addon's own resolver.
   // Sections first, aliases last: the size budget drops aliases first.
   const list = [...ids.entries()].sort((a, b) => a[1] - b[1]).map(([k]) => k).slice(0, META_LIMIT);
 
@@ -320,5 +310,4 @@ const redirects = INLINE_META
   : `# Title pages: GitHub Pages copy of the library (scripts/build-library.mjs).\n/meta/* ${META_BASE}/meta/:splat 302\n`;
 fs.writeFileSync(path.join(PUBLIC, "_redirects"), redirects);
 console.log(`Routes: ${routes.include.length} Worker rules; /meta -> ${INLINE_META ? "inline files" : META_BASE}`);
-d1.close();
 process.exit(0);
