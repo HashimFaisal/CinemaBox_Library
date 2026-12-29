@@ -2,8 +2,8 @@
 // Static library (3.48.0): the way large addons (Cinemeta, AIOMetadata's
 // cold store, Stremio's static addon example) serve many users for free.
 //
-// The addon runs here, inside GitHub Actions, against a copy of the
-// shared Upstash Redis registry. It builds:
+// The addon runs here, inside GitHub Actions, against the shared Upstash
+// Redis identity registry. It builds:
 //   public/catalog/{type}/{id}.json and .../skip=N.json
 //       every page of every section, uploaded to Bunny Storage and served by its CDN;
 //   <meta dir>/meta/{type}/{id}.json
@@ -41,7 +41,6 @@ const PUBLIC = path.join(ROOT, "public");
 const META_ON = process.env.CBX_META !== "0";
 const INLINE_META = process.env.CBX_INLINE_META === "1";
 const META_OUT = INLINE_META ? PUBLIC : path.resolve(process.env.CBX_META_OUT || path.join(ROOT, ".cache", "meta-site"));
-const META_BASE = (process.env.CBX_META_BASE || "https://hashimfaisal.github.io/CinemaBox_Library").replace(/\/+$/, "");
 const META_BUDGET = Number(process.env.CBX_META_BUDGET_MB || 900) * 1024 * 1024;
 const META_LIMIT = Number(process.env.CBX_META_LIMIT || 0) || Infinity;
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_CONCURRENCY || 8));
@@ -286,30 +285,4 @@ if (META_ON) {
   console.log(`Title pages: ${built} built, ${kept} kept, ${missing} not found, ${over} over budget, ${(bytes / 1048576).toFixed(1)} MB, ${Math.round((Date.now() - t1) / 1000)} s`);
 }
 
-// ---- routing -------------------------------------------------------------------
-
-// Only what cannot be prepared reaches the Worker. Everything else is a
-// static file (or the /meta redirect), free and unlimited.
-const routes = {
-  version: 1,
-  include: [
-    "/_cbx/*",
-    "/api/*",
-    "/configure",
-    "/health",
-    "/cfg_*",
-    "/catalog/*search=*",
-    "/catalog/*genre=*",
-    "/catalog/*similar=*",
-    "/catalog/*/cbx-my-*",
-    "/catalog/*/cbx-tl-*",
-  ],
-  exclude: [],
-};
-fs.writeFileSync(path.join(PUBLIC, "_routes.json"), `${JSON.stringify(routes, null, 2)}\n`);
-const redirects = INLINE_META
-  ? "# Title pages are files of this deployment (preview build).\n"
-  : `# Title pages: GitHub Pages copy of the library (scripts/build-library.mjs).\n/meta/* ${META_BASE}/meta/:splat 302\n`;
-fs.writeFileSync(path.join(PUBLIC, "_redirects"), redirects);
-console.log(`Routes: ${routes.include.length} Worker rules; /meta -> ${INLINE_META ? "inline files" : META_BASE}`);
 process.exit(0);
