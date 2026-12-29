@@ -1,7 +1,7 @@
 // Streaming-service rows (3.14.0, src/providers.js, scripts/build-providers.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearProviderCache, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
+import { clearProviderCache, directProviderSlice, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
 import { serviceHits } from "../scripts/build-providers.mjs";
 import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
 import { findCatalog } from "../src/catalogs.js";
@@ -78,6 +78,28 @@ test("catalogs: every streaming service on home and in Discover", () => {
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");
   assert.equal(findCatalog("series", "cbx-on-netflix-series").kind, "home");
   assert.equal(discoverOptions("cbx-browse-series-providers").length, 7);
+});
+
+test("live provider catalogs request only their declared media type", async () => {
+  const paths = [];
+  const tmdb = {
+    async get(path) {
+      paths.push(path);
+      if (path === "watch/providers/tv") return { results: [{ provider_id: 8, provider_name: "Netflix" }] };
+      if (path === "discover/tv") return { results: [{ id: 501, name: "Example Show", original_name: "Example Show", first_air_date: "2026-02-01", popularity: 90 }] };
+      return { results: [] };
+    },
+  };
+  const client = {
+    async search({ q, type }) {
+      return { results: [{ id: 77, type: "SERIES", title: q, year: 2026 }] };
+    },
+  };
+  const rows = await directProviderSlice({ client, tmdb, key: "netflix", type: "series" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].type, "SERIES");
+  assert.ok(paths.includes("discover/tv"));
+  assert.ok(!paths.includes("discover/movie"));
 });
 
 test("this week: the last 7 days up to today, series only", async () => {
