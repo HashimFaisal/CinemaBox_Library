@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createAddon, buildManifest, parseExtra } from "../src/addon.js";
 import { buildVideos, imageUrl, parseReleaseDate, toCatalogItem } from "../src/mappers.js";
-import { CACHE, CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
+import { CACHE, CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, INDEX, SUBREQUEST_BUDGET } from "../src/config.js";
 import { memoryStore } from "../src/store.js";
 import { epochLeft, indexPages } from "../src/catindex.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
@@ -691,6 +691,11 @@ test("card batches are cached and a failed batch only shortens the catalog cache
   // Catalog pages end with the hour of the index build: near the end of the
   // hour every catalog lifetime is shortened to the seconds left (epochLeft).
   assert.ok(Number.isFinite(age) && age >= 0 && age <= CACHE.catalog, `max-age ${age}`);
+  assert.equal(CACHE.catalog, 6 * 3600);
+  assert.equal(INDEX.epoch, 6 * 3600);
+  assert.match(res.headers.get("cache-control"), /stale-while-revalidate=3600/);
+  assert.match(res.headers.get("cache-control"), /stale-if-error=86400/);
+  assert.equal(res.headers.get("vercel-cdn-cache-control"), `public, max-age=${age}, stale-while-revalidate=3600, stale-if-error=86400`);
   assert.ok(invocations.some((i) => i.path.startsWith("/_cbx/cards/")));
   const batch = invocations.find((i) => i.path.startsWith("/_cbx/cards/"));
   const direct = await get(addon, batch.path);
@@ -705,6 +710,7 @@ test("card batches are cached and a failed batch only shortens the catalog cache
   assert.ok(partial.body.metas.length > 0);
   const partialAge = Number(/max-age=(\d+)/.exec(partial.res.headers.get("cache-control"))?.[1]);
   assert.ok(partialAge <= 120 && partialAge >= Math.min(120, epochLeft()) - 2, `partial max-age ${partialAge}`);
+  assert.equal(partial.res.headers.get("vercel-cdn-cache-control"), null, "partial pages must not enter the long-lived CDN cache");
 });
 
 test("titles CinemaBox reports as gone are not listed", async () => {
