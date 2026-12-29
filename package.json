@@ -4,13 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "for f in src/*.js scripts/*.mjs; do node --check \"$f\" || exit 1; done && node --check \"scripts/lib/local-d1.mjs\"",
+    "check": "for f in src/*.js scripts/*.mjs api/*.js; do node --check \"$f\" || exit 1; done",
     "test": "node scripts/run-tests.mjs",
     "audit:live": "node scripts/live-audit.mjs",
     "bench:search": "node scripts/search-benchmark.mjs",
     "smoke:live": "node scripts/live-smoke.mjs"
-  },
-  "devDependencies": {
-    "wrangler": "^4.0.0"
   }
 }
