@@ -16,7 +16,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CACHE, PAGE_SIZE } from "../src/config.js";
+import { CACHE, INDEX, PAGE_SIZE } from "../src/config.js";
+import { snapshotWaitMs } from "./lib/snapshot-window.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = path.join(ROOT, "public");
@@ -25,6 +26,16 @@ const MAX_PAGES = Number(process.env.CBX_MAX_PAGES || 600);
 const TRIES = 6;
 const ORIGIN = (process.env.CBX_ORIGIN || "https://cinemabox-library.vercel.app").replace(/\/+$/, "");
 const UA = "cinemabox-library-static-build";
+
+// The addon serves every page from one six-hour index epoch. Starting near an
+// epoch boundary can mix old and new pages, producing duplicates or short TTLs.
+// Wait for the next epoch before taking a snapshot when the current one is near
+// expiry; then every page belongs to the same stable index generation.
+const epochWaitMs = snapshotWaitMs(Date.now(), INDEX.epoch);
+if (epochWaitMs > 0) {
+  console.log(`Waiting ${Math.ceil(epochWaitMs / 1000)}s for the next stable catalogue epoch.`);
+  await new Promise((resolve) => setTimeout(resolve, epochWaitMs));
+}
 
 // ---- live production source --------------------------------------------------
 async function get(pathname) {
