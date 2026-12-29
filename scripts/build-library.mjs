@@ -80,6 +80,7 @@ const ASSETS = {
 
 const env = {
   ASSETS,
+  BUNNY_STATIC_BUILD: "1",
   KV_REST_API_URL: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || undefined,
   KV_REST_API_TOKEN: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || undefined,
   TMDB_API_KEY: process.env.TMDB_API_KEY || undefined,
