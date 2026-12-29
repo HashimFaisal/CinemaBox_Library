@@ -11,7 +11,7 @@
 //   publish(...)          -> records the verified link of a title (atomic)
 //
 // Backends:
-//   D1 (binding CBX_IDS, migrations/0001_identity_registry.sql)
+//   Legacy D1 adapter (tests only; Vercel production does not bind a D1 database)
 //     One transaction per publish (D1 batch). The published ids are derived on
 //     read from the title row and the ownership table, so a title can never
 //     publish an id it does not own, and an original that takes an id over
