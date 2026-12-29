@@ -1107,6 +1107,21 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
         // Stremio-style query string extras are accepted too.
         for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
+        // Complete, prebuilt default catalog pages are served directly by Bunny's
+        // CDN. Dynamic searches, genre filters, personal lists and configured
+        // manifests continue through the normal addon path.
+        const bunnyBase = String(env?.BUNNY_CDN_BASE || "https://cbxlibrarycdn.b-cdn.net").replace(/\\/+$/, "");
+        const staticCatalog = buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }).catalogs
+          .find((c) => c.type === type && c.id === id && !(c.extra || []).some((e) => e.isRequired)
+            && !/^cbx-(my|tl)-/.test(c.id));
+        const staticExtrasOnly = Object.keys(extra).every((k) => k === "skip");
+        const staticSkip = extra.skip === undefined ? 0 : Number(extra.skip);
+        if (bunnyBase && !configured && !hidingDefs.length && staticCatalog && staticExtrasOnly
+          && Number.isInteger(staticSkip) && staticSkip >= 0 && staticSkip % PAGE_SIZE === 0) {
+          const page = staticSkip ? `/skip=${staticSkip}` : "";
+          const target = `${bunnyBase}/catalog/${type}/${encodeURIComponent(id)}${page}.json`;
+          return new Response(null, { status: 302, headers: { ...CORS, Location: target, "Cache-Control": "public, max-age=300" } });
+        }
         // Exclusive sections (3.49.0, exclusive.js): Arabic, Turkish, Indian,
         // anime and cartoon titles stay out of the general rows.
         const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
