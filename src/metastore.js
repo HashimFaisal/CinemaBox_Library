@@ -190,8 +190,102 @@ export function joinMeta(core, parts) {
   return meta;
 }
 
+function createRedisMetaStore(store) {
+  const keyOf = (type, cbx) => `meta:v1:${type}:${Number(cbx)}`;
+  const idsKey = (type) => `meta:v1:ids:${type}`;
+  const validType = (type) => type === "movie" || type === "series";
+  return {
+    async get(type, cbx, now = Date.now(), later = null) {
+      if (!validType(type)) return null;
+      const record = await store.get(keyOf(type, cbx)).catch(() => null);
+      if (!record || !record.meta || keepUntil(record) <= now) {
+        if (record) await store.delete(keyOf(type, cbx)).catch(() => {});
+        return null;
+      }
+      if (later && now - (Number(record.readAt) || 0) > 86400e3) {
+        later(store.put(keyOf(type, cbx), { ...record, readAt: now }, Math.max(60, Math.ceil((keepUntil(record) - now) / 1000))));
+      }
+      return record;
+    },
+    async put(type, cbx, record) {
+      if (!validType(type) || !record?.meta || !Number.isInteger(Number(cbx)) || Number(cbx) <= 0) return false;
+      const ttl = Math.max(60, Math.ceil((keepUntil(record) - Date.now()) / 1000));
+      try {
+        await store.put(keyOf(type, cbx), { ...record, readAt: Date.now() }, ttl);
+        if (typeof store.addToSet === "function") await store.addToSet(idsKey(type), Number(cbx));
+        return true;
+      } catch { return false; }
+    },
+    async needs(type, ids, now = Date.now(), version = null) {
+      if (!validType(type)) return [];
+      const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+      const records = await Promise.all(list.map((id) => store.get(keyOf(type, id)).catch(() => null)));
+      const out = [];
+      list.forEach((cbx, i) => {
+        const record = records[i];
+        if (!record || keepUntil(record) <= now) out.push({ cbx, why: "missing" });
+        else if (freshUntil(record) <= now) out.push({ cbx, why: "stale" });
+        else if (version && String(record.v) !== String(version)) out.push({ cbx, why: "version" });
+      });
+      return out;
+    },
+    async drop(type, cbx) {
+      if (validType(type)) await store.delete(keyOf(type, cbx)).catch(() => {});
+    },
+    async upkeep(now = Date.now(), maxBytes = META_STORE.maxBytes) {
+      let bytes = 0, expired = 0, evicted = 0;
+      const rows = [];
+      for (const type of ["movie", "series"]) {
+        const ids = typeof store.getSet === "function" ? await store.getSet(idsKey(type)) : [];
+        for (const raw of ids) {
+          const cbx = Number(raw);
+          if (!Number.isInteger(cbx) || cbx <= 0) continue;
+          const key = keyOf(type, cbx);
+          const record = await store.get(key).catch(() => null);
+          if (!record || keepUntil(record) <= now) {
+            await store.delete(key).catch(() => {});
+            expired++;
+            continue;
+          }
+          const size = JSON.stringify(record).length;
+          bytes += size;
+          rows.push({ type, cbx, key, size, readAt: Number(record.readAt) || Number(record.at) || 0 });
+        }
+      }
+      const target = Math.floor(maxBytes * META_STORE.evictTo);
+      rows.sort((a, b) => a.readAt - b.readAt);
+      while (bytes > maxBytes && rows.length) {
+        const row = rows.shift();
+        await store.delete(row.key).catch(() => {});
+        bytes -= row.size;
+        evicted++;
+        if (bytes <= target) break;
+      }
+      return { expired, evicted, bytes, maxBytes };
+    },
+    async status() {
+      const out = {};
+      for (const type of ["movie", "series"]) {
+        const ids = typeof store.getSet === "function" ? await store.getSet(idsKey(type)) : [];
+        const t = out[type] = { stored: 0, complete: 0, fresh: 0, bytes: 0, tiers: {} };
+        for (const raw of ids) {
+          const record = await store.get(keyOf(type, raw)).catch(() => null);
+          if (!record || keepUntil(record) <= Date.now()) continue;
+          t.stored++;
+          if (record.complete) t.complete++;
+          if (freshUntil(record) > Date.now()) t.fresh++;
+          t.bytes += JSON.stringify(record).length;
+          const tier = String(record.tier || "hot");
+          t.tiers[tier] = (t.tiers[tier] || 0) + 1;
+        }
+      }
+      return out;
+    },
+  };
+}
+
 export function createMetaStore(db) {
-  if (!db || typeof db.prepare !== "function") return null;
+  // Shared Upstash Redis is the production cold store; D1 remains only as a legacy test adapter.\n  if (db && typeof db.get === "function" && typeof db.put === "function") return createRedisMetaStore(db);\n  if (!db || typeof db.prepare !== "function") return null;
   const unpackParts = async (rows) => {
     const parts = {};
     for (const r of rows || []) {
