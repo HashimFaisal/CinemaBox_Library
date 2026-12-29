@@ -1,6 +1,0 @@
-name = "cinemabox-library"
-compatibility_date = "2026-11-28"
-pages_build_output_dir = "./public"
-# Build and deploy from GitHub Actions. No Cloudflare storage bindings:
-# no D1, R2, or KV. Runtime uses its non-persistent fallback paths.
-compatibility_flags = ["global_fetch_strictly_public"]
