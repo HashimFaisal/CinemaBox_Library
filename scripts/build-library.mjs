@@ -11,22 +11,11 @@
 //       Pages (free; Cloudflare Pages Free stops at 20,000 files and the
 //       library has ~41,000 titles). /meta/* on Cloudflare redirects there
 //       (public/_redirects), without the Worker.
-// Only requests that cannot be prepared stay on the addon runtime: search, genre
-// filters, "similar", personal rows (My List, TMDB lists), configured cfg_
-// addresses and the internal /_cbx and /api endpoints (public/_routes.json).
-//
-// Nothing here sends a request to the deployed addon: CinemaBox and TMDB are
-// read directly, like the Worker does.
+// Only the complete, default catalog pages are snapshotted; dynamic filters
+// and configured rows remain on the live addon.
 //
 // Usage (Node 22+):
 //   node scripts/build-library.mjs
-//   CBX_META_OUT=.cache/meta-site  where the GitHub Pages site is written
-//   CBX_META=0                     sections only (hourly runs)
-//   CBX_META_BUDGET_MB=900         size cap of the meta site (GitHub: 1 GB)
-//   CBX_META_LIMIT=N               at most N titles (tests, previews)
-//   CBX_META_BASE=https://...      where /meta/* redirects to
-//   CBX_INLINE_META=1              write the meta files into public/ instead
-//                                  (preview deployments, with CBX_META_LIMIT)
 //   CBX_CONCURRENCY=8
 import fs from "node:fs";
 import path from "node:path";
@@ -35,11 +24,6 @@ import { CACHE, PAGE_SIZE } from "../src/config.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = path.join(ROOT, "public");
-const META_ON = process.env.CBX_META !== "0";
-const INLINE_META = process.env.CBX_INLINE_META === "1";
-const META_OUT = INLINE_META ? PUBLIC : path.resolve(process.env.CBX_META_OUT || path.join(ROOT, ".cache", "meta-site"));
-const META_BUDGET = Number(process.env.CBX_META_BUDGET_MB || 900) * 1024 * 1024;
-const META_LIMIT = Number(process.env.CBX_META_LIMIT || 0) || Infinity;
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_CONCURRENCY || 8));
 const MAX_PAGES = Number(process.env.CBX_MAX_PAGES || 600);
 const TRIES = 4;
@@ -162,83 +146,5 @@ try {
 writeJson(path.join(PUBLIC, "manifest.json"), manifest);
 console.log(`Sections: ${report.sections}/${STATIC_CATALOGS.length}, ${report.pages} pages, ${seen.size} titles, ${Math.round((Date.now() - t0) / 1000)} s`);
 if (report.partial.length) console.log(`  cut short: ${report.partial.slice(0, 30).join("; ")}${report.partial.length > 30 ? " ..." : ""}`);
-
-// ---- title pages ---------------------------------------------------------------
-
-if (META_ON) {
-  const t1 = Date.now();
-  // Every title of the library, under the id the app knows it by: the ids
-  // of the sections first, then every CinemaBox title of the registry
-  // (search results, library entries) under its public id and cbx_ alias.
-  const ids = new Map([...seen.keys()].map((k) => [k, 1]));
-  // Catalog ids already include each section title's verified public id.
-  // The Redis-backed registry remains the source of truth while meta pages
-  // are built through the addon's own resolver.
-  // Sections first, aliases last: the size budget drops aliases first.
-  const list = [...ids.entries()].sort((a, b) => a[1] - b[1]).map(([k]) => k).slice(0, META_LIMIT);
-
-  const metaRoot = path.join(META_OUT, "meta");
-  const stampFile = path.join(META_OUT, "meta-index.json");
-  let stamps = {};
-  try {
-    stamps = JSON.parse(fs.readFileSync(stampFile, "utf8"));
-  } catch {}
-  const now = Date.now();
-  let built = 0, kept = 0, missing = 0, bytes = 0, over = 0;
-  const keep = new Set();
-  await pool(list, async (key) => {
-    const slash = key.indexOf("/");
-    const type = key.slice(0, slash);
-    const id = key.slice(slash + 1);
-    const name = `${encodeURIComponent(id)}.json`;
-    const file = path.join(metaRoot, type, name);
-    const st = stamps[key];
-    if (st && st.until > now && fs.existsSync(file)) {
-      if (bytes + st.bytes > META_BUDGET) { over++; return; }
-      bytes += st.bytes;
-      keep.add(key);
-      kept++;
-      return;
-    }
-    const got = await get(`/meta/${type}/${encodeURIComponent(id)}.json`);
-    const meta = got.body?.meta;
-    if (got.status !== 200 || !meta || typeof meta.name !== "string" || !meta.name) {
-      missing++;
-      // Keep an older good page when an upstream title lookup temporarily fails.
-      if (fs.existsSync(file) || fs.existsSync(path.join(metaRoot, type, `${id}.json`))) keep.add(key);
-      return;
-    }
-    const text = JSON.stringify(got.body);
-    const size = Buffer.byteLength(text);
-    if (bytes + size > META_BUDGET) { over++; return; }
-    writeJson(file, got.body);
-    // ids with ":" (tmdb:N): also the decoded file name, whichever the host looks up.
-    if (name !== `${id}.json`) writeJson(path.join(metaRoot, type, `${id}.json`), got.body);
-    bytes += size;
-    // Rebuilt when the Worker's own copy would expire (at least 6 hours,
-    // an incomplete page again on the next run).
-    const ttl = got.ttl >= CACHE.meta ? Math.max(6 * 3600, got.ttl) : 0;
-    stamps[key] = { until: now + ttl * 1000, bytes: size };
-    keep.add(key);
-    built++;
-    if ((built + kept) % 2000 === 0) console.log(`  title pages: ${built} built, ${kept} kept of ${list.length}`);
-  });
-    // Titles no longer in the library: their files go.
-  for (const key of Object.keys(stamps)) {
-    if (keep.has(key)) continue;
-    const slash = key.indexOf("/");
-    const type = key.slice(0, slash);
-    const id = key.slice(slash + 1);
-    fs.rmSync(path.join(metaRoot, type, `${encodeURIComponent(id)}.json`), { force: true });
-    fs.rmSync(path.join(metaRoot, type, `${id}.json`), { force: true });
-    delete stamps[key];
-  }
-  if (!INLINE_META) {
-    writeJson(stampFile, stamps);
-    fs.writeFileSync(path.join(META_OUT, ".nojekyll"), "");
-    fs.writeFileSync(path.join(META_OUT, "index.html"), `<!doctype html><meta charset="utf-8"><title>CinemaBox Library</title><a href="${ORIGIN}/">CinemaBox Library</a>\n`);
-  }
-  console.log(`Title pages: ${built} built, ${kept} kept, ${missing} not found, ${over} over budget, ${(bytes / 1048576).toFixed(1)} MB, ${Math.round((Date.now() - t1) / 1000)} s`);
-}
 
 process.exit(0);
