@@ -32,7 +32,7 @@ import { cinemetaRating } from "./imdbrating.js";
 import { resolvePerson } from "./people.js";
 import { createTmdb, TmdbError, tmdbCredentials } from "./tmdb.js";
 import { episodesBatch, knownSeasons, nextSyncBatch, probeDirection, reportSeasons } from "./seasons.js";
-import { memoryStore, storeParts } from "./store.js";
+import { createStore, storeParts } from "./store.js";
 
 import { freshUntil, keepUntil, META_STORE, metaRecord, retarget } from "./metastore.js";
 
@@ -485,9 +485,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     const background = (promise) => {
       if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve(promise).catch(() => {}));
     };
-    // Direct API mode: no database or external object/key-value storage.
-    // Only this runtime's disposable memory may be reused while it remains warm.
-    const baseStore = fallbackStore || (memory ||= memoryStore());
+    // Direct API mode: shared durable Upstash KV when configured, with a small
+    // per-runtime front cache. Local/test execution falls back to memory only.
+    const baseStore = fallbackStore || (memory ||= createStore({ env, fetchImpl: extFetch }));
     const directCatalog = !fallbackStore;
     const registry = createRegistry({ store: baseStore });
     const store = baseStore;
@@ -571,7 +571,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       const flow = {
         edgeGet: (type, id) => edge.get(metaKeepKey(type, id)).catch(() => null),
         edgePut: (type, id, record, cbx) => edge.put(metaKeepKey(type, id), { ...record, cbx }, META_STORE.edge).catch(() => {}),
-        storeGet: async () => null,
+        storeGet: async (type, showId) => edge.get(metaKeepKey(type, `${ID_PREFIX}${showId}`)).catch(() => null),
         // A stored series page without a playable episode is not answered once
         // it is due for a refresh: it is built again now (3.34.0), so a series
         // listed before its episodes were uploaded does not stay empty.
@@ -614,6 +614,9 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           }
           const record = metaRecord({ type, meta, publicId: id, version: metaVersion(type), sources: metaSources, complete, hints });
           await flow.edgePut(type, id, record, showId);
+          // Canonical CinemaBox id is the shared key across cbx/IMDb/TMDB
+          // requests, so one user's build is reusable by every other id.
+          await edge.put(metaKeepKey(type, `${ID_PREFIX}${showId}`), { ...record, publicId: `${ID_PREFIX}${showId}`, cbx: showId }, Math.max(60, Math.ceil((record.keep - Date.now()) / 1000))).catch(() => {});
           return record;
         },
         async answer(type, id, parsed, record, cbx) {
