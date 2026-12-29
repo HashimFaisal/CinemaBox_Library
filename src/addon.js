@@ -755,10 +755,10 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // Without a persistent store, home/list catalogs must query CinemaBox
     // directly. Building an id-only index in per-isolate memory discards the
     // titles/images from search results and forces one details request per id.
-    const directCatalog = !fallbackStore && !baseStore.persistent && !d1;
+    const directCatalog = !fallbackStore && !d1;
     const registry = createRegistry({ d1, store: baseStore });
     const store = recordStore(baseStore, d1);
-    const cardStore = d1 ? createCardStore(d1) : baseStore.persistent ? createCardStore(baseStore) : null;
+    const cardStore = d1 ? createCardStore(d1) : null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Max-Age": "86400" } });
     if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method_not_allowed" }, 405);
 
