@@ -53,3 +53,13 @@ test("createStore selects durable Redis only when both Upstash variables exist",
   assert.equal(local.kind, "memory");
   assert.equal(memoryStore().kind, "memory");
 });
+
+
+test("createStore recognizes Vercel Marketplace KV_REST_API variables", () => {
+  const redis = fakeRedis();
+  const store = createStore({
+    env: { KV_REST_API_URL: "https://redis.example.test", KV_REST_API_TOKEN: "test-token" },
+    fetchImpl: redis.fetchImpl,
+  });
+  assert.equal(store.kind, "upstash-redis");
+});
