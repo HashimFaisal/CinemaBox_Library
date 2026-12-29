@@ -10,6 +10,8 @@ function redisStore(env) {
   if (!url || !token) return null;
 
   const local = new Map();
+  const fallback = memoryStore();
+  let healthy = false;
   async function command(parts) {
     const response = await fetch(url, {
       method: "POST",
@@ -21,13 +23,11 @@ function redisStore(env) {
     if (payload?.error) throw new Error(String(payload.error));
     return payload?.result;
   }
+  const ready = command(["PING"]).then((value) => { healthy = value === "PONG"; return healthy; }).catch(() => { healthy = false; return false; });
   const cacheGet = (key) => {
     const entry = local.get(key);
     if (!entry) return undefined;
-    if (entry.expiresAt <= Date.now()) {
-      local.delete(key);
-      return undefined;
-    }
+    if (entry.expiresAt <= Date.now()) { local.delete(key); return undefined; }
     return entry.value;
   };
   const cachePut = (key, value, ttl) => {
@@ -37,11 +37,15 @@ function redisStore(env) {
     if (value == null) return null;
     try { return JSON.parse(value); } catch { return null; }
   };
+  const failed = () => { healthy = false; local.clear(); };
 
   return {
-    kind: "redis",
-    persistent: true,
+    ready,
+    get kind() { return healthy ? "redis" : "memory"; },
+    get persistent() { return healthy; },
     async get(key) {
+      await ready;
+      if (!healthy) return fallback.get(key);
       const cached = cacheGet(key);
       if (cached !== undefined) return cached;
       try {
@@ -49,42 +53,63 @@ function redisStore(env) {
         if (value !== null) cachePut(key, value);
         return value;
       } catch {
-        return null;
+        failed();
+        return fallback.get(key);
       }
     },
     async put(key, value, ttl) {
-      const serialized = JSON.stringify(value);
+      await ready;
+      if (!healthy) return fallback.put(key, value, ttl);
       try {
-        const args = ["SET", String(key), serialized];
+        const args = ["SET", String(key), JSON.stringify(value)];
         if (Number(ttl) > 0) args.push("EX", String(Math.max(1, Math.floor(ttl))));
         await command(args);
         cachePut(key, value, ttl);
+        return true;
       } catch {
-        // Keep the request path available if Redis is temporarily unavailable.
-        local.delete(key);
+        failed();
+        await fallback.put(key, value, ttl);
+        return false;
       }
     },
     async delete(key) {
+      await ready;
       local.delete(key);
-      try { await command(["DEL", String(key)]); } catch {}
+      if (!healthy) return fallback.delete(key);
+      try { await command(["DEL", String(key)]); return true; }
+      catch { failed(); return fallback.delete(key); }
     },
     async addToSet(key, value) {
-      try { await command(["SADD", String(key), String(value)]); return true; } catch { return false; }
+      await ready;
+      if (!healthy) return fallback.addToSet(key, value);
+      try { await command(["SADD", String(key), String(value)]); return true; }
+      catch { failed(); return fallback.addToSet(key, value); }
     },
     async getSet(key) {
+      await ready;
+      if (!healthy) return fallback.getSet(key);
       try {
         const values = await command(["SMEMBERS", String(key)]);
         return Array.isArray(values) ? values : [];
-      } catch { return []; }
+      } catch { failed(); return fallback.getSet(key); }
+    },
+    async removeFromSet(key, value) {
+      await ready;
+      if (!healthy) return fallback.removeFromSet(key, value);
+      try { await command(["SREM", String(key), String(value)]); return true; }
+      catch { failed(); return fallback.removeFromSet(key, value); }
     },
     async putIfAbsent(key, value, ttl = 30) {
+      await ready;
+      if (!healthy) return fallback.putIfAbsent(key, value, ttl);
       try {
         const result = await command(["SET", String(key), JSON.stringify(value), "NX", "EX", String(Math.max(1, Math.floor(ttl)))]);
         if (result !== "OK") return false;
         cachePut(key, value, ttl);
         return true;
       } catch {
-        return false;
+        failed();
+        return fallback.putIfAbsent(key, value, ttl);
       }
     },
   };
