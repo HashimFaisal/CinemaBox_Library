@@ -1,4 +1,4 @@
-// Global meta store (migrations/0006_meta_store.sql), 3.8.0.
+// Global metadata store (3.8.0). Upstash Redis is the production shared store; the D1 adapter below exists only for legacy unit tests.
 //
 // Why: building a title page asks CinemaBox for its details (3 to 10 seconds
 // each), and for a series its seasons and episodes too. AIOMetadata answers
