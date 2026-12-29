@@ -1105,8 +1105,26 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       if (resource === "catalog" && (rest.length === 1 || rest.length === 2)) {
         const id = safeDecode(rest.length === 1 ? stripJson(rest[0]) : rest[0]);
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
+        // The scheduled snapshot builder must read the live addon, not loop
+        // back to the previous Bunny snapshot after production routing is enabled.
+        const liveSnapshot = url.searchParams.get("__cbx_live") === "1";
         // Stremio-style query string extras are accepted too.
-        for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
+        for (const [k, v] of url.searchParams) if (k !== "__cbx_live" && !(k in extra)) extra[k] = v;
+        // Complete, prebuilt default catalog pages are served directly by Bunny's
+        // CDN. Dynamic searches, genre filters, personal lists and configured
+        // manifests continue through the normal addon path.
+        const bunnyBase = String(env?.VERCEL === "1" && env?.VERCEL_ENV === "production" && env?.BUNNY_STATIC_ENABLED === "1" && !env?.BUNNY_STATIC_BUILD ? (env?.BUNNY_CDN_BASE || "https://cbxlibrarycdn.b-cdn.net") : "").replace(/\/+$/, "");
+        const staticCatalog = buildManifest(url.origin, { imdb: Boolean(sources.tmdb), config }).catalogs
+          .find((c) => c.type === type && c.id === id && !(c.extra || []).some((e) => e.isRequired)
+            && !/^cbx-(my|tl)-/.test(c.id));
+        const staticExtrasOnly = Object.keys(extra).every((k) => k === "skip");
+        const staticSkip = extra.skip === undefined ? 0 : Number(extra.skip);
+        if (bunnyBase && !liveSnapshot && !configured && !hidingDefs.length && staticCatalog && staticExtrasOnly
+          && Number.isInteger(staticSkip) && staticSkip >= 0 && staticSkip % PAGE_SIZE === 0) {
+          const page = staticSkip ? `/skip=${staticSkip}` : "";
+          const target = `${bunnyBase}/catalog/${type}/${encodeURIComponent(id)}${page}.json`;
+          return new Response(null, { status: 302, headers: { ...CORS, Location: target, "Cache-Control": "public, max-age=300" } });
+        }
         // Exclusive sections (3.49.0, exclusive.js): Arabic, Turkish, Indian,
         // anime and cartoon titles stay out of the general rows.
         const exclusive = exclusiveApplies(findCatalog(type, id), extra) ? await exclusiveTitles().catch(() => null) : null;
