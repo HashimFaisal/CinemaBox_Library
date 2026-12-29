@@ -90,7 +90,7 @@ const STATIC_CATALOGS = manifest.catalogs.filter((c) =>
 const paged = (c) => (c.extra || []).some((e) => e.name === "skip");
 
 async function pageOf(c, skip) {
-  const p = skip ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/skip=${skip}.json` : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`;
+  const p = (skip ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/skip=${skip}.json` : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`) + "?__cbx_live=1";
   let got = null;
   for (let i = 0; i < TRIES; i++) {
     got = await get(p);
