@@ -54,6 +54,9 @@ test("rows: pages read from the static data, each item with its own type", async
   const first = await providerSlice({ key: "netflix" }, 0);
   assert.equal(first[0].type, "MOVIE");
   assert.equal(first[1].type, "SERIES");
+  const seriesOnly = await providerSlice({ key: "netflix", type: "series" }, 0);
+  assert.equal(seriesOnly.length, 15);
+  assert.ok(seriesOnly.every((r) => r.type === "SERIES"));
   const later = await providerSlice({ key: "netflix" }, 25);
   assert.deepEqual(later.map((r) => r.id), [26, 27, 28, 29, 30]);
   assert.equal(reads, 1);
@@ -67,10 +70,14 @@ test("rows: pages read from the static data, each item with its own type", async
 });
 
 test("catalogs: every streaming service on home and in Discover", () => {
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").filter((c) => !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider" && c.type === "movie" && !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider" && c.type === "series" && !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.ok(HOME_CATALOGS.some((c) => c.id === "popular-series" && c.type === "series"));
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");
+  assert.equal(findCatalog("series", "cbx-on-netflix-series").kind, "home");
+  assert.equal(discoverOptions("cbx-browse-series-providers").length, 7);
 });
 
 test("this week: the last 7 days up to today, series only", async () => {
