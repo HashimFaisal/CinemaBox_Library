@@ -76,3 +76,29 @@ test("registry status reports the configured shared backend accurately", async (
     persistent: false,
   });
 });
+
+
+test("verified season lists persist across independent Redis instances without TTL", async () => {
+  const { reportSeasons, knownSeasons } = await import("../src/seasons.js");
+  const redis = fakeRedis();
+  const options = { env: { KV_REST_API_URL: "https://redis.example.test", KV_REST_API_TOKEN: "test-token" }, fetchImpl: redis.fetchImpl };
+  const firstInstance = createStore(options);
+  const secondInstance = createStore(options);
+  const client = {
+    remaining: () => 20,
+    async detailsSeason(showId, seasonId) {
+      const number = seasonId === 701 ? 1 : 2;
+      return { post_info: { id: showId, current_season_id: seasonId, season_number: number, image: "" } };
+    },
+  };
+
+  const result = await reportSeasons(client, firstInstance, 77, [701, 702]);
+  assert.equal(result.complete, true);
+  const known = await knownSeasons(secondInstance, 77);
+  assert.deepEqual(known.ids.sort((a, b) => a - b), [701, 702]);
+  assert.equal(known.reported, true);
+
+  const saved = redis.commands.find((command) => command[0] === "SET" && command[1] === "cbx:v1:seasons2:77");
+  assert.ok(saved, "season ledger record should be written to shared Redis");
+  assert.equal(saved.length, 3, "verified season ledger must not receive a Redis expiry");
+});
