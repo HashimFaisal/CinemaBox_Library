@@ -8,7 +8,7 @@ const ROOT = process.cwd();
 const PUBLIC = path.join(ROOT, "public");
 const ZONE = process.env.BUNNY_STORAGE_ZONE || "cbxlibrarycdn";
 const PASSWORD = process.env.BUNNY_STORAGE_PASSWORD;
-const ENDPOINT = (process.env.BUNNY_STORAGE_ENDPOINT || "https://storage.bunnycdn.com").replace(/\\/+$/, "");
+const ENDPOINT = (process.env.BUNNY_STORAGE_ENDPOINT || "https://storage.bunnycdn.com").replace(/\/+$/, "");
 if (!PASSWORD) throw new Error("BUNNY_STORAGE_PASSWORD is required.");
 const catalog = path.join(PUBLIC, "catalog");
 if (!fs.existsSync(catalog) || !fs.statSync(catalog).isDirectory()) throw new Error("public/catalog is missing; refusing an empty upload.");
