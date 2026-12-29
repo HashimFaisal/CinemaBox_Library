@@ -43,11 +43,7 @@ jobs:
         run: test -s public/ex/exclusive.json || { echo "Exclusive-section data is missing; refusing to publish an incomplete catalogue."; exit 1; }
       - name: Build static catalogue using the shared Redis identity registry
         env:
-          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL || secrets.UPSTASH_REDIS_REST_URL }}
-          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN || secrets.UPSTASH_REDIS_REST_TOKEN }}
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
-          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          CBX_ORIGIN: https://cinemabox-library.vercel.app
           CBX_META: "0"
           CBX_CONCURRENCY: "6"
         run: node scripts/build-library.mjs
@@ -56,3 +52,23 @@ jobs:
           BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
           BUNNY_STORAGE_ZONE: cbxlibrarycdn
         run: node scripts/upload-bunny-library.mjs
+      - name: Verify the Bunny CDN serves real catalogue data
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const manifest = JSON.parse(fs.readFileSync("public/manifest.json", "utf8"));
+          const rows = manifest.catalogs.filter(c => !(c.extra || []).some(e => e.isRequired) && !/^cbx-(my|tl)-/.test(c.id));
+          let verified = false;
+          for (const c of rows.slice(0, 12)) {
+            const url = "https://cbxlibrarycdn.b-cdn.net/catalog/" + c.type + "/" + encodeURIComponent(c.id) + ".json";
+            const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+            if (!response.ok) continue;
+            const body = await response.json().catch(() => null);
+            if (Array.isArray(body?.metas) && body.metas.length) {
+              console.log("Bunny CDN verified: " + c.id + " (" + body.metas.length + " cards)");
+              verified = true;
+              break;
+            }
+          }
+          if (!verified) throw new Error("Bunny CDN did not return a non-empty catalogue page.");
+          NODE
