@@ -2,6 +2,11 @@ name: Build and publish Bunny static library
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/bunny-static-library.yml"
+      - "scripts/build-library.mjs"
   schedule:
     # 03:00 Baghdad time (UTC+3)
     - cron: "0 0 * * *"
