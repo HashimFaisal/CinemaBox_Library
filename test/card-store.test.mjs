@@ -98,3 +98,16 @@ test("manifest: every paged catalog declares its page size", () => {
   const worldPage = (id) => id.startsWith("cbx-world-") || id === "cbx-browse-movies-world" || id === "cbx-browse-series-world";
   for (const c of paged) assert.equal(c.pageSize, worldPage(c.id) ? 50 : liveBridge(c.id) ? 20 : PAGE_SIZE, c.id);
 });
+
+test("shared store card cache persists cards and refreshes stale entries", async () => {
+  const store = memoryStore();
+  const cards = createCardStore(store);
+  assert.equal(await cards.putMany({ 701: { title: "Shared card", year: 2024 }, 702: { gone: true } }), 2);
+  const got = await createCardStore(store).getMany([701, 702, 703]);
+  assert.deepEqual(got.get(701).card, { title: "Shared card", year: 2024 });
+  assert.equal(got.get(701).fresh, true);
+  assert.equal(got.get(702).card.gone, true);
+  assert.equal(got.has(703), false);
+  await store.put("card:v1:701", { card: { title: "Shared card", year: 2024 }, at: Math.floor(Date.now() / 1000) - CARD_STORE.freshS - 10 });
+  assert.equal((await cards.getMany([701])).get(701).fresh, false);
+});
