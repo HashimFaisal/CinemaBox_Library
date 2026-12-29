@@ -1109,7 +1109,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         // back to the previous Bunny snapshot after production routing is enabled.
         const liveSnapshot = url.searchParams.get("__cbx_live") === "1";
         // Stremio-style query string extras are accepted too.
-        for (const [k, v] of url.searchParams) if (k !== "__cbx_live" && !(k in extra)) extra[k] = v;
+        for (const [k, v] of url.searchParams) if (k !== "__cbx_live" && k !== "__cbx_nonce" && !(k in extra)) extra[k] = v;
         // Complete, prebuilt default catalog pages are served directly by Bunny's
         // CDN. Dynamic searches, genre filters, personal lists and configured
         // manifests continue through the normal addon path.
