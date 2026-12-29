@@ -1,4 +1,4 @@
-// Global copy of the catalog indexes in D1 (migrations/0005_catalog_index.sql).
+// Global catalog-index snapshots. Upstash Redis is the production shared store; D1 remains only for legacy tests.
 //
 // The edge cache is per data center: without this copy, the first visit of a
 // row in a data center that never built its index waited for a full build
@@ -6,7 +6,7 @@
 // INDEX.globalRefresh per list, D1 write allowance), and a data center that
 // has no index reads this copy instead of building one.
 //
-// store.indexDb (records.js recordStore) is the D1 database; without it
+// store.indexDb is supplied only by legacy D1 tests; without a persistent Upstash store
 // (tests without D1, KV-only deployments) every function is a no-op.
 
 import { INDEX } from "./config.js";
