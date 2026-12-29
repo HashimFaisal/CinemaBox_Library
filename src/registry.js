@@ -1,7 +1,6 @@
-// In-memory identity registry for direct CinemaBox API mode.
-// Universal IDs are verified by the enrichment/linking pipeline and cached
-// only for the lifetime of the current serverless runtime. No database or
-// external key-value service is used.
+// Identity registry backed by the configured shared store.
+// Universal IDs are verified by the enrichment/linking pipeline and stored
+// in Upstash Redis when configured; otherwise they remain per-runtime only.
 
 import { ENRICH } from "./config.js";
 import { claimXref, linkKey, rankOf, tmdbKind } from "./ids.js";
@@ -113,7 +112,8 @@ export function storeRegistry(store) {
       await Promise.all(entries.map(([tt, value]) => store.put(posterKey(tt), value, ttl(value.ok)).catch(() => {})));
     },
     async status() {
-      return { backend: "store", persistent: false };
+      const persistent = store?.kind === "upstash-redis";
+      return { backend: persistent ? "upstash-redis" : "memory", persistent };
     },
   };
   return reg;
