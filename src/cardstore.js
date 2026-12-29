@@ -1,4 +1,4 @@
-// Card store (migrations/0009_card_store.sql), 3.38.0.
+// Shared catalog-card store (3.38.0). Upstash Redis is used in production; D1 is retained only for tests.
 //
 // The global, permanent copy of the catalog cards (cards.js cardFromDetails).
 // A card read once from CinemaBox is answered from here by every data center;
@@ -20,6 +20,31 @@ const SAVE_SQL =
   "ON CONFLICT (cbx) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at";
 
 export function createCardStore(db) {
+  // Redis-backed card records are shared by every Vercel instance. The card
+  // payload is permanent; freshness only controls stale-while-revalidate.
+  if (db && typeof db.get === "function" && typeof db.put === "function") {
+    return {
+      async getMany(ids) {
+        const list = [...new Set((ids || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+        const out = new Map();
+        const t = now();
+        await Promise.all(list.map(async (id) => {
+          const kept = await db.get(`card:v1:${id}`).catch(() => null);
+          if (!kept?.card || typeof kept.card !== "object") return;
+          const at = Number(kept.at) || 0;
+          const ttl = kept.card.gone ? CARD_STORE.goneFreshS : CARD_STORE.freshS;
+          out.set(id, { card: kept.card, at, fresh: t - at < ttl });
+        }));
+        return out;
+      },
+      async putMany(cards) {
+        const t = now();
+        const rows = Object.entries(cards || {}).filter(([id, card]) => Number(id) > 0 && card && typeof card === "object");
+        await Promise.all(rows.map(([id, card]) => db.put(`card:v1:${Number(id)}`, { card, at: t })));
+        return rows.length;
+      },
+    };
+  }
   if (!db || typeof db.prepare !== "function") return null;
   return {
     // Map(id -> { card, at, fresh })
