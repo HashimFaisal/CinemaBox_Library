@@ -165,7 +165,7 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
       const seasons = mergeSeasons([listed, stored?.seasons]);
       await store.put(key, { ...stored, seasons, reported: Boolean(stored?.reported), source: "listed", at: Date.now() });
     }
-    return { seasons: listed, cast: [], complete: true, source: "listed", confirmed: true };
+    return { seasons: listed.length ? seasons : listed, cast: [], complete: true, source: "listed", confirmed: true };
   }
 
   const key = seasonsKey(showId);
