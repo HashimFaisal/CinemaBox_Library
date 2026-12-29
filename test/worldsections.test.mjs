@@ -72,3 +72,34 @@ test("direct world shelves request enough upstream results for Nuvio's 50-card p
   assert.ok(calls.every((params) => params.page === 1));
   assert.ok(calls.every((params) => params.sort === "release_date"));
 });
+
+test("direct world shelves classify new titles from details when CinemaBox genre search omits them", async () => {
+  const def = HOME_CATALOGS.find((row) => row.id === "cbx-world-movie-action");
+  const items = [
+    { id: 43773, type: "MOVIE", title: "Revenge", year: 2026 },
+    { id: 43764, type: "MOVIE", title: "After the Silence", year: 2026 },
+    { id: 43728, type: "MOVIE", title: "Crappy Birthday to You", year: 2026 },
+    { id: 43574, type: "MOVIE", title: "How to Rob a Bank", year: 2026 },
+  ];
+  const calls = [];
+  const client = { async search(params) { calls.push(params); return { results: items }; } };
+  const detailGenres = {
+    43773: ["Thriller", "Comedy", "Crime"],
+    43764: ["Thriller", "Mystery"],
+    43728: ["Comedy"],
+    43574: ["Action", "Thriller", "Crime"],
+  };
+  const fanout = async (path) => {
+    const match = /\/_cbx\/cards\/([0-9,]+)\.json/.exec(path);
+    assert.ok(match, path);
+    const cards = Object.fromEntries(match[1].split(",").map((id) => [id, { genres: detailGenres[id] || [] }]));
+    return { ok: true, async json() { return { cards, complete: true }; } };
+  };
+  const got = await directWorldSlice(client, def, 0, { fanout });
+  assert.deepEqual(got.raw.map((item) => item.id), [43574]);
+  assert.equal(got.cards.size, 4);
+  assert.equal(got.complete, true);
+  assert.equal(calls.length, 1, "direct mode uses the category page, not incomplete genre-filtered pages");
+  assert.equal(calls[0].pageSize, 500);
+  assert.equal(calls[0].sort, "release_date");
+});
