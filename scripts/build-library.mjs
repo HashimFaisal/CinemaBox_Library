@@ -5,14 +5,13 @@
 // The addon runs here, inside GitHub Actions, against a copy of the
 // shared Upstash Redis registry. It builds:
 //   public/catalog/{type}/{id}.json and .../skip=N.json
-//       every page of every section, served by Cloudflare Pages as plain
-//       files (free, unlimited, never counted in the Workers 100,000/day);
+//       every page of every section, uploaded to Bunny Storage and served by its CDN;
 //   <meta dir>/meta/{type}/{id}.json
 //       the title page of every title in the library, published on GitHub
 //       Pages (free; Cloudflare Pages Free stops at 20,000 files and the
 //       library has ~41,000 titles). /meta/* on Cloudflare redirects there
 //       (public/_redirects), without the Worker.
-// Only requests that cannot be prepared stay on the Worker: search, genre
+// Only requests that cannot be prepared stay on the addon runtime: search, genre
 // filters, "similar", personal rows (My List, TMDB lists), configured cfg_
 // addresses and the internal /_cbx and /api endpoints (public/_routes.json).
 //
@@ -20,7 +19,7 @@
 // read directly, like the Worker does.
 //
 // Usage (Node 22+):
-//   node --experimental-sqlite scripts/build-library.mjs
+//   node scripts/build-library.mjs
 //   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN shared registry credentials
 //   CBX_META_OUT=.cache/meta-site  where the GitHub Pages site is written
 //   CBX_META=0                     sections only (hourly runs)
@@ -81,6 +80,8 @@ const ASSETS = {
 
 const env = {
   ASSETS,
+  KV_REST_API_URL: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || undefined,
+  KV_REST_API_TOKEN: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || undefined,
   TMDB_API_KEY: process.env.TMDB_API_KEY || undefined,
   TMDB_ACCESS_TOKEN: process.env.TMDB_ACCESS_TOKEN || undefined,
   OMDB_API_KEY: process.env.OMDB_API_KEY || undefined,
