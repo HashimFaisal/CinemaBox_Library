@@ -6,7 +6,7 @@ import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.24";
+export const ADDON_VERSION = "3.47.25";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of what the addon answers (catalog pages, title pages, stored meta
 // records). Edge copies and the global meta store are keyed by it, not by
@@ -48,7 +48,14 @@ export function edgeCacheKey(url) {
     key.searchParams.set("__cbx_v", `m${ADDON_VERSION}`);
     return new Request(key.toString(), { method: "GET" });
   }
-  key.searchParams.set("__cbx_v", key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}` : /\/meta\/series\//.test(key.pathname) ? metaVersion("series") : /\/meta\/movie\//.test(key.pathname) ? metaVersion("movie") : DATA_VERSION);
+  const catalogPath = /^\/catalog\/(?:movie|series)\//.test(key.pathname);
+  key.searchParams.set("__cbx_v",
+    key.pathname.startsWith("/_cbx/cards/") ? `card${CARD_FORMAT}`
+      : catalogPath ? `catalog${ADDON_VERSION}`
+        : /\/meta\/series\//.test(key.pathname) ? metaVersion("series")
+          : /\/meta\/movie\//.test(key.pathname) ? metaVersion("movie")
+            : DATA_VERSION,
+  );
   return new Request(key.toString(), { method: "GET" });
 }
 
