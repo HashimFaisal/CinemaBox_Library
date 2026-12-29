@@ -58,29 +58,50 @@ test("newer compares updatedAt only when both copies have one", () => {
   assert.equal(newer([1], "x"), false);
 });
 
-test("layered store: a newer edge-only record wins over an old KV copy", async () => {
-  const old = { v: "kv", updatedAt: "2026-10-01T00:00:00Z" };
-  const fresh = { v: "edge", updatedAt: "2026-11-30T00:00:00Z" };
-  const store = await withCaches(fakeCache({ k: fresh }), () => createStore({ CBX_DATA: fakeKv({ k: old }) }));
-  assert.equal(store.kind, "kv+cache");
-  assert.deepEqual(await store.get("k"), fresh);
+test("store falls back to memory when Redis is not configured", async () => {
+  const store = createStore({});
+  assert.equal(store.kind, "memory");
+  assert.equal(store.persistent, false);
+  await store.put("k", { value: 1 });
+  assert.deepEqual(await store.get("k"), { value: 1 });
 });
 
-test("layered store: KV wins when it is newer or when dates are missing", async () => {
-  const kvNew = { v: "kv", updatedAt: "2026-11-30T00:00:00Z" };
-  const edgeOld = { v: "edge", updatedAt: "2026-10-01T00:00:00Z" };
-  let store = await withCaches(fakeCache({ k: edgeOld }), () => createStore({ CBX_DATA: fakeKv({ k: kvNew }) }));
-  assert.deepEqual(await store.get("k"), kvNew);
-
-  store = await withCaches(fakeCache({ k: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ k: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("k"), { v: "kv" });
-});
-
-test("layered store: falls back to whichever layer has the key", async () => {
-  const store = await withCaches(fakeCache({ a: { v: "edge" } }), () => createStore({ CBX_DATA: fakeKv({ b: { v: "kv" } }) }));
-  assert.deepEqual(await store.get("a"), { v: "edge" });
-  assert.deepEqual(await store.get("b"), { v: "kv" });
-  assert.equal(await store.get("missing"), null);
+test("Upstash Redis store shares values and acquires atomic locks across instances", async () => {
+  const previousFetch = globalThis.fetch;
+  const data = new Map();
+  const sets = new Map();
+  globalThis.fetch = async (_url, options) => {
+    const [command, ...args] = JSON.parse(options.body);
+    let result = null;
+    if (command === "GET") result = data.get(args[0]) ?? null;
+    else if (command === "SET") {
+      const [key, value, ...flags] = args;
+      if (flags.includes("NX") && data.has(key)) result = null;
+      else { data.set(key, value); result = "OK"; }
+    } else if (command === "DEL") result = data.delete(args[0]) ? 1 : 0;
+    else if (command === "SADD") {
+      const set = sets.get(args[0]) || new Set();
+      set.add(args[1]); sets.set(args[0], set); result = 1;
+    } else if (command === "SMEMBERS") result = [...(sets.get(args[0]) || new Set())];
+    return new Response(JSON.stringify({ result }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const env = { KV_REST_API_URL: "https://redis.example.test", KV_REST_API_TOKEN: "test-token" };
+    const first = createStore(env);
+    const second = createStore(env);
+    assert.equal(first.kind, "redis");
+    assert.equal(first.persistent, true);
+    await first.put("shared", { v: "from-first" });
+    assert.deepEqual(await second.get("shared"), { v: "from-first" });
+    assert.equal(await first.putIfAbsent("catalog-lock", 1, 30), true);
+    assert.equal(await second.putIfAbsent("catalog-lock", 2, 30), false);
+    await first.delete("catalog-lock");
+    assert.equal(await second.putIfAbsent("catalog-lock", 3, 30), true);
+    await first.addToSet("series", 123);
+    assert.deepEqual(await second.getSet("series"), ["123"]);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 // Trailers ------------------------------------------------------------------
