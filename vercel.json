@@ -1,7 +1,19 @@
 {
   "version": 2,
+  "cleanUrls": true,
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/entry?__cbx_path=/$1" }
+    { "source": "/manifest.json", "destination": "/api/entry?__cbx_path=/manifest.json" },
+    { "source": "/configure", "destination": "/api/entry?__cbx_path=/configure" },
+    { "source": "/health", "destination": "/api/entry?__cbx_path=/health" },
+    { "source": "/catalog/:path*", "destination": "/api/entry?__cbx_path=/catalog/:path*" },
+    { "source": "/meta/:path*", "destination": "/api/entry?__cbx_path=/meta/:path*" },
+    { "source": "/_cbx/:path*", "destination": "/api/entry?__cbx_path=/_cbx/:path*" },
+    { "source": "/cfg_:config/manifest.json", "destination": "/api/entry?__cbx_path=/cfg_:config/manifest.json" },
+    { "source": "/cfg_:config/configure", "destination": "/api/entry?__cbx_path=/cfg_:config/configure" },
+    { "source": "/cfg_:config/health", "destination": "/api/entry?__cbx_path=/cfg_:config/health" },
+    { "source": "/cfg_:config/catalog/:path*", "destination": "/api/entry?__cbx_path=/cfg_:config/catalog/:path*" },
+    { "source": "/cfg_:config/meta/:path*", "destination": "/api/entry?__cbx_path=/cfg_:config/meta/:path*" },
+    { "source": "/cfg_:config/_cbx/:path*", "destination": "/api/entry?__cbx_path=/cfg_:config/_cbx/:path*" }
   ],
   "functions": {
     "api/entry.js": {
