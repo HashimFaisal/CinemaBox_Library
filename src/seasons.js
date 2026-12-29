@@ -266,6 +266,12 @@ export async function reportSeasons(client, store, showId, ids, { ledger = null 
     const named = reported.filter((id) => known.has(id)).map((id) => ({ ...known.get(id), source: "iraq" }));
     await ledger.save(showId, [...named, ...verified.map((s) => ({ ...s, source: "iraq" }))], "iraq");
     if (complete) await ledger.confirmIraq(showId, reported.length - rejected);
+    // Keep the previous compact store key for older readers and migration
+    // compatibility; the permanent ledger above remains authoritative.
+    if (verified.length || complete) {
+      const seasons = mergeSeasonsById([storedSeasons, named, verified]);
+      await store.put(key, { seasons, probed: Boolean(stored?.probed), reported: complete || Boolean(stored?.reported), at: Date.now() }, CACHE.reportedSeasons);
+    }
   } else {
     const everyKnown = reported.every((id) => known.has(id) || verified.some((s) => s.id === id));
     if (verified.length || (complete && everyKnown && !stored?.reported)) {

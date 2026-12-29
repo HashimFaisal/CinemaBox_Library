@@ -1,4 +1,4 @@
-// Enrichment records in D1 (migrations/0004_enrich_records.sql).
+// Enrichment records. Upstash Redis is the production shared store; the D1 adapter is retained only for legacy tests.
 //
 // Why: the enrichment record of a title (enrich.js: TMDB / OMDb cast, crew,
 // person ids and photos, companies...) used to live in KV and in the edge cache
@@ -9,7 +9,7 @@
 // person ids) and the actor pages had nothing to open. D1 is global: a record
 // stored once (backfill or first open) is read by every data center.
 //
-// recordStore(store, db) wraps the addon store: enrichment record keys
+// recordStore(store, db) wraps the addon store only when a legacy test injects D1: enrichment record keys
 // (enrich.js enrichKey "x1:{type}:{id}") are read from the edge cache, then D1,
 // then the previous store (KV records written before 3.5.0); they are written to
 // the edge cache and D1 (not KV). Every other key goes to the store unchanged.
