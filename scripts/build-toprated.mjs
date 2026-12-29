@@ -13,7 +13,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { IMR_SHARDS, ratingOf, ttNumber } from "../src/imdbdata.js";
 import { PROVIDER_MAX } from "../src/providers.js";
-import { cf, DB_NAME } from "./build-providers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const IMR = path.join(ROOT, "public", "imr");
@@ -64,26 +63,3 @@ export function ratingsReader(dir = IMR) {
   };
 }
 
-async function main() {
-  if (!fs.existsSync(path.join(IMR, "0.json"))) throw new Error("no IMDb ratings in public/imr");
-  const dbs = await cf(`/d1/database?name=${DB_NAME}`);
-  const db = (dbs || []).find((d) => d.name === DB_NAME);
-  if (!db) throw new Error("D1 registry not found");
-  const [result] = await cf(`/d1/database/${db.uuid}/query`, {
-    method: "POST",
-    body: JSON.stringify({ sql: "SELECT ext, cbx, type FROM claims WHERE scheme = 'imdb'" }),
-  });
-  const claims = result?.results || [];
-  const top = topItems(claims, ratingsReader());
-  fs.mkdirSync(OUT, { recursive: true });
-  const built = new Date().toISOString();
-  for (const type of ["movie", "series"]) {
-    if (top[type].length < 20) throw new Error(`top ${type}: only ${top[type].length} titles`);
-    fs.writeFileSync(path.join(OUT, `${TOP_KEYS[type]}.json`), JSON.stringify({ built, minVotes: TOP_MIN_VOTES[type], items: top[type] }));
-  }
-  console.log(`top rated: ${claims.length} IMDb claims; ${top.movie.length} movies, ${top.series.length} series`);
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  main().catch((e) => console.warn(`top rated skipped: ${e.message}`));
-}
