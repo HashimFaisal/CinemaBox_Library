@@ -473,7 +473,7 @@ function homeCatalog(client, store, def, skip, ctx, genreLabel = null, query = "
   if (def.kind === "mixed") return mixedSlice(client, store, def, skip, ctx);
   if (def.kind === "provider") {
     if (ctx.directCatalog && def.world) return directWorldSlice(client, def, skip, ctx);
-    if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: def.key, skip, region: ctx.region });
+    if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: def.key, type: def.type, skip, region: ctx.region });
     return providerSlice(def, skip);
   }
   if (def.kind === "tonight") return tonightSlice(genreLabel, skip, new Date(), ctx.exclude || null);
@@ -513,7 +513,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
   if (option.kind === "collection") return collectionSlice(client, option.value, def.type, skip, ctx, option.order);
   if (option.kind === "provider") {
     if (ctx.directCatalog && String(option.key || "").startsWith("ws/")) return directWorldSlice(client, { ...option, type: def.type, world: true }, skip, ctx);
-    if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: option.key, skip, region: ctx.region });
+    if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: option.key, type: def.type, skip, region: ctx.region });
     return providerSlice(option, skip);
   }
   if (option.kind === "year") {
