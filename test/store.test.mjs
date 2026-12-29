@@ -63,3 +63,16 @@ test("createStore recognizes Vercel Marketplace KV_REST_API variables", () => {
   });
   assert.equal(store.kind, "upstash-redis");
 });
+
+
+test("registry status reports the configured shared backend accurately", async () => {
+  const { createRegistry } = await import("../src/registry.js");
+  assert.deepEqual(await createRegistry({ store: { kind: "upstash-redis" } }).status(), {
+    backend: "upstash-redis",
+    persistent: true,
+  });
+  assert.deepEqual(await createRegistry({ store: { kind: "memory" } }).status(), {
+    backend: "memory",
+    persistent: false,
+  });
+});
