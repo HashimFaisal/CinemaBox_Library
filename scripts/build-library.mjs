@@ -88,7 +88,6 @@ async function pageOf(c, skip) {
   const metas = Array.isArray(got?.body?.metas) ? got.body.metas : null;
   return { metas, complete: false, reason: lastReason };
 }
-}
 
 const catalogDir = path.join(PUBLIC, "catalog");
 const seen = new Map(); // "type/id" -> type
