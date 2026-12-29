@@ -6,7 +6,7 @@ import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.26";
+export const ADDON_VERSION = "3.47.27";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of shared data and title metadata. Catalog response caches use
 // ADDON_VERSION separately, so catalog fixes refresh without rebuilding title
@@ -342,7 +342,7 @@ const series = (id, name, params) => row(id, "series", name, "list", { params })
 const collection = (id, type, name, value, order = "year") => row(id, type, name, "collection", { value, order });
 // provider -> titles a streaming service offers that CinemaBox has
 //             (providers.js, static data built once a day).
-const provider = (id, name, key) => row(id, "movie", name, "provider", { key });
+const provider = (id, name, key, type = "movie") => row(id, type, name, "provider", { key });
 // world section -> one daily file of public/ws (worldsections.js), read like
 //                  a streaming row.
 const WORLD_ROWS = (type) => WORLD_SECTIONS[type].map((s) => row(worldRowId(type, s.key), type, s.name, "provider", { key: worldAssetKey(type, s.key), world: true }));
@@ -374,7 +374,7 @@ const STREAMING = [
   ["Prime Video", "prime"], ["Apple TV+", "apple"], ["STARZPLAY", "starz"],
 ];
 const NUVIO_BY_ID = new Map(NUVIO_CATALOGS.map((c) => [c.id, c]));
-const NUVIO_HOME = new Set(["popular-movies"]);
+const NUVIO_HOME = new Set(["popular-movies", "popular-series"]);
 
 export const HOME_CATALOGS = [
   // New.
@@ -393,7 +393,11 @@ export const HOME_CATALOGS = [
   // new rows (3.45.1).
   // Arabic name on the home screen (3.46.0); English with the "en" setting.
   { ...NUVIO_BY_ID.get("popular-movies"), name: "أفلام شائعة" },
-  ...STREAMING.map(([label, key]) => provider(`cbx-on-${key}`, `على ${label}`, key)),
+  { ...NUVIO_BY_ID.get("popular-series"), name: "مسلسلات شائعة" },
+  ...STREAMING.flatMap(([label, key]) => [
+    provider(`cbx-on-${key}`, `على ${label} (أفلام)`, key, "movie"),
+    provider(`cbx-on-${key}-series`, `على ${label} (مسلسلات)`, key, "series"),
+  ]),
   // Arabic.
   series("cbx-series-arabic", "مسلسلات عربية", { categoryId: 34 }),
   series("cbx-ramadan", "دراما رمضان", { categoryId: 50 }),
@@ -576,11 +580,17 @@ const BROWSE = [
     ],
   },
   {
-    // Streaming services (providers.js): movies and series of each service
-    // that CinemaBox has, most popular first.
+    // Streaming-service movies available in CinemaBox.
     id: "cbx-browse-providers",
     type: "movie",
-    name: "منصات البث",
+    name: "منصات البث - أفلام",
+    options: () => STREAMING.map(([label, key]) => ({ label, kind: "provider", key })),
+  },
+  {
+    // Streaming-service series available in CinemaBox.
+    id: "cbx-browse-series-providers",
+    type: "series",
+    name: "منصات البث - مسلسلات",
     options: () => STREAMING.map(([label, key]) => ({ label, kind: "provider", key })),
   },
 ];
