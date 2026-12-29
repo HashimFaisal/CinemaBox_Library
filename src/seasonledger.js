@@ -41,8 +41,98 @@ function cleanSeason(season, source) {
   return { id, number, poster: typeof season.poster === "string" ? season.poster : "", source: RANK[season.source] ? season.source : source };
 }
 
+function createStoreSeasonLedger(store) {
+  if (!store || typeof store.get !== "function" || typeof store.put !== "function") return null;
+  const keyOf = (cbx) => `season-ledger:${Number(cbx)}`;
+  const idsKey = "season-ledger:series";
+  const read = async (cbx) => (await store.get(keyOf(cbx))) || { seasons: [], iraqAt: null, iraqCount: null, probeAt: null, openedAt: null };
+  async function update(cbx, change) {
+    const show = Number(cbx);
+    if (!Number.isInteger(show) || show <= 0) return null;
+    const lock = `season-ledger:lock:${show}`;
+    let acquired = false;
+    if (typeof store.putIfAbsent === "function") {
+      for (let i = 0; i < 20 && !acquired; i++) {
+        acquired = await store.putIfAbsent(lock, Date.now(), 15);
+        if (!acquired) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    } else acquired = true;
+    try {
+      const current = await read(show);
+      const next = change({ ...current, seasons: [...(current.seasons || [])] });
+      await store.put(keyOf(show), next);
+      if (typeof store.addToSet === "function") await store.addToSet(idsKey, show);
+      return next;
+    } finally {
+      if (acquired && typeof store.delete === "function") await store.delete(lock).catch(() => {});
+    }
+  }
+  return {
+    async get(cbx) {
+      const row = await read(cbx);
+      return { seasons: (row.seasons || []).map((s) => ({ ...s })), iraqAt: row.iraqAt || null, iraqCount: row.iraqCount ?? null, probeAt: row.probeAt || null };
+    },
+    async save(cbx, seasons, source = "probe") {
+      const rows = (Array.isArray(seasons) ? seasons : []).map((s) => cleanSeason(s, source)).filter(Boolean);
+      if (!rows.length) return 0;
+      await update(cbx, (row) => {
+        const byId = new Map((row.seasons || []).map((s) => [Number(s.id), s]));
+        for (const season of rows) {
+          const old = byId.get(season.id);
+          const chosenSource = old && RANK[old.source] > RANK[season.source] ? old.source : season.source;
+          byId.set(season.id, {
+            id: season.id, number: season.number,
+            poster: season.poster || old?.poster || "",
+            source: chosenSource,
+          });
+        }
+        row.seasons = [...byId.values()].sort((a, b) => a.number - b.number || a.id - b.id);
+        return row;
+      });
+      return rows.length;
+    },
+    async confirmIraq(cbx, count) {
+      await update(cbx, (row) => ({ ...row, iraqAt: now(), iraqCount: Number(count) || 0 }));
+    },
+    async probed(cbx) { await update(cbx, (row) => ({ ...row, probeAt: now() })); },
+    async opened(cbx) { await update(cbx, (row) => ({ ...row, openedAt: now() })); },
+    async wanted(limit = 200) {
+      const ids = typeof store.getSet === "function" ? await store.getSet(idsKey) : [];
+      const rows = await Promise.all(ids.map(async (id) => ({ id: Number(id), row: await read(id) })));
+      return rows.filter(({ row }) => row.openedAt && (!row.iraqAt || row.iraqAt < row.openedAt - 86400))
+        .sort((a, b) => Number(b.row.openedAt) - Number(a.row.openedAt))
+        .slice(0, Math.max(1, Math.min(1000, Number(limit) || 200))).map(({ id }) => id);
+    },
+    async knownMany(list) {
+      const shows = [...new Set((Array.isArray(list) ? list : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, KNOWN_MAX);
+      const rows = await Promise.all(shows.map(async (cbx) => [cbx, await read(cbx)]));
+      return Object.fromEntries(rows.map(([cbx, row]) => [cbx, { ids: (row.seasons || []).map((s) => Number(s.id)), reported: Boolean(row.iraqAt) }]));
+    },
+    async status() {
+      const ids = typeof store.getSet === "function" ? await store.getSet(idsKey) : [];
+      const rows = await Promise.all(ids.map((id) => read(id)));
+      const bySource = {};
+      let iraq = 0, wanted = 0, lastIraq = 0;
+      for (const row of rows) {
+        for (const season of row.seasons || []) {
+          const source = season.source || "probe";
+          const item = bySource[source] || (bySource[source] = { seasons: 0, series: 0 });
+          item.seasons++;
+        }
+        if (row.seasons?.length) {
+          const sourceShows = new Set((row.seasons || []).map((s) => s.source || "probe"));
+          for (const source of sourceShows) bySource[source].series++;
+        }
+        if (row.iraqAt) { iraq++; lastIraq = Math.max(lastIraq, row.iraqAt); }
+        if (row.openedAt && (!row.iraqAt || row.iraqAt < row.openedAt - 86400)) wanted++;
+      }
+      return { seasons: bySource, seriesConfirmedFromIraq: iraq, seriesWaitingForIraq: wanted, lastIraqSync: lastIraq ? new Date(lastIraq * 1000).toISOString() : null };
+    },
+  };
+}
+
 export function createSeasonLedger(db) {
-  if (!db || typeof db.prepare !== "function") return null;
+  if (!db || typeof db.prepare !== "function") return createStoreSeasonLedger(db);
   return {
     // { seasons: [{ id, number, poster, source }], iraqAt, iraqCount, probeAt }
     async get(cbx) {
