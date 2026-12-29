@@ -1105,8 +1105,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
       if (resource === "catalog" && (rest.length === 1 || rest.length === 2)) {
         const id = safeDecode(rest.length === 1 ? stripJson(rest[0]) : rest[0]);
         const extra = rest.length === 2 ? parseExtra(stripJson(rest[1])) : {};
+        // The scheduled snapshot builder must read the live addon, not loop
+        // back to the previous Bunny snapshot after production routing is enabled.
+        const liveSnapshot = url.searchParams.get("__cbx_live") === "1";
         // Stremio-style query string extras are accepted too.
-        for (const [k, v] of url.searchParams) if (!(k in extra)) extra[k] = v;
+        for (const [k, v] of url.searchParams) if (k !== "__cbx_live" && !(k in extra)) extra[k] = v;
         // Complete, prebuilt default catalog pages are served directly by Bunny's
         // CDN. Dynamic searches, genre filters, personal lists and configured
         // manifests continue through the normal addon path.
@@ -1116,7 +1119,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
             && !/^cbx-(my|tl)-/.test(c.id));
         const staticExtrasOnly = Object.keys(extra).every((k) => k === "skip");
         const staticSkip = extra.skip === undefined ? 0 : Number(extra.skip);
-        if (bunnyBase && !configured && !hidingDefs.length && staticCatalog && staticExtrasOnly
+        if (bunnyBase && !liveSnapshot && !configured && !hidingDefs.length && staticCatalog && staticExtrasOnly
           && Number.isInteger(staticSkip) && staticSkip >= 0 && staticSkip % PAGE_SIZE === 0) {
           const page = staticSkip ? `/skip=${staticSkip}` : "";
           const target = `${bunnyBase}/catalog/${type}/${encodeURIComponent(id)}${page}.json`;
