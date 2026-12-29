@@ -6,7 +6,7 @@ import { WORLD_SECTIONS, worldAssetKey, worldRowId } from "./worldsections.js";
 import { NUVIO_CATALOGS, nuvioOptions } from "./nuvio-catalogs.js";
 import { genreEmpty } from "./emptygenres.js";
 
-export const ADDON_VERSION = "3.47.25";
+export const ADDON_VERSION = "3.47.26";
 // (3.45.1 keeps DATA_VERSION: changed rows got new ids instead.)
 // Version of shared data and title metadata. Catalog response caches use
 // ADDON_VERSION separately, so catalog fixes refresh without rebuilding title
