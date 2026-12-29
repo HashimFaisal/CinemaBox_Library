@@ -6,13 +6,9 @@
 // IMDb/TMDB ids, then publishes the static JSON files to Bunny. It builds:
 //   public/catalog/{type}/{id}.json and .../skip=N.json
 //       every page of every section, uploaded to Bunny Storage and served by its CDN;
-//   <meta dir>/meta/{type}/{id}.json
-//       the title page of every title in the library, published on GitHub
-//       Pages (free; Cloudflare Pages Free stops at 20,000 files and the
-//       library has ~41,000 titles). /meta/* on Cloudflare redirects there
-//       (public/_redirects), without the Worker.
-// Only the complete, default catalog pages are snapshotted; dynamic filters
-// and configured rows remain on the live addon.
+// This workflow snapshots catalogue pages only. Title-detail/meta requests,
+// dynamic filters, search, and configured rows remain on the live addon.
+// Only complete default catalogue pages are published to Bunny.
 //
 // Usage (Node 22+):
 //   node scripts/build-library.mjs
