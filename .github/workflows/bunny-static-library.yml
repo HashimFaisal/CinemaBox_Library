@@ -1,0 +1,62 @@
+name: Build and publish Bunny static library
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 03:00 Baghdad time (UTC+3)
+    - cron: "0 0 * * *"
+
+concurrency:
+  group: bunny-static-library
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate source and tests
+        run: |
+          npm run check
+          npm test
+      - name: Restore shared catalogue datasets
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            public/sd
+            public/imr
+            public/pv
+            public/ws
+            public/an
+            public/ex
+          key: bunny-library-data-none
+          restore-keys: |
+            search-data-v4-
+            imdb-ratings-v1-
+            streaming-rows-v1-
+            world-sections-v1-
+            anime-ids-v1-
+            exclusive-v1-
+      - name: Require section-lock data
+        run: test -s public/ex/exclusive.json || { echo "Exclusive-section data is missing; refusing to publish an incomplete catalogue."; exit 1; }
+      - name: Build static catalogue using the shared Redis identity registry
+        env:
+          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL || secrets.UPSTASH_REDIS_REST_URL }}
+          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN || secrets.UPSTASH_REDIS_REST_TOKEN }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          CBX_META: "0"
+          CBX_CONCURRENCY: "6"
+        run: node scripts/build-library.mjs
+      - name: Publish validated files to Bunny Storage
+        env:
+          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+          BUNNY_STORAGE_ZONE: cbxlibrarycdn
+        run: node scripts/upload-bunny-library.mjs
