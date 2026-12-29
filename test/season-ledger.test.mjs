@@ -162,3 +162,21 @@ test("iraq-season-sync reads CinemaBox's season cards", () => {
   assert.deepEqual(iraqiList(d), [23578, 24870]);
   assert.deepEqual(iraqiList({ post_info: { current_season_id: 9 }, sections: [] }), [9]);
 });
+
+test("Redis-compatible store ledger keeps verified seasons across ledger instances", async () => {
+  const store = memoryStore();
+  const first = createSeasonLedger(store);
+  await first.save(700, [{ id: 7001, number: 1 }, { id: 7002, number: 2 }], "probe");
+  await first.save(700, [{ id: 7001, number: 1, poster: "poster", source: "iraq" }], "iraq");
+  await first.confirmIraq(700, 2);
+  await first.opened(700);
+
+  const second = createSeasonLedger(store);
+  const row = await second.get(700);
+  assert.deepEqual(row.seasons.map((s) => [s.id, s.number, s.source]), [
+    [7001, 1, "iraq"], [7002, 2, "probe"],
+  ]);
+  assert.ok(row.iraqAt > 0);
+  assert.deepEqual(await second.knownMany([700]), { 700: { ids: [7001, 7002], reported: true } });
+  assert.deepEqual(await second.wanted(), []);
+});
