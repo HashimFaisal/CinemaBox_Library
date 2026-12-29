@@ -54,7 +54,7 @@ async function get(pathname) {
   });
   const body = res.ok ? await res.json().catch(() => null) : null;
   const cc = res.headers.get("Cache-Control") || "";
-  const ttl = Number(/s-maxage=(\\d+)/.exec(cc)?.[1] || /max-age=(\\d+)/.exec(cc)?.[1] || 0);
+  const ttl = Number(/s-maxage=(\d+)/.exec(cc)?.[1] || /max-age=(\d+)/.exec(cc)?.[1] || 0);
   const refresh = Number(res.headers.get("x-cbx-refresh-ttl") || ttl);
   return { status: res.status, body, ttl, refresh };
 }
