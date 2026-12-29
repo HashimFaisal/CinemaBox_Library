@@ -132,6 +132,7 @@ export function memoryStore() {
     },
     async put(key, value, ttl) {
       map.set(key, { value: JSON.stringify(value), expires: ttl ? Date.now() + ttl * 1000 : 0 });
+      return true;
     },
     async delete(key) { map.delete(key); },
     async addToSet(key, value) {
