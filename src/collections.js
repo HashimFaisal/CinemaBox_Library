@@ -11,7 +11,7 @@ import { WORLD_SECTIONS, worldRowId } from "./worldsections.js";
 const GROUPS = [
   ["cbx-col-discover", "الجديد", ["cbx-new-movies", "cbx-latest-movies", "cbx-latest-series"]],
   ["cbx-col-horror", "رعب", ["cbx-world-movie-horror", "cbx-world-series-horror"]],
-  ["cbx-col-streaming", "الشائع ومنصات البث", ["popular-movies", "cbx-on-netflix", "cbx-on-shahid", "cbx-on-osn", "cbx-on-disney", "cbx-on-prime", "cbx-on-apple", "cbx-on-starz"]],
+  ["cbx-col-streaming", "الشائع ومنصات البث", ["popular-movies", "popular-series", "cbx-on-netflix", "cbx-on-netflix-series", "cbx-on-shahid", "cbx-on-shahid-series", "cbx-on-osn", "cbx-on-osn-series", "cbx-on-disney", "cbx-on-disney-series", "cbx-on-prime", "cbx-on-prime-series", "cbx-on-apple", "cbx-on-apple-series", "cbx-on-starz", "cbx-on-starz-series"]],
   ["cbx-col-arabic", "عربي", ["cbx-series-arabic", "cbx-ramadan", "cbx-movies-arabic"]],
   ["cbx-col-world", "تركي وآسيوي وهندي", ["cbx-series-turkish", "cbx-movies-turkish", "cbx-series-asian", "cbx-movies-asian", "cbx-movies-indian", "cbx-series-indian"]],
   // World sections (worldsections.js): one folder group per type.

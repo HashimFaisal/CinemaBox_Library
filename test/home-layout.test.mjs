@@ -21,14 +21,19 @@ test("home layout: new, horror, popular and streaming, then every origin, world 
   const ids = HOME_CATALOGS.map((c) => c.id);
   assert.deepEqual(ids.slice(0, 13), [
     "cbx-new-movies", "cbx-latest-movies", "cbx-latest-series", "cbx-world-movie-horror", "cbx-world-series-horror",
-    "popular-movies", "cbx-on-netflix", "cbx-on-shahid", "cbx-on-osn", "cbx-on-disney", "cbx-on-prime", "cbx-on-apple", "cbx-on-starz",
+    "popular-movies", "popular-series", "cbx-on-netflix", "cbx-on-netflix-series", "cbx-on-shahid",
+    "cbx-on-shahid-series", "cbx-on-osn", "cbx-on-osn-series",
   ]);
   assert.equal(new Set(ids).size, ids.length, "no row twice");
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.nuvio).map((c) => c.id), ["popular-movies"], "only Popular Movies of the TMDB shelves");
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.nuvio).map((c) => c.id), ["popular-movies", "popular-series"], "Popular Movies and Popular Series are home rows");
   for (const key of ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]) {
     const row = HOME_CATALOGS.find((c) => c.id === `cbx-on-${key}`);
     assert.equal(row.kind, "provider");
     assert.equal(row.key, key);
+    const seriesRow = HOME_CATALOGS.find((c) => c.id === `cbx-on-${key}-series`);
+    assert.equal(seriesRow.kind, "provider");
+    assert.equal(seriesRow.type, "series");
+    assert.equal(seriesRow.key, key);
   }
 });
 

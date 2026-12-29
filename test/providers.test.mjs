@@ -1,7 +1,7 @@
 // Streaming-service rows (3.14.0, src/providers.js, scripts/build-providers.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearProviderCache, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
+import { clearProviderCache, directProviderSlice, providerIds, providerSlice, rankItems, useProviderAssets } from "../src/providers.js";
 import { serviceHits } from "../scripts/build-providers.mjs";
 import { HOME_CATALOGS, discoverOptions } from "../src/config.js";
 import { findCatalog } from "../src/catalogs.js";
@@ -54,6 +54,9 @@ test("rows: pages read from the static data, each item with its own type", async
   const first = await providerSlice({ key: "netflix" }, 0);
   assert.equal(first[0].type, "MOVIE");
   assert.equal(first[1].type, "SERIES");
+  const seriesOnly = await providerSlice({ key: "netflix", type: "series" }, 0);
+  assert.equal(seriesOnly.length, 15);
+  assert.ok(seriesOnly.every((r) => r.type === "SERIES"));
   const later = await providerSlice({ key: "netflix" }, 25);
   assert.deepEqual(later.map((r) => r.id), [26, 27, 28, 29, 30]);
   assert.equal(reads, 1);
@@ -67,10 +70,36 @@ test("rows: pages read from the static data, each item with its own type", async
 });
 
 test("catalogs: every streaming service on home and in Discover", () => {
-  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider").filter((c) => !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider" && c.type === "movie" && !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.deepEqual(HOME_CATALOGS.filter((c) => c.kind === "provider" && c.type === "series" && !c.world).map((c) => c.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
+  assert.ok(HOME_CATALOGS.some((c) => c.id === "popular-series" && c.type === "series"));
   const options = discoverOptions("cbx-browse-providers");
   assert.deepEqual(options.map((o) => o.key), ["netflix", "shahid", "osn", "disney", "prime", "apple", "starz"]);
   assert.equal(findCatalog("movie", "cbx-on-netflix").kind, "home");
+  assert.equal(findCatalog("series", "cbx-on-netflix-series").kind, "home");
+  assert.equal(discoverOptions("cbx-browse-series-providers").length, 7);
+});
+
+test("live provider catalogs request only their declared media type", async () => {
+  const paths = [];
+  const tmdb = {
+    async get(path) {
+      paths.push(path);
+      if (path === "watch/providers/tv") return { results: [{ provider_id: 8, provider_name: "Netflix" }] };
+      if (path === "discover/tv") return { results: [{ id: 501, name: "Example Show", original_name: "Example Show", first_air_date: "2026-02-01", popularity: 90 }] };
+      return { results: [] };
+    },
+  };
+  const client = {
+    async search({ q, type }) {
+      return { results: [{ id: 77, type: "SERIES", title: q, year: 2026 }] };
+    },
+  };
+  const rows = await directProviderSlice({ client, tmdb, key: "netflix", type: "series" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].type, "SERIES");
+  assert.ok(paths.includes("discover/tv"));
+  assert.ok(!paths.includes("discover/movie"));
 });
 
 test("this week: the last 7 days up to today, series only", async () => {

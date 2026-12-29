@@ -1,6 +1,6 @@
 {
   "name": "cinemabox-library",
-  "version": "3.47.26",
+  "version": "3.47.27",
   "private": true,
   "type": "module",
   "scripts": {
