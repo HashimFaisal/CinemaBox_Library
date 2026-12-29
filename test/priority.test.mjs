@@ -163,6 +163,9 @@ test("3b. title TMDB lists under another name: OMDb link, then TMDB through the 
 
 // 4 ------------------------------------------------------------------------
 test("4. movie on neither source: the CinemaBox meta exactly as without enrichment", async () => {
+  const realNow = Date.now;
+  Date.now = () => Date.UTC(2026, 5, 1);
+  try {
   const { get, store } = setup();
   const enriched = await get("/meta/movie/cbx_5301.json");
   const plain = await setup().get("/meta/movie/cbx_5301.json", {});
@@ -180,6 +183,9 @@ test("4. movie on neither source: the CinemaBox meta exactly as without enrichme
   assert.ok(!m.description.includes("معلومات إضافية"));
   // Nothing in the store was removed: CinemaBox data still served.
   assert.ok(m.poster.includes("village.jpg"));
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 // 5 ------------------------------------------------------------------------
