@@ -1,10 +1,10 @@
 {
   "version": 2,
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/$1" }
+    { "source": "/(.*)", "destination": "/api/entry?__cbx_path=/$1" }
   ],
   "functions": {
-    "api/[[...path]].js": {
+    "api/entry.js": {
       "maxDuration": 60
     }
   }
