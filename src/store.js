@@ -19,6 +19,11 @@ export function memoryStore() {
     async put(key, value, ttl) {
       map.set(key, { value: JSON.stringify(value), expires: ttl ? Date.now() + ttl * 1000 : 0 });
     },
+    async putIfAbsent(key, value, ttl) {
+      if (await this.get(key) !== null) return false;
+      await this.put(key, value, ttl);
+      return true;
+    },
   };
 }
 
@@ -57,6 +62,14 @@ export function redisStore({ url, token, fetchImpl = fetch, local = memoryStore(
       const args = ["SET", namespace + key, JSON.stringify(value)];
       if (Number.isFinite(ttl) && ttl > 0) args.push("EX", String(Math.max(1, Math.ceil(ttl))));
       await request(args);
+    },
+    async putIfAbsent(key, value, ttl) {
+      const args = ["SET", namespace + key, JSON.stringify(value), "NX"];
+      if (Number.isFinite(ttl) && ttl > 0) args.push("EX", String(Math.max(1, Math.ceil(ttl))));
+      const result = await request(args);
+      if (result !== "OK") return false;
+      await local.put(key, value, 60);
+      return true;
     },
   };
 }
