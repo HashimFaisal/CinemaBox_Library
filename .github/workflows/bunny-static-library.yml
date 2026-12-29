@@ -25,24 +25,20 @@ jobs:
         run: |
           npm run check
           npm test
-      - name: Restore shared catalogue datasets
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            public/sd
-            public/imr
-            public/pv
-            public/ws
-            public/an
-            public/ex
-          key: bunny-library-data-none
-          restore-keys: |
-            search-data-v4-
-            imdb-ratings-v1-
-            streaming-rows-v1-
-            world-sections-v1-
-            anime-ids-v1-
-            exclusive-v1-
+      - uses: actions/cache/restore@v4
+        with: { path: public/sd, key: none-sd, restore-keys: search-data-v4- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/imr, key: none-imr, restore-keys: imdb-ratings-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/pv, key: none-pv, restore-keys: streaming-rows-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/pv/nuvio, key: none-nv, restore-keys: nuvio-catalogs-v3- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/ws, key: none-ws, restore-keys: world-sections-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/an, key: none-an, restore-keys: anime-ids-v1- }
+      - uses: actions/cache/restore@v4
+        with: { path: public/ex, key: none-ex, restore-keys: exclusive-v1- }
       - name: Require section-lock data
         run: test -s public/ex/exclusive.json || { echo "Exclusive-section data is missing; refusing to publish an incomplete catalogue."; exit 1; }
       - name: Build static catalogue using the shared Redis identity registry
