@@ -254,7 +254,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   }
   // Every indexed list (warm-up after a deploy, scripts/warm-indexes.mjs).
   if (parts.length === 2 && stripJson(parts[1]) === "ixlist") {
-    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.indexDb) }, 200, 0);
+    return json({ version: ADDON_VERSION, lists: allLists().map(({ type, params }) => ({ type, key: indexKey(params) })), global: Boolean(store.persistent) }, 200, 0);
   }
   if (parts[1] === "links" && parts.length === 3) {
     const keys = stripJson(parts[2]).split(",").map((k) => [k[0] === "m" ? "movie" : k[0] === "s" ? "series" : null, Number(k.slice(1))]);
@@ -288,7 +288,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // The plugin uses them to open seasons CinemaBox hides outside Iraq
       // (title opened from a global catalog by IMDb/TMDB id), and sends a new
       // report only when CinemaBox lists a season missing here.
-      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store.indexDb || store));
+      const known = await knownSeasons(store, ref.cbx, createSeasonLedger(store));
       if (known.ids.length) {
         body.seasons = known.ids;
         if (known.reported) body.reported = true;
@@ -299,7 +299,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "registry") {
     const what = stripJson(parts[2] || "");
     if (what === "status" && parts.length === 3) return json(await registry.status(), 200, 0);
-    if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store.indexDb)?.status() ?? null }, 200, 0);
+    if (what === "metastatus" && parts.length === 3) return json({ metaStore: await createMetaStore(store)?.status() ?? null }, 200, 0);
     if (what === "quota" && parts.length === 3) {
       // Day's Worker requests (quota.js). Read by anyone; ?used=N&limit=L
       // writes the reading of quota.yml (admin only).
@@ -347,7 +347,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // After every sync run (meta-sync.mjs): expired pages removed, least
       // recently read titles removed past the size budget (metastore.js).
       if (!admin?.token || admin.given !== admin.token) return null;
-      const metaStore = createMetaStore(store.indexDb);
+      const metaStore = createMetaStore(store);
       if (!metaStore) return json({ error: "registry_not_d1" }, 409);
       const max = Number(searchParams.get("maxBytes"));
       return json(await metaStore.upkeep(Date.now(), Number.isFinite(max) && max > 0 ? max : undefined), 200, 0);
@@ -357,7 +357,7 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
       // have none (or one due for a refresh), newest titles first, then the
       // home rows, the most viewed and the whole library (backfill.js cursors).
       if (!admin?.token || admin.given !== admin.token) return null;
-      const metaStore = createMetaStore(store.indexDb);
+      const metaStore = createMetaStore(store);
       if (!metaStore || registry.kind !== "d1") return json({ error: "registry_not_d1" }, 409);
       const type = searchParams.get("type") || "movie";
       const mode = searchParams.get("mode") || "recent";
@@ -426,12 +426,12 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
     const showId = Number(parts[2]);
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!Number.isInteger(showId) || showId <= 0 || !ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store.indexDb || store) });
+    const result = await reportSeasons(client, store, showId, ids, { ledger: createSeasonLedger(store) });
     if (result.added > 0) {
       // Drop this data center's cached meta so the next open shows every season.
       const link = await registry.owned("series", showId).catch(() => null);
       const ids = [...new Set([`${ID_PREFIX}${showId}`, canonicalId(showId, link)])];
-      await createMetaStore(store.indexDb)?.drop("series", showId);
+      await createMetaStore(store)?.drop("series", showId);
       for (const id of ids) {
         await storeParts(store).edge.put(metaKeepKey("series", id), { dropped: true }, 60).catch(() => {});
         if (typeof caches === "undefined" || !caches?.default) continue;
@@ -447,13 +447,13 @@ async function handleInternal(client, store, registry, parts, origin, searchPara
   if (parts[1] === "seasons" && parts.length === 4 && parts[2] === "known") {
     const ids = stripJson(parts[3]).split(",").map(Number);
     if (!ids.length || ids.length > KNOWN_MAX || ids.some((n) => !Number.isInteger(n) || n <= 0)) return null;
-    const ledger = createSeasonLedger(store.indexDb || store);
+    const ledger = createSeasonLedger(store);
     if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
     return json({ shows: await ledger.knownMany(ids) }, 200, 0);
   }
   if (parts[1] === "seasons" && parts.length === 3) {
     const what = stripJson(parts[2]);
-    const ledger = createSeasonLedger(store.indexDb || store);
+    const ledger = createSeasonLedger(store);
     if (!ledger) return json({ error: "ledger_unavailable" }, 503, 0);
     if (what === "status") return json({ version: ADDON_VERSION, ledger: await ledger.status() }, 200, 0);
     if (what === "wanted") return json({ ids: await ledger.wanted(Number(searchParams.get("limit")) || 200) }, 200, 0);
@@ -835,7 +835,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // answer, for the next open (stale-while-revalidate, like AIOMetadata).
     const metaFlow = () => {
       const { edge } = storeParts(store);
-      const metaStore = createMetaStore(d1);
+      const metaStore = createMetaStore(store);
       // Pages built with other sources (TMDB/OMDb added or removed) are not
       // used: the answer would miss what the new source adds.
       const metaSources = `${sources.tmdb ? "t" : ""}${sources.omdb ? "o" : ""}`;
