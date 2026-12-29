@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createAddon, buildManifest, parseExtra } from "../src/addon.js";
 import { buildVideos, imageUrl, parseReleaseDate, toCatalogItem } from "../src/mappers.js";
 import { CACHE, CARD_BATCH, DISCOVER_CATALOGS, DISCOVER_OPTIONS, HOME_CATALOGS, SUBREQUEST_BUDGET } from "../src/config.js";
-import { memoryStore } from "../src/store.js";
+import { memoryStore, redisStore } from "../src/store.js";
 import { epochLeft, indexPages } from "../src/catindex.js";
 import { validateCatalogResponse, validateManifest, validateMetaResponse } from "../scripts/nuvio-schema.mjs";
 
@@ -1038,4 +1038,32 @@ test("direct world action shelf uses exclusive genre membership and retains Cine
   const addon = createAddon({ fetchImpl: up.fetchImpl });
   const { body } = await get(addon, "/catalog/movie/cbx-browse-movies-world/genre=أفلام أكشن ومغامرات.json");
   assert.deepEqual(body.metas.map((x) => x.name), ["Action Only", "Adventure Only"]);
+});
+
+
+test("metadata built by one addon instance is reused by a separate instance through shared Redis", async () => {
+  const data = new Map();
+  const redisFetch = async (_url, init) => {
+    const [op, key, value] = JSON.parse(init.body);
+    if (op === "SET") {
+      data.set(key, value);
+      return Response.json({ result: "OK" });
+    }
+    if (op === "GET") return Response.json({ result: data.get(key) ?? null });
+    throw new Error(`Unexpected Redis command: ${op}`);
+  };
+  const up = fakeUpstream();
+  const options = { url: "https://redis.example.test", token: "test-token", fetchImpl: redisFetch };
+  const first = makeAddon(up, { store: redisStore(options) });
+  const firstResponse = await get(first.addon, "/meta/movie/cbx_43365.json");
+  assert.equal(firstResponse.res.status, 200);
+  assert.ok(data.has("cbx:v1:mk:movie:cbx_43365"), "canonical metadata record was persisted");
+
+  const detailCalls = up.calls.filter((path) => path === "shows/shows/dynamic/43365").length;
+  const second = makeAddon(up, { store: redisStore(options) });
+  const secondResponse = await get(second.addon, "/meta/movie/cbx_43365.json");
+  assert.equal(secondResponse.res.status, 200);
+  assert.equal(secondResponse.body.meta.name, firstResponse.body.meta.name);
+  assert.equal(up.calls.filter((path) => path === "shows/shows/dynamic/43365").length, detailCalls,
+    "the second instance did not refetch CinemaBox details");
 });
