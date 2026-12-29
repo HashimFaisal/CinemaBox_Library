@@ -297,6 +297,17 @@ const lockKey = (type, key) => `${V}:${type}:${key}:lock`;
 const dirtyKey = (type, key) => `${V}:${type}:${key}:dirty`;
 // Recent builds of a list, newest first (stable pages, servedHead).
 const histKey = (type, key) => `${V}:${type}:${key}:hist`;
+
+// Cross-instance build locks must be acquired atomically when Redis is present.
+async function acquireIndexLock(store, type, key) {
+  const lock = lockKey(type, key);
+  if (typeof store.putIfAbsent === "function") {
+    return store.putIfAbsent(lock, Date.now(), INDEX.lockTtl);
+  }
+  if (await store.get(lock)) return false;
+  await store.put(lock, Date.now(), INDEX.lockTtl);
+  return true;
+}
 // Positions (in one built index) of titles found gone while serving pages.
 const holesKey = (type, key) => `${V}:${type}:${key}:holes`;
 export const GONE_KEY = `${V}:gone`;
@@ -732,8 +743,7 @@ async function fetchIndex(fanout, type, key, want, timeoutMs) {
 async function scheduleIndexFetch({ store, fanout, background, type, key, want }) {
   if (!background) return;
   const { edge } = storeParts(store);
-  if (await edge.get(lockKey(type, key))) return;
-  await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+  if (!(await acquireIndexLock(edge, type, key))) return;
   const pending = fanout(`/_cbx/index/${type}/${key}.json?seg=${want.join(",")}`)
     .catch(() => null)
     .finally(() => edge.put(lockKey(type, key), null, 60).catch(() => {}));
@@ -807,8 +817,7 @@ async function loadIndex({ store, fanout, background, type, key, want = [], newe
   const age = Date.now() - Number(head.built);
   const stale = age > (head.complete ? INDEX.ttl : INDEX.partialTtl) * 1000;
   const dirty = age > INDEX.dirtyRebuildAfter * 1000 && (await edge.get(dirtyKey(type, key)));
-  if ((stale || dirty) && background && !(await edge.get(lockKey(type, key)))) {
-    await edge.put(lockKey(type, key), Date.now(), INDEX.lockTtl);
+  if ((stale || dirty) && background && (await acquireIndexLock(edge, type, key))) {
     background(
       (async () => {
         if (dirty) await edge.put(dirtyKey(type, key), null, 60);
