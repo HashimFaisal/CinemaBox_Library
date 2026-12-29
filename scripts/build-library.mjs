@@ -81,12 +81,12 @@ const STATIC_CATALOGS = manifest.catalogs.filter((c) =>
 const paged = (c) => (c.extra || []).some((e) => e.name === "skip");
 
 async function pageOf(c, skip) {
-  const p = (skip ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/skip=${skip}.json` : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`) + "?__cbx_live=1";
+  const p = skip ? `/catalog/${c.type}/${encodeURIComponent(c.id)}/skip=${skip}.json` : `/catalog/${c.type}/${encodeURIComponent(c.id)}.json`;
   let got = null;
   let lastReason = "no response";
   for (let i = 0; i < TRIES; i++) {
     try {
-      got = await get(p);
+      // A unique nonce bypasses the Vercel edge copy of a partial page; the live flag also prevents Bunny redirects.\n      got = await get(`${p}?__cbx_live=1&__cbx_nonce=${Date.now()}-${i}`);
       const metas = Array.isArray(got.body?.metas) ? got.body.metas : null;
       // Complete (or only waiting for IMDb links): the page the addon would cache.
       if (got.status === 200 && metas && got.refresh >= CACHE.catalogLinking) return { metas, complete: true };
@@ -118,21 +118,23 @@ async function buildSection(c) {
     }
     // A page cut short (CinemaBox slow) would make the app ask for a skip
     // that has no file: the section ends at the last complete page instead.
-    if (metas.some((m) => shown.has(m.id))) {
-      report.partial.push(`${c.id}@${skip}: repeated title`);
-      break;
+    const freshMetas = metas.filter((m) => m?.id && !shown.has(m.id));
+    if (freshMetas.length !== metas.length) {
+      console.warn(`${c.id}@${skip}: removed ${metas.length - freshMetas.length} repeated/invalid cards`);
     }
     const file = skip
       ? path.join(tmpCatalog, c.type, c.id, `skip=${skip}.json`)
       : path.join(tmpCatalog, c.type, `${c.id}.json`);
-    writeJson(file, { metas, cacheMaxAge: 300 });
+    writeJson(file, { metas: freshMetas, cacheMaxAge: 300 });
     report.pages++;
-    for (const m of metas) {
+    for (const m of freshMetas) {
       shown.add(m.id);
-      if (m?.id && (m.type === "movie" || m.type === "series")) seen.set(`${m.type}/${m.id}`, m.type);
+      if (m.type === "movie" || m.type === "series") seen.set(`${m.type}/${m.id}`, m.type);
     }
-    if (metas.length < PAGE_SIZE || !complete) break;
-    skip += metas.length;
+    // A short de-duplicated page is the end of the usable source list. Save it
+    // (including an empty page) so clients stop cleanly instead of seeing repeats.
+    if (freshMetas.length < PAGE_SIZE || !complete) break;
+    skip += freshMetas.length;
   }
   if (paged(c) && skip >= MAX_PAGES * PAGE_SIZE) report.partial.push(`${c.id}: reached MAX_PAGES=${MAX_PAGES}`);
   report.sections++;
