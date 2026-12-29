@@ -2,8 +2,8 @@
 // Static library (3.48.0): the way large addons (Cinemeta, AIOMetadata's
 // cold store, Stremio's static addon example) serve many users for free.
 //
-// The addon runs here, inside GitHub Actions, against the shared Upstash
-// Redis identity registry. It builds:
+// The builder snapshots the live production addon, preserving its verified
+// IMDb/TMDB ids, then publishes the static JSON files to Bunny. It builds:
 //   public/catalog/{type}/{id}.json and .../skip=N.json
 //       every page of every section, uploaded to Bunny Storage and served by its CDN;
 //   <meta dir>/meta/{type}/{id}.json
@@ -20,7 +20,6 @@
 //
 // Usage (Node 22+):
 //   node scripts/build-library.mjs
-//   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN shared registry credentials
 //   CBX_META_OUT=.cache/meta-site  where the GitHub Pages site is written
 //   CBX_META=0                     sections only (hourly runs)
 //   CBX_META_BUDGET_MB=900         size cap of the meta site (GitHub: 1 GB)
@@ -32,9 +31,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildManifest, createAddon } from "../src/addon.js";
 import { CACHE, PAGE_SIZE } from "../src/config.js";
-import { createStore } from "../src/store.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = path.join(ROOT, "public");
@@ -46,60 +43,18 @@ const META_LIMIT = Number(process.env.CBX_META_LIMIT || 0) || Infinity;
 const CONCURRENCY = Math.max(1, Number(process.env.CBX_CONCURRENCY || 8));
 const MAX_PAGES = Number(process.env.CBX_MAX_PAGES || 600);
 const TRIES = 4;
-const ORIGIN = "https://cinemabox-library.pages.dev";
+const ORIGIN = (process.env.CBX_ORIGIN || "https://cinemabox-library.vercel.app").replace(/\/+$/, "");
 const UA = "cinemabox-library-static-build";
 
-// ---- the addon, in process ------------------------------------------------
-
-const pending = new Set();
-const ctx = {
-  waitUntil(p) {
-    const q = Promise.resolve(p).catch(() => {}).finally(() => pending.delete(q));
-    pending.add(q);
-  },
-  passThroughOnException() {},
-};
-async function settle(maxMs = 30000) {
-  const end = Date.now() + maxMs;
-  while (pending.size && Date.now() < end) {
-    await Promise.race([Promise.all([...pending]), new Promise((r) => setTimeout(r, Math.max(1, end - Date.now())))]);
-  }
-}
-
-// Pages ASSETS binding: files of public/ (search data, ratings, providers...).
-const ASSETS = {
-  async fetch(input) {
-    const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
-    const file = path.join(PUBLIC, decodeURIComponent(url.pathname));
-    if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return new Response("not found", { status: 404 });
-    const type = file.endsWith(".json") ? "application/json" : "application/octet-stream";
-    return new Response(fs.readFileSync(file), { status: 200, headers: { "Content-Type": type } });
-  },
-};
-
-const env = {
-  ASSETS,
-  BUNNY_STATIC_BUILD: "1",
-  KV_REST_API_URL: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || undefined,
-  KV_REST_API_TOKEN: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || undefined,
-  TMDB_API_KEY: process.env.TMDB_API_KEY || undefined,
-  TMDB_ACCESS_TOKEN: process.env.TMDB_ACCESS_TOKEN || undefined,
-  OMDB_API_KEY: process.env.OMDB_API_KEY || undefined,
-};
-const store = createStore(env);
-if (store.ready) await store.ready;
-if (!store.persistent) throw new Error("Shared Upstash Redis is unavailable; refusing to build a catalogue with unverified cbx_ IDs.");
-let addon = null;
-// Internal fan-out (/_cbx/...) stays in this process; the same Redis registry
-// used by production preserves verified IMDb/TMDB ownership during the build.
-const selfFetch = (req) => addon.handle(req instanceof Request ? req : new Request(req), env, ctx);
-addon = createAddon({ selfFetch, store });
-
+// ---- live production source --------------------------------------------------
 async function get(pathname) {
-  const res = await addon.handle(new Request(`${ORIGIN}${pathname}`, { headers: { Accept: "application/json", "User-Agent": UA } }), env, ctx);
+  const res = await fetch(`${ORIGIN}${pathname}`, {
+    headers: { Accept: "application/json", "User-Agent": UA },
+    signal: AbortSignal.timeout(45000),
+  });
   const body = res.ok ? await res.json().catch(() => null) : null;
   const cc = res.headers.get("Cache-Control") || "";
-  const ttl = Number(/s-maxage=(\d+)/.exec(cc)?.[1] || /max-age=(\d+)/.exec(cc)?.[1] || 0);
+  const ttl = Number(/s-maxage=(\\d+)/.exec(cc)?.[1] || /max-age=(\\d+)/.exec(cc)?.[1] || 0);
   const refresh = Number(res.headers.get("x-cbx-refresh-ttl") || ttl);
   return { status: res.status, body, ttl, refresh };
 }
@@ -123,8 +78,11 @@ async function pool(items, fn, n = CONCURRENCY) {
 
 // ---- sections ---------------------------------------------------------------
 
-const imdb = Boolean(env.TMDB_API_KEY || env.TMDB_ACCESS_TOKEN);
-const manifest = buildManifest(ORIGIN, { imdb });
+const manifestResult = await get("/manifest.json");
+if (manifestResult.status !== 200 || !Array.isArray(manifestResult.body?.catalogs) || !manifestResult.body.catalogs.length) {
+  throw new Error("Live production manifest is unavailable or empty; refusing to publish.");
+}
+const manifest = manifestResult.body;
 // Only what can be prepared: no required extra (search, similar, Discover
 // genre), no personal rows.
 const STATIC_CATALOGS = manifest.catalogs.filter((c) =>
@@ -139,7 +97,7 @@ async function pageOf(c, skip) {
     const metas = Array.isArray(got.body?.metas) ? got.body.metas : null;
     // Complete (or only waiting for IMDb links): the page the Worker would cache.
     if (got.status === 200 && metas && got.refresh >= CACHE.catalogLinking) return { metas, complete: true };
-    await settle(15000);
+    await new Promise((resolve) => setTimeout(resolve, 1000 * (i + 1)));
   }
   const metas = Array.isArray(got?.body?.metas) ? got.body.metas : null;
   return { metas, complete: false };
