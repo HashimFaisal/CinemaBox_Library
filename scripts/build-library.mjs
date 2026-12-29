@@ -86,7 +86,8 @@ async function pageOf(c, skip) {
   let lastReason = "no response";
   for (let i = 0; i < TRIES; i++) {
     try {
-      // A unique nonce bypasses the Vercel edge copy of a partial page; the live flag also prevents Bunny redirects.\n      got = await get(`${p}?__cbx_live=1&__cbx_nonce=${Date.now()}-${i}`);
+      // A unique nonce bypasses the Vercel edge copy of a partial page; the live flag also prevents Bunny redirects.
+      got = await get(`${p}?__cbx_live=1&__cbx_nonce=${Date.now()}-${i}`);
       const metas = Array.isArray(got.body?.metas) ? got.body.metas : null;
       // Complete (or only waiting for IMDb links): the page the addon would cache.
       if (got.status === 200 && metas && got.refresh >= CACHE.catalogLinking) return { metas, complete: true };
