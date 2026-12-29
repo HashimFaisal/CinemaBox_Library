@@ -156,6 +156,15 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
   const listed = extractSeasons(details);
   const currentId = Number(info.current_season_id);
   if (listed.length > 1 || !Number.isInteger(currentId) || currentId <= 0) {
+    // A season list returned by CinemaBox is stronger than a numeric probe.
+    // Persist it in shared Redis without a TTL so every Vercel instance and
+    // every user's IMDb/TMDB/cbx request can reuse the verified season IDs.
+    if (listed.length) {
+      const key = seasonsKey(showId);
+      const stored = await store.get(key).catch(() => null);
+      const seasons = mergeSeasons([listed, stored?.seasons]);
+      await store.put(key, { ...stored, seasons, reported: Boolean(stored?.reported), source: "listed", at: Date.now() });
+    }
     return { seasons: listed, cast: [], complete: true, source: "listed", confirmed: true };
   }
 
@@ -177,7 +186,12 @@ export async function discoverSeasons(client, store, showId, details, { fanout =
 
   const probe = await probeAll(client, showId, currentId, fanout);
   const seasons = mergeSeasons([listed, probe.found, storedSeasons, legacySeasons]);
-  if (probe.complete) await store.put(key, { seasons, probed: true, at: Date.now() }, CACHE.seasons);
+  if (probe.complete || probe.found.length) {
+    // Keep every verified season across deployments/instances. Redis writes
+    // without a TTL are durable; the probe freshness timestamp still controls
+    // when discovery is retried, so incomplete probes are never called final.
+    await store.put(key, { ...stored, seasons, probed: Boolean(probe.complete), reported: fromIraq, at: Date.now() });
+  }
   return { seasons, cast: probe.cast, complete: probe.complete, source: "probed", confirmed: false };
 }
 
@@ -234,7 +248,9 @@ export async function reportSeasons(client, store, showId, ids) {
   const everyKnown = reported.every((id) => known.has(id) || verified.some((s) => s.id === id));
   if (verified.length || (complete && everyKnown && !stored?.reported)) {
     const seasons = mergeSeasons([storedSeasons, verified]);
-    await store.put(key, { seasons, probed: Boolean(stored?.probed), reported: complete, at: Date.now() }, CACHE.reportedSeasons);
+    // Season records are permanent shared data, not short-lived cache entries.
+    // This is the Redis equivalent of the old season ledger's non-expiring rows.
+    await store.put(key, { ...stored, seasons, probed: Boolean(stored?.probed), reported: complete || Boolean(stored?.reported), source: complete ? "iraq" : (stored?.source || "probe"), at: Date.now() });
   }
   return { added: verified.length, rejected, pending, known: known.size, complete };
 }
