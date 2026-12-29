@@ -64,7 +64,7 @@ test("internal read and batch routes tolerate concurrent request bursts without 
   const routes = [
     ["/_cbx/links/m43365,s43292.json", (b) => assert.deepEqual(Object.keys(b.links).sort(), ["movie:43365", "series:43292"])],
     ["/_cbx/xref/imdb/tt16358384.json", (b) => assert.deepEqual([b.cbx, b.id, b.type], [43365, "cbx_43365", "movie"])],
-    ["/_cbx/registry/status.json", (b) => assert.equal(b.backend, "store")],
+    ["/_cbx/registry/status.json", (b) => { assert.equal(b.backend, "memory"); assert.equal(b.persistent, false); }],
     ["/_cbx/ixpages/movie/all/1-3.json", (b) => { assert.equal(b.ids.length, 15); assert.equal(b.complete, true); }],
     ["/_cbx/ixyears/movie/43365,43366.json", (b) => assert.ok(b.years && typeof b.complete === "boolean")],
     ["/_cbx/cards/43365,43366.json", (b) => assert.ok(b.cards && typeof b.complete === "boolean"), "public"],
