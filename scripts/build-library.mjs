@@ -143,7 +143,6 @@ async function buildSection(c) {
 
 const t0 = Date.now();
 await pool(STATIC_CATALOGS, buildSection, Math.min(4, CONCURRENCY));
-await settle();
 // Never replace a known-good static catalog set with partial upstream data.
 if (report.partial.length || report.sections !== STATIC_CATALOGS.length || report.pages === 0) {
   fs.rmSync(tmpCatalog, { recursive: true, force: true });
@@ -224,8 +223,7 @@ if (META_ON) {
     built++;
     if ((built + kept) % 2000 === 0) console.log(`  title pages: ${built} built, ${kept} kept of ${list.length}`);
   });
-  await settle();
-  // Titles no longer in the library: their files go.
+    // Titles no longer in the library: their files go.
   for (const key of Object.keys(stamps)) {
     if (keep.has(key)) continue;
     const slash = key.indexOf("/");
