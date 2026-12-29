@@ -7,6 +7,13 @@ on:
     paths:
       - ".github/workflows/bunny-static-library.yml"
       - "scripts/build-library.mjs"
+      - "src/addon.js"
+      - "src/catalogs.js"
+      - "src/catindex.js"
+      - "src/config.js"
+      - "src/nuvio-catalogs.js"
+      - "src/providers.js"
+      - "src/worldsections.js"
   schedule:
     # 03:00 Baghdad time (UTC+3)
     - cron: "0 0 * * *"
