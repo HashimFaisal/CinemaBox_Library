@@ -119,9 +119,7 @@ async function bridgeHits(client, type, hits, searchCache, limit = SMART_SEARCH.
     }
     return null;
   }));
-  const mapped = bridged.filter(Boolean);
-  console.info("[catalog-tmdb-bridge]", { type, candidates: hits.length, checked: Math.min(hits.length, Math.max(0, Number(limit) || 0)), matched: mapped.length });
-  return new Map(mapped);
+  return new Map(bridged.filter(Boolean));
 }
 
 // Public bridge used by live provider and Nuvio shelves when no persistent
