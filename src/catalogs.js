@@ -514,7 +514,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
   if (option.kind === "provider") {
     if (ctx.directCatalog && String(option.key || "").startsWith("ws/")) return directWorldSlice(client, { ...option, type: def.type, world: true }, skip, ctx);
     if (ctx.directCatalog) return directProviderSlice({ client, tmdb: ctx.tmdb, key: option.key, type: def.type, skip, region: ctx.region });
-    return providerSlice(option, skip);
+    return providerSlice({ ...option, type: def.type }, skip);
   }
   if (option.kind === "year") {
     return (await indexedSlice(client, store, def.type, {}, skip, ctx, option.value)) || yearSlice(client, store, def.type, option.value, skip);
