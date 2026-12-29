@@ -24,6 +24,9 @@ export function memoryStore() {
       await this.put(key, value, ttl);
       return true;
     },
+    async delete(key) {
+      map.delete(key);
+    },
   };
 }
 
@@ -70,6 +73,10 @@ export function redisStore({ url, token, fetchImpl = fetch, local = memoryStore(
       if (result !== "OK") return false;
       await local.put(key, value, 60);
       return true;
+    },
+    async delete(key) {
+      await request(["DEL", namespace + key]);
+      if (typeof local.delete === "function") await local.delete(key);
     },
   };
 }
