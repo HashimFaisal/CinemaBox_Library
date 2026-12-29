@@ -750,6 +750,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
     // Shared Upstash Redis is the cross-instance store on Vercel. If it is not
     // configured, createStore falls back to memory and catalog fetching stays direct.
     const baseStore = fallbackStore || (sharedStore ||= createStore(env));
+    if (baseStore.ready) await baseStore.ready;
     const d1 = fixedD1 || null; // injectable only in tests
     // Without a persistent store, home/list catalogs must query CinemaBox
     // directly. Building an id-only index in per-isolate memory discards the
