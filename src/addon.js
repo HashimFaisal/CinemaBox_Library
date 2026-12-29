@@ -177,6 +177,17 @@ function json(body, status = 200, maxAge = 0, clientMaxAge = maxAge) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
+// Match Nuvio Catalog response caching on Vercel: fresh for the page TTL,
+// then stale-while-revalidate for an hour and stale-if-error for one day.
+// Vercel-CDN-Cache-Control makes this a shared CDN cache, not per-isolate memory.
+function nuvioCatalogCache(response, ttl) {
+  const seconds = Math.max(1, Math.floor(Number(ttl) || 0));
+  const policy = `public, max-age=${seconds}, stale-while-revalidate=3600, stale-if-error=86400`;
+  response.headers.set("Cache-Control", policy);
+  response.headers.set("Vercel-CDN-Cache-Control", policy);
+  return response;
+}
+
 // How long the app may keep a complete title page. Series stay short so the
 // seasons reported by the plugin show up soon; movies have none.
 export const metaClientTtl = (type) => (type === "movie" ? CACHE.metaClientMovie : CACHE.metaClient);
@@ -1112,6 +1123,7 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
           const age = result.complete ? (result.kind === "similar" ? CACHE.similar : CACHE.tmdbList) : CACHE.catalogPartial;
           const response = json({ metas: result.metas }, 200, age);
           response.headers.set("X-CBX-Refresh-TTL", String(age));
+          if (result.complete) nuvioCatalogCache(response, age);
           return response;
         }
         const base = result.kind === "search"
@@ -1132,6 +1144,11 @@ export function createAddon({ fetchImpl, selfFetch, sourceFetch, posterFetch, st
         response.headers.set("X-CBX-Refresh-TTL", String(
           emptyRetry ? CACHE.catalogEmptyRetry : result.linksPending ? Math.min(base, CACHE.catalogLinking) : base,
         ));
+        // Searches and incomplete/link-pending pages keep their short TTLs.
+        // Complete shared catalog pages use Nuvio's six-hour + stale windows.
+        if (result.kind !== "search" && result.complete && !result.linksPending) {
+          nuvioCatalogCache(response, maxAge);
+        }
         return response;
       }
 
