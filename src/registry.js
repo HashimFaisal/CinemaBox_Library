@@ -68,7 +68,7 @@ export function linkOf(record) {
 
 const posterKey = (tt) => `bp1:${tt}`;
 // KV of a layered store, a KV store, or the in-memory store of tests.
-const posterKv = (store) => store?.kv || (store?.kind === "kv" || store?.kind === "memory" ? store : null);
+const posterKv = (store) => store?.kv || (store?.persistent || store?.kind === "kv" || store?.kind === "memory" ? store : null);
 
 export function storeRegistry(store) {
   const reg = {
