@@ -747,7 +747,7 @@ test("a reported season list (from Iraq) is verified, kept long and stops probin
   const again = await get(addon, "/_cbx/report/43292/25465,5000,900.json");
   assert.equal(again.body.complete, true);
   const entry = store.map.get("seasons2:43292");
-  assert.ok(entry.expires - Date.now() > 20 * 24 * 3600 * 1000, "reported seasons are kept ~30 days");
+  assert.equal(entry.expires, 0, "verified season ledger records do not expire");
   assert.equal(JSON.parse(entry.value).reported, true);
   up.calls.length = 0;
   const { body } = await get(addon, "/meta/series/cbx_43292.json");
