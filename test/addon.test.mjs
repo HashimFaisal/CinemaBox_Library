@@ -758,7 +758,7 @@ test("a reported season list (from Iraq) is verified, kept long and stops probin
 test("responses are edge-cached under a versioned key", async () => {
   const { edgeCacheKey, DATA_VERSION, ADDON_VERSION } = await import("../src/config.js");
   const key = edgeCacheKey("https://x.dev/catalog/movie/cbx-trending.json?a=1");
-  assert.equal(new URL(key.url).searchParams.get("__cbx_v"), DATA_VERSION);
+  assert.equal(new URL(key.url).searchParams.get("__cbx_v"), `catalog${ADDON_VERSION}`);
   assert.equal(new URL(key.url).searchParams.get("a"), "1");
   // Manifests (plain and settings URLs) follow the release: a new version is
   // never answered by the previous release's copy.
