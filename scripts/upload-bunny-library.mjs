@@ -12,7 +12,7 @@ const PUBLIC = path.join(ROOT, "public");
 const ZONE = process.env.BUNNY_STORAGE_ZONE || "cbxlibrarycdn";
 const PASSWORD = process.env.BUNNY_STORAGE_PASSWORD;
 const ENDPOINT = (process.env.BUNNY_STORAGE_ENDPOINT || "https://storage.bunnycdn.com").replace(/\/+$/, "");
-const STATE_PATH = "_sync/state.json";
+const STATE_PATH = "_cbx-sync-state.json";
 const CDN_BASE = (process.env.BUNNY_CDN_BASE || "https://cbxlibrarycdn.b-cdn.net").replace(/\/+$/, "");
 if (!PASSWORD) throw new Error("BUNNY_STORAGE_PASSWORD is required.");
 
