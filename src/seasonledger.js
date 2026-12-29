@@ -1,4 +1,4 @@
-// Season ledger (migrations/0008_series_seasons.sql), 3.34.0.
+// Verified season ledger (3.34.0). Upstash Redis is the production store; the D1 adapter remains for tests.
 //
 // The permanent, global list of the season ids of every series. Every row was
 // verified with CinemaBox (/shows/dynamic/{show}?season_id={id} answers with
