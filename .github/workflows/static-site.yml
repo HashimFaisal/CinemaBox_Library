@@ -10,6 +10,9 @@ on:
       minutes:
         description: "Build time limit (minutes)"
         default: "320"
+      backfill:
+        description: "Linking time (minutes)"
+        default: "60"
 
 permissions:
   contents: read
@@ -60,6 +63,7 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
           STATIC_MINUTES: ${{ github.event.inputs.minutes || '320' }}
+          BACKFILL_MINUTES: ${{ github.event.inputs.backfill || '60' }}
           MAX_PAGES: "20"
           GENRE_PAGES: "6"
           CONCURRENCY: "8"

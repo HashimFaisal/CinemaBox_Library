@@ -52,6 +52,10 @@ const DYNAMIC_CATALOGS = new Set(["cbx-search", "cbx-similar"]);
 
 const log = (...a) => console.log(`[${((Date.now() - START) / 60e3).toFixed(1)}m]`, ...a);
 const timeLeft = () => DEADLINE - Date.now();
+// Time kept back for the later steps: 30/15 minutes, less on short runs.
+const TOTAL = DEADLINE - START;
+const CAT_RESERVE = Math.min(30 * 60e3, TOTAL * 0.25);
+const META_RESERVE = Math.min(15 * 60e3, TOTAL * 0.1);
 
 const addon = await startAddon({
   dbFile: DB_FILE,
@@ -109,7 +113,7 @@ if (BACKFILL_MINUTES > 0) {
   };
   const total = await runBackfill({
     modes: ["recent", "home", "popular", "full"], budget: 4000,
-    deadline: Math.min(DEADLINE - 30 * 60e3, Date.now() + BACKFILL_MINUTES * 60e3), step, log: (m) => log(m),
+    deadline: Math.min(DEADLINE - CAT_RESERVE - 5 * 60e3, Date.now() + BACKFILL_MINUTES * 60e3), step, log: (m) => log(m),
   }).catch((e) => ({ error: e.message }));
   log("links:", JSON.stringify(total));
   await addon.drain();
@@ -156,9 +160,9 @@ const urlPath = (c, genre, skip) => {
 let pages = 0, failed = 0;
 await pool(tasks, async (task) => {
   const { c, genre } = task;
-  if (timeLeft() < 30 * 60e3) return;
+  if (timeLeft() < CAT_RESERVE) return;
   const shown = new Set();
-  for (let p = 0; p < (genre != null ? GENRE_PAGES : MAX_PAGES) && timeLeft() > 30 * 60e3 && !(p > 0 && overBudget()); p++) {
+  for (let p = 0; p < (genre != null ? GENRE_PAGES : MAX_PAGES) && timeLeft() > CAT_RESERVE && !(p > 0 && overBudget()); p++) {
     const skip = p * PAGE;
     let r = await getJson(urlPath(c, genre, skip));
     // A row still being completed in the background answers a partial page: wait and ask again.
@@ -173,7 +177,7 @@ await pool(tasks, async (task) => {
     pages++;
     if ((r.body.metas || []).length < PAGE) break;
   }
-  if (timeLeft() > 30 * 60e3) { state.catalogs[tkey(task)] = Date.now(); if (pages % 50 === 0) saveState(); }
+  if (timeLeft() > CAT_RESERVE) { state.catalogs[tkey(task)] = Date.now(); if (pages % 50 === 0) saveState(); }
 });
 saveState();
 log(`catalog pages: ${pages} (failed ${failed}), titles: ${ids.size}`);
@@ -188,7 +192,7 @@ const metaList = [...ids.values()]
 log(`title pages to build: ${metaList.length}`);
 let metas = 0;
 await pool(metaList, async (t) => {
-  if (timeLeft() < 15 * 60e3 || overBudget()) return;
+  if (timeLeft() < META_RESERVE || overBudget()) return;
   const r = await getJson(`/meta/${t.type}/${encodeURIComponent(t.id)}.json`, { timeout: 120000 });
   if (r.status !== 200 || !r.body?.meta) return;
   const text = publish(r.text);
