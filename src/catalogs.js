@@ -143,9 +143,13 @@ export function byYear(items, cards) {
 function dedupe(items) {
   const seen = new Set();
   return items.filter((raw) => {
-    const id = Number(raw?.id);
-    if (seen.has(id)) return false;
-    seen.add(id);
+    const rawId = raw?.id;
+    const id = typeof rawId === "string" && /^tmdb:\d+$/.test(rawId) ? rawId : Number(rawId);
+    if (!(typeof id === "string" || (Number.isInteger(id) && id > 0))) return false;
+    const type = addonType(raw?.type) || String(raw?.type || "");
+    const key = type + ":" + id;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
@@ -543,13 +547,13 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
         seen.add(key);
         matches.push(item);
       }
-      const page = matches.slice(skip, skip + PAGE_SIZE);
+      const page = matches.slice(skip, skip + DIRECT_CATALOG_PAGE_SIZE);
       if (found.partial || tmdbPartial) page.provisional = true;
       return page;
     }
     const source = option || def;
     const regional = def.regionScoped ? { ...source, key: `pv/nuvio/regions/${ctx.region || DEFAULT_NUVIO_REGION}/${def.id}` } : source;
-    return providerSlice(regional, skip, { allowTmdbOnly: Boolean(ctx.tmdb) });
+    return providerSlice(regional, skip, { allowTmdbOnly: Boolean(ctx.tmdb), pageSize: DIRECT_CATALOG_PAGE_SIZE });
   }
   // Existing CinemaBox browse catalogs default to their first option.
   const option = genre ? options.find((o) => o.label === genre) : options[0];
@@ -837,7 +841,21 @@ async function orderedRow(store, def, kind, extra, ctx) {
     // start with a title already shown.
     const goneKey = `xgone:${src.key}`;
     const gone = new Set(((await store.get(goneKey).catch(() => null))?.ids || []).map(Number));
-    const list = items.filter(([, id]) => !gone.has(Number(id))).map(([t, id]) => ({ id: Number(id), type: t === "s" ? "SERIES" : "MOVIE" }));
+    const list = items.filter(([, id]) => (typeof id === "string" && /^tmdb:\d+$/.test(id)) || !gone.has(Number(id))).map(([t, id, , year, , backdrop, poster, title, overview, rating]) => {
+      const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
+      const item = { id: tmdbOnly ? id : Number(id), type: t === "s" ? "SERIES" : "MOVIE" };
+      if (tmdbOnly) {
+        if (title) item.title = title;
+        if (year) item.year = Number(year);
+        if (overview) item.description = overview;
+        if (Number(rating) > 0) item.rating = String(rating);
+        const style = {};
+        if (typeof poster === "string" && poster.startsWith("/")) style.image = "https://image.tmdb.org/t/p/w500" + poster;
+        if (typeof backdrop === "string" && backdrop.startsWith("/")) style.background_image = "https://image.tmdb.org/t/p/w1280" + backdrop;
+        if (Object.keys(style).length) item.style = style;
+      }
+      return item;
+    });
     list.goneKey = goneKey;
     list.gone = gone;
     return list;
@@ -867,9 +885,9 @@ const GONE_TTL = 86400;
 
 // One page of an ordered whole list (static daily files): hidden and repeated
 // titles out before the page is cut; the list is kept to cut it again.
-function orderedPage(ordered, keep, skip) {
+function orderedPage(ordered, keep, skip, pageSize = PAGE_SIZE) {
   const list = dedupe(ordered.filter(keep));
-  const page = list.slice(skip, skip + PAGE_SIZE);
+  const page = list.slice(skip, skip + pageSize);
   if (ordered.goneKey) Object.assign(page, { goneKey: ordered.goneKey, gone: ordered.gone, list });
   return page;
 }
@@ -1014,6 +1032,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   if (!found) return null;
   const skip = parseSkip(extra.skip);
   const { def } = found;
+  const pageSize = def.nuvio ? DIRECT_CATALOG_PAGE_SIZE : PAGE_SIZE;
   const hide = exclude && exclude.size ? exclude : null;
   const keep = (r) => !hide || !hide.has(titleKey(r?.type, r?.id));
   const ctx = { fanout, background, registry, posterFetch, tmdb: (linking || directCatalog) ? tmdb : null, exclude: hide, directCatalog };
@@ -1057,10 +1076,10 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
     const ordered = rowSearch ? null : await orderedRow(store, def, kind, extra, ctx);
     // Repeated ids out before the page is cut (3.47.2): a title listed twice
     // in a daily file left page 1 one short and repeated it on page 2.
-    if (ordered) result = orderedPage(ordered, keep, skip);
+    if (ordered) result = orderedPage(ordered, keep, skip, pageSize);
     else ({ result, searchComplete = true } = await fillPage(fetchAt, skip, keep, client, ctx));
   } else if (staticRow(def, kind, extra, ctx) && (ordered0 = await orderedRow(store, def, kind, extra, ctx))?.goneKey) {
-    result = orderedPage(ordered0, keep, skip);
+    result = orderedPage(ordered0, keep, skip, pageSize);
   } else {
     ({ result, searchComplete = true } = await fetchAt(skip));
   }
@@ -1070,7 +1089,7 @@ export async function resolveCatalog(client, store, type, id, extra = {}, { fano
   let complete;
   let links = null;
   if (Array.isArray(result)) {
-    raw = dedupe(result).slice(0, PAGE_SIZE);
+    raw = dedupe(result).slice(0, pageSize);
     // Ids are known: the universal ids are read in parallel with the cards.
     if (linking) {
       const keys = raw.map((it) => [addonType(it?.type), Number(it?.id)]).filter(([t, n]) => t && Number.isInteger(n) && n > 0);

@@ -115,7 +115,7 @@ const NUVIO_GENRE_LABELS = new Map(
   [...NUVIO_MOVIE_GENRES, ...NUVIO_SERIES_GENRES].map(([label, id]) => [Number(id), label]),
 );
 
-export async function providerSlice(def, skip = 0, { allowTmdbOnly = false } = {}) {
+export async function providerSlice(def, skip = 0, { allowTmdbOnly = false, pageSize = PAGE_SIZE } = {}) {
   const data = await load(def.key);
   const listed = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
   const all = def.type ? listed.filter((item) => item[0] === (def.type === "series" ? "s" : "m")) : listed;
@@ -129,7 +129,7 @@ export async function providerSlice(def, skip = 0, { allowTmdbOnly = false } = {
     seen.add(key);
     return true;
   });
-  const raw = items.slice(skip, skip + PAGE_SIZE).flatMap(([t, id, genreIds, year, , backdrop, poster, title, overview, rating]) => {
+  const raw = items.slice(skip, skip + pageSize).flatMap(([t, id, genreIds, year, , backdrop, poster, title, overview, rating]) => {
     const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
     const style = {};
     if (typeof backdrop === "string" && backdrop.startsWith("/")) style.background_image = `https://image.tmdb.org/t/p/w1280${backdrop}`;
