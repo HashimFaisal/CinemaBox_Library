@@ -367,7 +367,7 @@
   }
 
   async function start() {
-    if (!/^cbx_\\d+$/.test(id)) return state("badId");
+    if (!/^cbx_\d+$/.test(id)) return state("badId");
     try {
       const res = await fetch(`/meta/${type}/${encodeURIComponent(id)}.json`, { headers: { Accept: "application/json" } });
       if (res.status === 404) return state("notFound");
