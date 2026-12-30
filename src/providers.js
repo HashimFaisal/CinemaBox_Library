@@ -111,33 +111,33 @@ function load(key) {
 export const loadAsset = (key) => load(key);
 
 // One page of a provider row: raw CinemaBox items [{ id, type }].
-export async function providerSlice(def, skip = 0) {
+const NUVIO_GENRE_LABELS = new Map(
+  [...NUVIO_MOVIE_GENRES, ...NUVIO_SERIES_GENRES].map(([label, id]) => [Number(id), label]),
+);
+
+export async function providerSlice(def, skip = 0, { allowTmdbOnly = false } = {}) {
   const data = await load(def.key);
-  const listed = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
-  const all = def.type ? listed.filter((item) => item[0] === (def.type === "series" ? "s" : "m")) : listed;
-  // A title listed twice in a daily file (two TMDB results of the same
-  // CinemaBox title) counts once before the page is cut (3.47.1): the page
-  // stays full and the next page does not start with a title already shown.
-  const seen = new Set();
-  const items = all.filter((x) => {
-    const id = Number(x?.[1]);
-    if (seen.has(id)) return false;
-    seen.add(id);
-    return true;
+  const items = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  const raw = items.slice(skip, skip + PAGE_SIZE).flatMap(([t, id, genreIds, year, , backdrop, poster, title, overview, rating]) => {
+    const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
+    if (tmdbOnly && !allowTmdbOnly) return [];
+    const style = {};
+    if (typeof backdrop === "string" && backdrop.startsWith("/")) style.background_image = `https://image.tmdb.org/t/p/w1280${backdrop}`;
+    if (tmdbOnly && typeof poster === "string" && poster.startsWith("/")) style.image = `https://image.tmdb.org/t/p/w500${poster}`;
+    const item = { id: tmdbOnly ? id : Number(id), type: t === "s" ? "SERIES" : "MOVIE", ...(Object.keys(style).length ? { style } : {}) };
+    if (tmdbOnly) {
+      if (title) item.title = title;
+      if (year) item.year = Number(year);
+      const genres = [...new Set((Array.isArray(genreIds) ? genreIds : []).map(Number).map((genreId) => NUVIO_GENRE_LABELS.get(genreId)).filter(Boolean))];
+      if (genres.length) item.genres = genres;
+      if (overview) item.description = overview;
+      if (Number(rating) > 0) item.rating = String(rating);
+    }
+    return [item];
   });
-  const raw = items.slice(skip, skip + PAGE_SIZE).map(([t, id, , , , backdrop]) => ({
-    id: Number(id),
-    type: t === "s" ? "SERIES" : "MOVIE",
-    ...(typeof backdrop === "string" && backdrop.startsWith("/")
-      ? { style: { background_image: `https://image.tmdb.org/t/p/w1280${backdrop}` } }
-      : {}),
-  }));
-  // No file yet (first deploy of a row, or a failed daily build): a short
-  // cache, so the row fills as soon as the next deploy brings the file.
   if (!Array.isArray(data?.items)) raw.provisional = true;
   return raw;
 }
-
 
 // Live direct-API shelves (3.48.0): no daily JSON files and no identity
 // database. TMDB supplies ranking/provider membership; each candidate is
