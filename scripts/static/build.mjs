@@ -35,16 +35,16 @@ const PAGE = 50;
 // GitHub Pages sites should stay under 1 GB.
 const GENRE_PAGES = Number(process.env.GENRE_PAGES) || 6;
 const BUDGET = (Number(process.env.SITE_BUDGET_MB) || 900) * 1048576;
-// This manifest claims only cbx_<numeric-id>. External IMDb/TMDB IDs are
-// handled by their metadata providers; retaining their duplicate meta files
-// wastes most of the Pages budget. Remove obsolete/non-owned files before
-// measuring the site and deciding how many current title pages fit.
+// The static addon serves both CinemaBox IDs and verified universal IMDb/TMDB
+// IDs. Each title is stored once under the ID exposed by its catalog, while
+// cinemaboxId remains available to the playback plugin. Remove only files that
+// are not valid public metadata IDs before measuring the site.
 function pruneUnclaimedMetaFiles() {
   for (const type of ["movie", "series"]) {
     const dir = path.join(SITE_DIR, "meta", type);
     if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir)) {
-      if (!/^cbx_\d+\.json$/.test(name)) {
+      if (!/^(?:cbx_\d+|tt\d+|tmdb:\d+)\.json$/.test(name)) {
         const file = path.join(dir, name);
         if (fs.statSync(file).isFile()) fs.unlinkSync(file);
       }
@@ -149,11 +149,10 @@ if (manifest.behaviorHints) { manifest.behaviorHints.configurable = false; manif
 delete manifest.config;
 // No settings page on the static site (rows are ordered/hidden in Nuvio itself).
 manifest.behaviorHints = { ...(manifest.behaviorHints || {}), configurable: false, configurationRequired: false };
-// The static site only has title pages for its own rows, so it must not claim
-// every IMDb/TMDB id: titles opened from search or other add-ons would get a
-// 404 here. Only CinemaBox ids are claimed; rows published with IMDb/TMDB ids
-// get their details from Cinemeta/TMDB add-ons and still play through CinemaBox.
-const OWN_PREFIXES = ["cbx_"];
+// Publish metadata for the exact IDs exposed by our catalogs. Verified IMDb
+// and TMDB IDs are backed by prebuilt files, not delegated to a separate
+// metadata addon (which may not be installed in Nuvio).
+const OWN_PREFIXES = ["cbx_", "tt", "tmdb:"];
 manifest.idPrefixes = OWN_PREFIXES;
 manifest.resources = (manifest.resources || []).map((r) => (typeof r === "object" && r.name === "meta" ? { ...r, idPrefixes: OWN_PREFIXES } : r));
 write("manifest.json", publish(JSON.stringify(manifest)));
@@ -223,10 +222,9 @@ log(`catalog pages: ${pages} (failed ${failed}), titles: ${ids.size}`);
 await addon.drain();
 
 // ---------- 3. title pages ----------
-// Only cbx_<id> is claimed by this static addon (see manifest.idPrefixes).
-// Catalogs often expose the verified IMDb/TMDB ID instead, so resolve that ID
-// through the local identity registry and build the CBX page directly. This
-// avoids publishing duplicate tt/tmdb files that Nuvio will never request.
+// Resolve each catalog ID to its CinemaBox source record, then publish the
+// finished meta under the exact catalog ID. This keeps the number of metadata
+// files proportional to titles shown, while supporting cbx_, IMDb and TMDB IDs.
 const claimRows = addon.db.prepare("SELECT scheme, ext, type, cbx FROM claims").all();
 const claimById = new Map();
 for (const row of claimRows) claimById.set(`${row.scheme}/${row.ext}/${row.type}`, Number(row.cbx));
@@ -242,8 +240,8 @@ for (const item of ids.values()) {
     cbx = claimById.get(`${scheme}/${String(item.id).slice(5)}/${item.type}`) || 0;
   }
   if (cbx > 0) {
-    const id = `cbx_${cbx}`;
-    requiredMeta.set(`${item.type}/${id}`, { type: item.type, id });
+    const id = String(item.id);
+    requiredMeta.set(`${item.type}/${id}`, { type: item.type, id, cbxId: `cbx_${cbx}` });
   }
 }
 const now = Date.now();
@@ -251,15 +249,29 @@ const metaList = [...requiredMeta.values()]
   .map((t) => ({ ...t, age: now - (state.metas[`${t.type}/${t.id}`] || 0) }))
   .filter((t) => t.age > META_TTL_DAYS[t.type === "series" ? "series" : "movie"] * 86400e3 || !fs.existsSync(path.join(SITE_DIR, `meta/${t.type}/${t.id}.json`)))
   .sort((a, b) => b.age - a.age);
-log(`title pages to build: ${metaList.length} (CBX-owned IDs only; mapped from ${ids.size} catalog IDs)`);
+log(`title pages to build: ${metaList.length} (CBX source records mapped from ${ids.size} catalog IDs)`);
 const metaStats = { built: 0, notFound: 0, failed: 0, skippedBudget: 0 };
 await pool(metaList, async (t) => {
   if (timeLeft() < META_RESERVE || overBudget()) { metaStats.skippedBudget++; return; }
-  const r = await getJson(`/meta/${t.type}/${encodeURIComponent(t.id)}.json`, { timeout: 120000, tries: 5 });
+  const r = await getJson(`/meta/${t.type}/${encodeURIComponent(t.cbxId)}.json`, { timeout: 120000, tries: 5 });
   if (r.status === 404) { metaStats.notFound++; return; }
   if (r.status !== 200 || !r.body?.meta) { metaStats.failed++; return; }
-  const body = { ...r.body, meta: { ...r.body.meta, id: t.id } };
-  write(`meta/${t.type}/${t.id}.json`, publish(JSON.stringify(body)));
+  const sourceId = t.cbxId;
+  const targetId = t.id;
+  const body = { ...r.body, meta: {
+    ...r.body.meta,
+    id: targetId,
+    cinemaboxId: sourceId,
+    ...(Array.isArray(r.body.meta.videos) ? {
+      videos: r.body.meta.videos.map((video) => ({
+        ...video,
+        id: String(video.id || "").startsWith(`${sourceId}:`)
+          ? `${targetId}${String(video.id).slice(sourceId.length)}`
+          : video.id,
+      })),
+    } : {}),
+  } };
+  write(`meta/${t.type}/${targetId}.json`, publish(JSON.stringify(body)));
   state.metas[`${t.type}/${t.id}`] = Date.now();
   if (++metaStats.built % 250 === 0) { saveState(); log(`title pages: ${metaStats.built}`); }
 }, Number(process.env.META_CONCURRENCY) || Math.min(CONCURRENCY, 8));
