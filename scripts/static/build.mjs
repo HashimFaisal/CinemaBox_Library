@@ -59,7 +59,7 @@ function pruneUnclaimedMetaFiles() {
     const dir = path.join(SITE_DIR, "meta", type);
     if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir)) {
-      if (!/^cbx_\\d+\\.json$/.test(name)) {
+      if (!/^cbx_\d+\.json$/.test(name)) {
         const file = path.join(dir, name);
         if (fs.statSync(file).isFile()) fs.unlinkSync(file);
       }
@@ -233,11 +233,11 @@ for (const row of claimRows) claimById.set(`${row.scheme}/${row.ext}/${row.type}
 const requiredMeta = new Map();
 for (const item of ids.values()) {
   let cbx = 0;
-  let match = /^cbx_(\\d+)$/.exec(String(item.id));
+  let match = /^cbx_(\d+)$/.exec(String(item.id));
   if (match) cbx = Number(match[1]);
-  else if (/^tt\\d+$/.test(String(item.id))) {
+  else if (/^tt\d+$/.test(String(item.id))) {
     cbx = claimById.get(`imdb/${item.id}/${item.type}`) || 0;
-  } else if (/^tmdb:\\d+$/.test(String(item.id))) {
+  } else if (/^tmdb:\d+$/.test(String(item.id))) {
     const scheme = item.type === "movie" ? "tmdb:movie" : "tmdb:tv";
     cbx = claimById.get(`${scheme}/${String(item.id).slice(5)}/${item.type}`) || 0;
   }
