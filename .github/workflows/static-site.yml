@@ -13,6 +13,10 @@ on:
       backfill:
         description: "Linking time (minutes)"
         default: "60"
+      reseed:
+        description: "Import the Cloudflare D1 registry again (linked titles, catalog indexes)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,8 +51,8 @@ jobs:
           key: static-${{ github.run_id }}
           restore-keys: static-
 
-      - name: Seed from the Cloudflare registry (first run only)
-        if: steps.cache.outputs.cache-matched-key == ''
+      - name: Seed from the Cloudflare registry (first run, or when asked)
+        if: steps.cache.outputs.cache-matched-key == '' || github.event.inputs.reseed == 'true'
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
