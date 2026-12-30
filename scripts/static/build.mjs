@@ -131,6 +131,13 @@ if (manifest.behaviorHints) { manifest.behaviorHints.configurable = false; manif
 delete manifest.config;
 // No settings page on the static site (rows are ordered/hidden in Nuvio itself).
 manifest.behaviorHints = { ...(manifest.behaviorHints || {}), configurable: false, configurationRequired: false };
+// The static site only has title pages for its own rows, so it must not claim
+// every IMDb/TMDB id: titles opened from search or other add-ons would get a
+// 404 here. Only CinemaBox ids are claimed; rows published with IMDb/TMDB ids
+// get their details from Cinemeta/TMDB add-ons and still play through CinemaBox.
+const OWN_PREFIXES = ["cbx_"];
+manifest.idPrefixes = OWN_PREFIXES;
+manifest.resources = (manifest.resources || []).map((r) => (typeof r === "object" && r.name === "meta" ? { ...r, idPrefixes: OWN_PREFIXES } : r));
 write("manifest.json", publish(JSON.stringify(manifest)));
 log(`manifest: ${manifest.catalogs.length} catalogs`);
 
