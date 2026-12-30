@@ -90,9 +90,9 @@ test("home row order follows user configuration; Popular Series is a home row", 
   assert.ok(popular[0].extra.some((e) => e.name === "genre"));
 });
 
-test("Nuvio catalog manifest is versioned; Popular Movies and Popular Series are on Home (3.47.27)", () => {
+test("Nuvio catalog manifest is versioned; Popular Movies and Popular Series are on Home (3.47.28)", () => {
   const manifest = buildManifest("https://example.test", { imdb: true });
-  assert.equal(ADDON_VERSION, "3.47.27");
+  assert.equal(ADDON_VERSION, "3.47.28");
   assert.equal(DATA_VERSION, "3.31.0");
   assert.equal(manifest.version, ADDON_VERSION);
   for (const row of manifest.catalogs.filter((c) => expectedIds.includes(c.id))) {
