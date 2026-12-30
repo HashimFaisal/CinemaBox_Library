@@ -9,7 +9,7 @@
 // and no D1 query at request time.
 
 import { PAGE_SIZE, discoverOptions } from "./config.js";
-import { NUVIO_CATALOGS, filterNuvioItems } from "./nuvio-catalogs.js";
+import { NUVIO_CATALOGS, NUVIO_MOVIE_GENRES, NUVIO_SERIES_GENRES, filterNuvioItems } from "./nuvio-catalogs.js";
 import { bridgeTmdbHits } from "./smartsearch.js";
 
 export const PROVIDER_REGIONS = ["SA", "AE"];
