@@ -7,6 +7,8 @@ on:
       - "src/**"
       - "migrations/**"
       - "tests/**"
+      - "public/**/*.html"
+      - "public/**/*.js"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/static-site.yml"

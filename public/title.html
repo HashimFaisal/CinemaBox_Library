@@ -312,7 +312,18 @@
     root.querySelectorAll(".t-sec").forEach((s) => S.arrows(s));
     loadSimilar(simSec, simBox, nav, sections);
   }
-  let similar = null;
+  const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
+  async function liveDetails(showId) {
+    let last;
+    for (const base of API_BASES) {
+      try {
+        const res = await fetch(`${base}/shows/shows/dynamic/${showId}`, { headers: { Accept: "application/json", "Accept-Language": S.lang === "en" ? "en" : "ar" } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (e) { last = e; }
+    }
+    throw last || new Error("cinemabox_unavailable");
+  }
   function loadSimilar(sec, box, nav, sections) {
     const show = (metas) => {
       if (!metas.length) return;
@@ -321,8 +332,18 @@
       nav.replaceWith(tabs(sections));
       S.arrows(sec);
     };
-    if (similar) return show(similar);
-    S.catalog(type, "cbx-similar", `similar=${id}`).then((metas) => { similar = metas.slice(0, 20); show(similar); }).catch(() => {});
+    const showId = Number(String(id).replace(/^cbx_/, ""));
+    if (!Number.isSafeInteger(showId) || showId <= 0) return;
+    liveDetails(showId).then((body) => {
+      const related = (body.sections || []).find((s) => /related/i.test(String(s.title || "")) || s.section_type === "normalPoster");
+      const metas = (related?.data || []).map((raw) => {
+        const itemType = String(raw.type || "").toUpperCase() === "SERIES" ? "series" : "movie";
+        const itemId = Number(raw.id);
+        if (!Number.isSafeInteger(itemId) || itemId <= 0 || !raw.title) return null;
+        return { id: `cbx_${itemId}`, type: itemType, name: String(raw.title), poster: raw.style?.image || "", background: raw.style?.background_image || "" };
+      }).filter(Boolean).filter((m) => m.type === type);
+      show(metas.slice(0, 20));
+    }).catch(() => {});
   }
 
   // Round icon buttons beside the trailer (3.33.0): My List, Watched, Share.
@@ -346,19 +367,17 @@
   }
 
   async function start() {
-    if (!/^(cbx_\d+|tt\d{5,10})$/.test(id)) return state("badId");
+    if (!/^cbx_\d+$/.test(id)) return state("badId");
     try {
-      if (id.startsWith("tt")) {
-        const res = await fetch(`/api/title/${type}/${id}.json`);
-        const body = await res.json().catch(() => null);
-        if (!res.ok || !body || !body.redirect) return state(res.status === 404 ? "notFound" : "failed");
-        id = body.redirect;
-        history.replaceState(null, "", `/title.html?type=${body.type || type}&id=${id}`);
-      }
-      const res = await fetch(`/api/title/${type}/${id}.json`);
+      const res = await fetch(`/meta/${type}/${encodeURIComponent(id)}.json`, { headers: { Accept: "application/json" } });
       if (res.status === 404) return state("notFound");
-      data = await res.json().catch(() => null);
-      if (!res.ok || !data) return state("failed");
+      const body = await res.json().catch(() => null);
+      const m = body?.meta;
+      if (!res.ok || !m) return state("failed");
+      data = {
+        title: { id: m.id || id, type, name: m.name || "", poster: m.poster || "", background: m.background || "", description: m.description || "", year: m.releaseInfo || "", genres: Array.isArray(m.genres) ? m.genres : [], rating: m.imdbRating || "" },
+        enrichment: {}
+      };
     } catch { return state("offline"); }
     render();
   }
