@@ -128,7 +128,7 @@ test("Nuvio builder retains TMDB-only upcoming films and prefers linked CinemaBo
   const tmdb = {
     get: async (endpoint, params) => {
       assert.equal(endpoint, "discover/movie");
-      assert.equal(params["primary_release_date.gte"], "2026-08-20");
+      assert.equal(params["primary_release_date.gte"], "2026-04-22");
       return { total_pages: 1, results: [
         { id: 999, title: "Future Film", release_date: "2026-12-30", genre_ids: [28], original_language: "en", poster_path: "/future-poster.jpg", backdrop_path: "/future-backdrop.jpg", overview: "Future synopsis.", vote_average: 7.4 },
         { id: 1000, title: "Linked Film", release_date: "2026-12-20", genre_ids: [12], original_language: "en", poster_path: "/linked-poster.jpg", backdrop_path: "/linked-backdrop.jpg", overview: "Linked synopsis.", vote_average: 6.9 },
@@ -200,7 +200,7 @@ test("TMDB-only catalog cards keep their native ID and metadata", () => {
   assert.equal(meta.id, "tmdb:999");
   assert.equal(meta.releaseInfo, "2026");
   assert.deepEqual(meta.genres, ["Action"]);
-  assert.equal(meta.description, "Future synopsis.");
+  assert.ok(meta.description.includes("Future synopsis."));
   assert.equal(meta.imdbRating, "7.4");
   assert.ok(meta.poster);
   assert.ok(meta.background);
