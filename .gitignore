@@ -13,3 +13,6 @@ public/an/
 public/.an-new/
 public/ws/
 public/.ws-new/
+.static-cache
+site
+dump.sql

@@ -1,0 +1,81 @@
+name: Static library (GitHub Pages)
+
+# Builds the whole addon as static JSON files and publishes them on GitHub
+# Pages: free, no request limits per user, served by a global CDN.
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Build time limit (minutes)"
+        default: "320"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: static-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts || npm install --ignore-scripts
+
+      - name: Restore build cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .static-cache
+            site
+          key: static-${{ github.run_id }}
+          restore-keys: static-
+
+      - name: Seed from the Cloudflare registry (first run only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 d1 export cinemabox-library-ids --remote --no-schema --output=dump.sql
+          node --no-warnings scripts/static/seed-d1.mjs dump.sql .static-cache/library.sqlite
+
+      - name: Build site
+        continue-on-error: true
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          STATIC_MINUTES: ${{ github.event.inputs.minutes || '320' }}
+          MAX_PAGES: "20"
+          CONCURRENCY: "8"
+        run: node --no-warnings scripts/static/build.mjs
+
+      - name: Save build cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .static-cache
+            site
+          key: static-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
