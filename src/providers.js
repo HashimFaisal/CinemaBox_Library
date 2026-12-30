@@ -115,12 +115,26 @@ const NUVIO_GENRE_LABELS = new Map(
   [...NUVIO_MOVIE_GENRES, ...NUVIO_SERIES_GENRES].map(([label, id]) => [Number(id), label]),
 );
 
+const NUVIO_GENRE_LABELS = new Map(
+  [...NUVIO_MOVIE_GENRES, ...NUVIO_SERIES_GENRES].map(([label, id]) => [Number(id), label]),
+);
+
 export async function providerSlice(def, skip = 0, { allowTmdbOnly = false } = {}) {
   const data = await load(def.key);
-  const items = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  const listed = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
+  const all = def.type ? listed.filter((item) => item[0] === (def.type === "series" ? "s" : "m")) : listed;
+  const seen = new Set();
+  const items = all.filter((item) => {
+    const id = item?.[1];
+    const key = typeof id === "string" && /^tmdb:\d+$/.test(id) ? id : Number(id);
+    if (typeof id === "string" && /^tmdb:\d+$/.test(id) && !allowTmdbOnly) return false;
+    if (!Number.isFinite(key) && typeof key !== "string") return false;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const raw = items.slice(skip, skip + PAGE_SIZE).flatMap(([t, id, genreIds, year, , backdrop, poster, title, overview, rating]) => {
     const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
-    if (tmdbOnly && !allowTmdbOnly) return [];
     const style = {};
     if (typeof backdrop === "string" && backdrop.startsWith("/")) style.background_image = `https://image.tmdb.org/t/p/w1280${backdrop}`;
     if (tmdbOnly && typeof poster === "string" && poster.startsWith("/")) style.image = `https://image.tmdb.org/t/p/w500${poster}`;
