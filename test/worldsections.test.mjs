@@ -73,6 +73,31 @@ test("direct world shelves request enough upstream results for Nuvio's 50-card p
   assert.ok(calls.every((params) => params.sort === "release_date"));
 });
 
+test("direct world shelves apply skip after filtering mixed movie and series source pages", async () => {
+  const def = HOME_CATALOGS.find((row) => row.id === "cbx-world-movie-action");
+  const calls = [];
+  const client = {
+    async search(params) {
+      calls.push(params);
+      const start = (params.page - 1) * params.pageSize;
+      const all = Array.from({ length: 1200 }, (_, i) => ({
+        id: i + 1,
+        type: i % 2 === 0 ? "MOVIE" : "SERIES",
+      }));
+      const page = all.slice(start, start + params.pageSize);
+      const results = params.genre
+        ? (params.genre === "Action" ? page.filter((item) => item.type === "MOVIE") : [])
+        : page;
+      return { pagination: { total_pages: 3 }, results };
+    },
+  };
+
+  const got = await directWorldSlice(client, def, 190, {});
+  assert.equal(got.raw.length, 50);
+  assert.deepEqual(got.raw.map((item) => item.id), Array.from({ length: 50 }, (_, i) => 381 + i * 2));
+  assert.ok(calls.some((params) => params.page === 2), "the filtered section must continue into the next source page");
+});
+
 test("direct world shelves merge detail-classified new titles with older genre results", async () => {
   const def = HOME_CATALOGS.find((row) => row.id === "cbx-world-series-horror");
   const recent = { id: 9001, type: "SERIES", title: "New Horror Series", year: 2026 };
