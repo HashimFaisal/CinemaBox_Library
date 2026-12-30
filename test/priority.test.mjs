@@ -10,7 +10,7 @@
 //   5. series with several seasons and episodes
 //   6. title with complete CinemaBox data (does not block the enrichment)
 
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createAddon } from "../src/addon.js";
 import { ENRICH, IMDB_POSTER_TEMPLATE } from "../src/config.js";
@@ -162,7 +162,11 @@ test("3b. title TMDB lists under another name: OMDb link, then TMDB through the 
 });
 
 // 4 ------------------------------------------------------------------------
-test("4. movie on neither source: the CinemaBox meta exactly as without enrichment", async () => {
+test("4. movie on neither source: the CinemaBox meta exactly as without enrichment", async (t) => {
+  // The release-anniversary banner is time-dependent; keep this fixture away
+  // from its date window so the CinemaBox-only description stays deterministic.
+  mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 6, 1) });
+  t.after(() => mock.timers.reset());
   const { get, store } = setup();
   const enriched = await get("/meta/movie/cbx_5301.json");
   const plain = await setup().get("/meta/movie/cbx_5301.json", {});

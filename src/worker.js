@@ -259,8 +259,44 @@ export async function afterStatic(request, env, res) {
   }
 }
 
+// Device HTTP caches (Nuvio/OkHttp) can validate an expired JSON response
+// without downloading its body again. Keep the full 200 response in the edge
+// cache; only turn the response sent to the device into 304 when its validator
+// matches. This also covers prebuilt ASSETS responses and pages adjusted by
+// afterStatic, so the validator always describes the exact bytes being sent.
+export async function withDeviceValidator(request, response) {
+  if (request.method !== "GET" || response?.status !== 200) return response;
+  const cacheControl = response.headers.get("Cache-Control") || "";
+  const contentType = response.headers.get("Content-Type") || "";
+  if (/no-store/i.test(cacheControl) || !/json/i.test(contentType)) return response;
+
+  const bytes = await response.clone().arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const binary = Array.from(new Uint8Array(digest), (b) => String.fromCharCode(b)).join("");
+  const etag = `"${btoa(binary)}"`;
+  const headers = new Headers(response.headers);
+  headers.set("ETag", etag);
+
+  const supplied = request.headers.get("If-None-Match");
+  const matches = supplied?.split(",").some((candidate) => {
+    const value = candidate.trim();
+    return value === "*" || value.replace(/^W\//, "") === etag;
+  });
+  if (matches) {
+    headers.delete("Content-Length");
+    headers.delete("Content-Type");
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
-    return (await staticPage(request, env)) || afterStatic(request, env, await cachedHandle(request, env, ctx));
+    const response = (await staticPage(request, env)) || afterStatic(request, env, await cachedHandle(request, env, ctx));
+    return withDeviceValidator(request, response);
   },
 };
