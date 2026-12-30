@@ -280,7 +280,7 @@ export async function withDeviceValidator(request, response) {
   const supplied = request.headers.get("If-None-Match");
   const matches = supplied?.split(",").some((candidate) => {
     const value = candidate.trim();
-    return value === "*" || value.replace(/^W\\//, "") === etag;
+    return value === "*" || value.replace(/^W\//, "") === etag;
   });
   if (matches) {
     headers.delete("Content-Length");
