@@ -35,21 +35,6 @@ const PAGE = 50;
 // GitHub Pages sites should stay under 1 GB.
 const GENRE_PAGES = Number(process.env.GENRE_PAGES) || 6;
 const BUDGET = (Number(process.env.SITE_BUDGET_MB) || 900) * 1048576;
-let siteBytes = 0;
-(function measure(dir) {
-  if (!fs.existsSync(dir)) return;
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const f = path.join(dir, e.name);
-    if (e.isDirectory()) measure(f); else siteBytes += fs.statSync(f).size;
-  }
-})(SITE_DIR);
-const overBudget = () => siteBytes > BUDGET;
-const META_TTL_DAYS = { movie: 10, series: 2 };
-const ADMIN = crypto.randomBytes(16).toString("hex");
-const STATE_FILE = path.join(path.dirname(DB_FILE), "static-state.json");
-// Catalogs that need query-time computation (free text search, per-title similar lists).
-const DYNAMIC_CATALOGS = new Set(["cbx-search", "cbx-similar"]);
-
 // This manifest claims only cbx_<numeric-id>. External IMDb/TMDB IDs are
 // handled by their metadata providers; retaining their duplicate meta files
 // wastes most of the Pages budget. Remove obsolete/non-owned files before
@@ -67,6 +52,21 @@ function pruneUnclaimedMetaFiles() {
   }
 }
 pruneUnclaimedMetaFiles();
+
+let siteBytes = 0;
+(function measure(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) measure(f); else siteBytes += fs.statSync(f).size;
+  }
+})(SITE_DIR);
+const overBudget = () => siteBytes > BUDGET;
+const META_TTL_DAYS = { movie: 10, series: 2 };
+const ADMIN = crypto.randomBytes(16).toString("hex");
+const STATE_FILE = path.join(path.dirname(DB_FILE), "static-state.json");
+// Catalogs that need query-time computation (free text search, per-title similar lists).
+const DYNAMIC_CATALOGS = new Set(["cbx-search", "cbx-similar"]);
 
 const log = (...a) => console.log(`[${((Date.now() - START) / 60e3).toFixed(1)}m]`, ...a);
 const timeLeft = () => DEADLINE - Date.now();
