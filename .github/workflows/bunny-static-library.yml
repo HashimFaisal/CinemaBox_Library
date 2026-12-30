@@ -7,6 +7,13 @@ on:
     paths:
       - ".github/workflows/bunny-static-library.yml"
       - "scripts/build-library.mjs"
+      - "src/addon.js"
+      - "src/catalogs.js"
+      - "src/catindex.js"
+      - "src/config.js"
+      - "src/nuvio-catalogs.js"
+      - "src/providers.js"
+      - "src/worldsections.js"
   schedule:
     # 03:00 Baghdad time (UTC+3)
     - cron: "0 0 * * *"
@@ -46,6 +53,21 @@ jobs:
         with: { path: public/ex, key: none-ex, restore-keys: exclusive-v1- }
       - name: Require section-lock data
         run: test -s public/ex/exclusive.json || { echo "Exclusive-section data is missing; refusing to publish an incomplete catalogue."; exit 1; }
+      - name: Wait for production catalogue code to be deployed
+        shell: bash
+        run: |
+          for attempt in $(seq 1 40); do
+            nonce="${GITHUB_RUN_ID}-${attempt}-$(date +%s)"
+            ttl="$(curl -sS -D - -o /dev/null --max-time 30 "https://cinemabox-library.vercel.app/catalog/series/documentary-series.json?__cbx_live=1&__cbx_nonce=${nonce}" | awk 'BEGIN { IGNORECASE=1 } /^x-cbx-refresh-ttl:/ { gsub("\r", ""); print $2 }' | tail -n 1)"
+            echo "Production readiness attempt ${attempt}: refresh TTL=${ttl:-missing}"
+            if [[ "${ttl:-}" =~ ^[0-9]+$ ]] && [ "$ttl" -ge 300 ]; then
+              echo "Production catalogue code is current."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Production deployment has not picked up the latest catalogue fix; refusing to publish."
+          exit 1
       - name: Build static catalogue from the live production addon
         env:
           CBX_ORIGIN: https://cinemabox-library.vercel.app
