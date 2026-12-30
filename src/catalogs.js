@@ -500,7 +500,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
       const allowed = new Set(shelf.map(([t, id]) => titleKey(t === "s" ? "series" : "movie", id)));
       const allowedByTmdb = new Map();
       for (const [, id, , , , , , , , , tmdbId] of shelf) {
-        const parsedId = typeof id === "string" ? Number(id.match(/^tmdb:(\\d+)$/)?.[1]) : 0;
+        const parsedId = typeof id === "string" ? Number(id.match(/^tmdb:(\d+)$/)?.[1]) : 0;
         const sourceId = Number(tmdbId) || parsedId;
         if (sourceId > 0) allowedByTmdb.set(sourceId, id);
       }
@@ -519,7 +519,7 @@ async function discoverCatalog(client, store, def, genre, skip, ctx, query = "")
           for (const result of results) {
             const id = allowedByTmdb.get(Number(result?.id));
             if (!id) continue;
-            const tmdbOnly = typeof id === "string" && /^tmdb:\\d+$/.test(id);
+            const tmdbOnly = typeof id === "string" && /^tmdb:\d+$/.test(id);
             const item = { id, type: def.type };
             if (tmdbOnly) {
               const date = String(result.release_date || result.first_air_date || "");
