@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { buildManifest } from "../src/addon.js";
 import { ADDON_VERSION, DATA_VERSION, DISCOVER_CATALOGS, discoverOptions } from "../src/config.js";
 import { toCatalogItems } from "../src/mappers.js";
+import { resolveCatalog } from "../src/catalogs.js";
 import { DEFAULT_NUVIO_REGION, NUVIO_CATALOGS, NUVIO_REGIONS, filterNuvioItems } from "../src/nuvio-catalogs.js";
 import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
 import { buildOne, rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
@@ -204,4 +205,24 @@ test("TMDB-only catalog cards keep their native ID and metadata", () => {
   assert.equal(meta.imdbRating, "7.4");
   assert.ok(meta.poster);
   assert.ok(meta.background);
+});
+
+test("TMDB-only Nuvio entries survive ordered-row pagination with the manifest page size", async () => {
+  clearProviderCache();
+  const items = Array.from({ length: 25 }, (_, i) => [
+    "m", "tmdb:" + (9000 + i), [28], 2026, "en",
+    "/backdrop-" + i + ".jpg", "/poster-" + i + ".jpg",
+    "Future Film " + i, "Synopsis " + i, 7.1, 9000 + i,
+  ]);
+  useProviderAssets({ fetch: async () => new Response(JSON.stringify({ items })) });
+  const store = { get: async () => null };
+  const first = await resolveCatalog({}, store, "movie", "trending-movies", { skip: "0" });
+  const second = await resolveCatalog({}, store, "movie", "trending-movies", { skip: "20" });
+  assert.equal(first.metas.length, 20);
+  assert.equal(second.metas.length, 5);
+  assert.equal(first.metas[0].id, "tmdb:9000");
+  assert.equal(first.metas[0].name, "Future Film 0");
+  assert.equal(second.metas[0].id, "tmdb:9020");
+  assert.equal(new Set([...first.metas, ...second.metas].map((item) => item.id)).size, 25);
+  clearProviderCache();
 });
