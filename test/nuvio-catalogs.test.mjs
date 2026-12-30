@@ -5,7 +5,7 @@ import { ADDON_VERSION, DATA_VERSION, DISCOVER_CATALOGS, discoverOptions } from 
 import { toCatalogItems } from "../src/mappers.js";
 import { DEFAULT_NUVIO_REGION, NUVIO_CATALOGS, NUVIO_REGIONS, filterNuvioItems } from "../src/nuvio-catalogs.js";
 import { clearProviderCache, providerSlice, useProviderAssets } from "../src/providers.js";
-import { rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
+import { buildOne, rankNuvioHits } from "../scripts/build-nuvio-catalogs.mjs";
 
 const expectedIds = [
   "trending-movies", "trending-series", "popular-movies", "popular-series",
@@ -108,23 +108,38 @@ test("TMDB backdrop from a static Nuvio row becomes Nuvio background artwork", (
   assert.equal(metas[0].landscapePoster, metas[0].background);
 });
 
-test("TMDB discovery results preserve upstream ranking while deduplicating and enriching artwork", () => {
+test("TMDB discovery results preserve ranking and retain unmatched TMDB IDs", () => {
   const items = rankNuvioHits([
-    { t: "m", cbx: 10, pop: 4, genres: [28], year: 2025, releaseDate: "2025-02-14", language: "en", backdrop: "/first.jpg" },
-    { t: "m", cbx: 10, pop: 8, genres: [12], year: 2025, releaseDate: "2025-02-14", language: "en" },
-    { t: "m", cbx: 13, pop: 1, genres: [28], year: 2026, releaseDate: "2026-12-02", language: "en" },
-    { t: "m", cbx: 14, pop: 99, genres: [28], year: 2026, releaseDate: "2026-03-10", language: "en" },
-    { t: "m", cbx: 15, pop: 100, genres: [35], year: 2026, language: "en" },
-    { t: "s", cbx: 12, pop: 6, genres: [18], year: 2024, releaseDate: "2024-11-01", language: "ko", backdrop: "/series.jpg" },
-    { t: "m", cbx: 0, pop: 999, genres: [35] },
+    { t: "m", id: 10, tmdbId: 1000, pop: 4, genres: [28], year: 2025, releaseDate: "2025-02-14", language: "en", backdrop: "/first.jpg" },
+    { t: "m", id: 10, tmdbId: 1000, pop: 8, genres: [12], year: 2025, releaseDate: "2025-02-14", language: "en" },
+    { t: "m", id: "tmdb:13", tmdbId: 13, genres: [28], year: 2026, releaseDate: "2026-12-02", language: "en", backdrop: "/backdrop.jpg", poster: "/poster.jpg", title: "Upcoming", overview: "A future film.", rating: 7.4 },
+    { t: "m", id: "tmdb:13", tmdbId: 13, genres: [12], year: 2026, language: "en" },
+    { t: "s", id: 12, tmdbId: 12, genres: [18], year: 2024, releaseDate: "2024-11-01", language: "ko", backdrop: "/series.jpg" },
+    { t: "m", id: "", genres: [35] },
   ]);
   assert.deepEqual(items, [
-    ["m", 10, [28, 12], 2025, "en", "/first.jpg"],
-    ["m", 13, [28], 2026, "en", ""],
-    ["m", 14, [28], 2026, "en", ""],
-    ["m", 15, [35], 2026, "en", ""],
-    ["s", 12, [18], 2024, "ko", "/series.jpg"],
+    ["m", 10, [28, 12], 2025, "en", "/first.jpg", "", "", "", 0, 1000],
+    ["m", "tmdb:13", [28, 12], 2026, "en", "/backdrop.jpg", "/poster.jpg", "Upcoming", "A future film.", 7.4, 13],
+    ["s", 12, [18], 2024, "ko", "/series.jpg", "", "", "", 0, 12],
   ]);
+});
+
+test("Nuvio builder retains TMDB-only upcoming films and prefers linked CinemaBox IDs", async () => {
+  const tmdb = {
+    get: async (endpoint, params) => {
+      assert.equal(endpoint, "discover/movie");
+      assert.equal(params["primary_release_date.gte"], "2026-04-22");
+      return { total_pages: 1, results: [
+        { id: 999, title: "Future Film", release_date: "2026-12-30", genre_ids: [28], original_language: "en", poster_path: "/future-poster.jpg", backdrop_path: "/future-backdrop.jpg", overview: "Future synopsis.", vote_average: 7.4 },
+        { id: 1000, title: "Linked Film", release_date: "2026-12-20", genre_ids: [12], original_language: "en", poster_path: "/linked-poster.jpg", backdrop_path: "/linked-backdrop.jpg", overview: "Linked synopsis.", vote_average: 6.9 },
+      ] };
+    },
+  };
+  const items = await buildOne(tmdb, { movie: new Map([[1000, 42]]), tv: new Map() }, "new-and-upcoming-movies", new Date("2026-12-18T00:00:00.000Z"));
+  assert.equal(items[0][1], "tmdb:999");
+  assert.equal(items[0][7], "Future Film");
+  assert.equal(items[1][1], 42);
+  assert.equal(items[1][7], "");
 });
 
 test("static Nuvio asset pages apply filters before skip", async () => {
@@ -156,4 +171,37 @@ test("a title listed twice in a daily file counts once before the page is cut (3
   assert.deepEqual((await providerSlice({ key: "pv/dup" }, 0)).map((x) => x.id), [1, 2, 3]);
   assert.deepEqual((await providerSlice({ key: "pv/dup" }, 2)).map((x) => x.id), [3]);
   clearProviderCache();
+});
+
+test("TMDB-only catalog cards are shown only when external metadata is enabled", async () => {
+  clearProviderCache();
+  useProviderAssets({ fetch: async () => new Response(JSON.stringify({ items: [
+    ["m", "tmdb:999", [28], 2026, "en", "/backdrop.jpg", "/poster.jpg", "Future Film", "Future synopsis.", 7.4],
+    ["m", 1000, [28], 2026, "en"],
+  ] })) });
+  const def = { key: "pv/nuvio/tmdb-test", filter: {} };
+  assert.deepEqual((await providerSlice(def, 0)).map((item) => item.id), [1000]);
+  const withExternal = await providerSlice(def, 0, { allowTmdbOnly: true });
+  assert.equal(withExternal[0].id, "tmdb:999");
+  assert.equal(withExternal[0].title, "Future Film");
+  assert.equal(withExternal[0].style.image, "https://image.tmdb.org/t/p/w500/poster.jpg");
+  clearProviderCache();
+});
+
+test("TMDB-only catalog cards keep their native ID and metadata", () => {
+  const [meta] = toCatalogItems([{
+    id: "tmdb:999", type: "MOVIE", title: "Future Film", year: 2026,
+    genres: ["Action"], description: "Future synopsis.", rating: "7.4",
+    style: {
+      image: "https://image.tmdb.org/t/p/w500/poster.jpg",
+      background_image: "https://image.tmdb.org/t/p/w1280/backdrop.jpg",
+    },
+  }]);
+  assert.equal(meta.id, "tmdb:999");
+  assert.equal(meta.releaseInfo, "2026");
+  assert.deepEqual(meta.genres, ["Action"]);
+  assert.ok(meta.description.includes("Future synopsis."));
+  assert.equal(meta.imdbRating, "7.4");
+  assert.ok(meta.poster);
+  assert.ok(meta.background);
 });
