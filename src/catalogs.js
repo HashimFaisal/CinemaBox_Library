@@ -367,6 +367,18 @@ async function indexedSlice(client, store, type, params, skip, ctx, year = null)
   return null;
 }
 
+// Generic source-page slicing for unfiltered endpoints such as addon search.
+// Keep this separate from filteredPagedSlice: search intentionally returns
+// mixed media types and its cursor is the upstream search cursor.
+async function pagedSlice(skip, fetchPage) {
+  const page = Math.floor(skip / PAGE_SIZE) + 1;
+  const offset = skip % PAGE_SIZE;
+  const data = await fetchPage(page, PAGE_SIZE);
+  const total = Number(data?.pagination?.total_pages);
+  if (Number.isFinite(total) && total === 0) return [];
+  return resultsOf(data).slice(offset);
+}
+
 // Live CinemaBox request of a list (no index: tests without internal
 // invocations). Year windows and page limits only apply to the index.
 const liveQuery = (type, params) => ({
