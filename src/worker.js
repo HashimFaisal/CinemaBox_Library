@@ -264,7 +264,7 @@ export async function afterStatic(request, env, res) {
 // cache; only turn the response sent to the device into 304 when its validator
 // matches. This also covers prebuilt ASSETS responses and pages adjusted by
 // afterStatic, so the validator always describes the exact bytes being sent.
-async function withDeviceValidator(request, response) {
+export async function withDeviceValidator(request, response) {
   if (request.method !== "GET" || response?.status !== 200) return response;
   const cacheControl = response.headers.get("Cache-Control") || "";
   const contentType = response.headers.get("Content-Type") || "";
