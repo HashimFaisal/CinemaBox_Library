@@ -115,10 +115,6 @@ const NUVIO_GENRE_LABELS = new Map(
   [...NUVIO_MOVIE_GENRES, ...NUVIO_SERIES_GENRES].map(([label, id]) => [Number(id), label]),
 );
 
-const NUVIO_GENRE_LABELS = new Map(
-  [...NUVIO_MOVIE_GENRES, ...NUVIO_SERIES_GENRES].map(([label, id]) => [Number(id), label]),
-);
-
 export async function providerSlice(def, skip = 0, { allowTmdbOnly = false } = {}) {
   const data = await load(def.key);
   const listed = Array.isArray(data?.items) ? filterNuvioItems(data.items, def.filter || {}) : [];
