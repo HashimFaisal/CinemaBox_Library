@@ -75,14 +75,56 @@ const ofType = (type) => (raw) => addonType(raw?.type) === type;
 // resolveCatalog completes them with the details records (cards.js) and maps
 // them to Nuvio metas.
 
-// Fetch one upstream page that contains `skip` and return the items from `skip` on.
-async function pagedSlice(skip, fetchPage) {
-  const page = Math.floor(skip / PAGE_SIZE) + 1;
-  const offset = skip % PAGE_SIZE;
-  const data = await fetchPage(page, PAGE_SIZE);
-  const total = Number(data?.pagination?.total_pages);
-  if (Number.isFinite(total) && total === 0) return [];
-  return resultsOf(data).slice(offset);
+// Build the logical, type-filtered list before applying Nuvio's skip.
+// CinemaBox category pages can contain both MOVIE and SERIES even when a type
+// was requested. Applying skip to the raw page first shifts the cursor whenever
+// the other type is present, which silently loses titles while scrolling.
+export async function filteredPagedSlice(skip, fetchPage, predicate, {
+  sourcePageSize = 400,
+  resultPageSize = PAGE_SIZE,
+  maxPages = 1500,
+} = {}) {
+  const start = Math.max(0, Number(skip) || 0);
+  const end = start + resultPageSize;
+  const matched = [];
+  const seen = new Set();
+  let provisional = false;
+
+  for (let page = 1; page <= maxPages && matched.length < end; page++) {
+    let data;
+    try {
+      data = await fetchPage(page, sourcePageSize);
+    } catch {
+      provisional = true;
+      break;
+    }
+    if (!data || !Array.isArray(data.results)) {
+      provisional = true;
+      break;
+    }
+    const rows = data.results;
+    for (const raw of rows) {
+      if (!predicate(raw)) continue;
+      const id = raw?.id;
+      const type = addonType(raw?.type) || String(raw?.type || "");
+      const key = id == null ? null : `${type}:${String(id)}`;
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      matched.push(raw);
+      if (matched.length >= end) break;
+    }
+
+    const totalPages = Number(data?.pagination?.total_pages);
+    if (Number.isFinite(totalPages) && totalPages >= 0) {
+      if (totalPages === 0 || page >= totalPages) break;
+    } else if (rows.length < sourcePageSize || rows.length === 0) {
+      break;
+    }
+  }
+
+  const out = matched.slice(start, end);
+  if (provisional) out.provisional = true;
+  return out;
 }
 
 // Collection membership changes much less often than search queries. Keep the
@@ -308,7 +350,12 @@ const liveQuery = (type, params) => ({
 });
 
 function liveSlice(client, type, params, skip) {
-  return pagedSlice(skip, (page, pageSize) => client.search({ ...liveQuery(type, params), page, pageSize })).then((items) => items.filter(ofType(type)));
+  return filteredPagedSlice(
+    skip,
+    (page, pageSize) => client.search({ ...liveQuery(type, params), page, pageSize }),
+    ofType(type),
+    { sourcePageSize: 400, resultPageSize: PAGE_SIZE },
+  );
 }
 
 // Rows mixing movies and series (config.js mixedRow). Without an index (tests
