@@ -31,6 +31,19 @@ const MAX_PAGES = Number(process.env.MAX_PAGES) || 60;
 const CONCURRENCY = Number(process.env.CONCURRENCY) || 6;
 const BACKFILL_MINUTES = Number(process.env.BACKFILL_MINUTES ?? 60);
 const PAGE = 50;
+// Pages per genre option (the plain rows keep MAX_PAGES), and a size budget:
+// GitHub Pages sites should stay under 1 GB.
+const GENRE_PAGES = Number(process.env.GENRE_PAGES) || 6;
+const BUDGET = (Number(process.env.SITE_BUDGET_MB) || 900) * 1048576;
+let siteBytes = 0;
+(function measure(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) measure(f); else siteBytes += fs.statSync(f).size;
+  }
+})(SITE_DIR);
+const overBudget = () => siteBytes > BUDGET;
 const META_TTL_DAYS = { movie: 10, series: 2 };
 const ADMIN = crypto.randomBytes(16).toString("hex");
 const STATE_FILE = path.join(path.dirname(DB_FILE), "static-state.json");
@@ -59,7 +72,10 @@ const publish = (text) => text.split(LOCAL).join(SITE_URL);
 function write(rel, body) {
   const file = path.join(SITE_DIR, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body));
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  const old = fs.existsSync(file) ? fs.statSync(file).size : 0;
+  fs.writeFileSync(file, text);
+  siteBytes += Buffer.byteLength(text) - old;
 }
 
 async function getJson(p, { tries = 3, timeout = 90000, headers = {} } = {}) {
@@ -109,6 +125,8 @@ manifest.catalogs = manifest.catalogs
 manifest.description = `${manifest.description || ""}`.trim();
 if (manifest.behaviorHints) { manifest.behaviorHints.configurable = false; manifest.behaviorHints.configurationRequired = false; }
 delete manifest.config;
+// No settings page on the static site (rows are ordered/hidden in Nuvio itself).
+manifest.behaviorHints = { ...(manifest.behaviorHints || {}), configurable: false, configurationRequired: false };
 write("manifest.json", publish(JSON.stringify(manifest)));
 log(`manifest: ${manifest.catalogs.length} catalogs`);
 
@@ -140,7 +158,7 @@ await pool(tasks, async (task) => {
   const { c, genre } = task;
   if (timeLeft() < 30 * 60e3) return;
   const shown = new Set();
-  for (let p = 0; p < MAX_PAGES && timeLeft() > 30 * 60e3; p++) {
+  for (let p = 0; p < (genre != null ? GENRE_PAGES : MAX_PAGES) && timeLeft() > 30 * 60e3 && !(p > 0 && overBudget()); p++) {
     const skip = p * PAGE;
     let r = await getJson(urlPath(c, genre, skip));
     // A row still being completed in the background answers a partial page: wait and ask again.
@@ -170,7 +188,7 @@ const metaList = [...ids.values()]
 log(`title pages to build: ${metaList.length}`);
 let metas = 0;
 await pool(metaList, async (t) => {
-  if (timeLeft() < 15 * 60e3) return;
+  if (timeLeft() < 15 * 60e3 || overBudget()) return;
   const r = await getJson(`/meta/${t.type}/${encodeURIComponent(t.id)}.json`, { timeout: 120000 });
   if (r.status !== 200 || !r.body?.meta) return;
   const text = publish(r.text);
@@ -210,7 +228,7 @@ try {
 write(".nojekyll", "");
 write("404.json", { err: "not found" });
 write("index.html", `<!doctype html><meta charset="utf-8"><title>CinemaBox Library</title><body style="font-family:sans-serif;max-width:640px;margin:40px auto;direction:rtl"><h1>CinemaBox Library</h1><p>رابط الإضافة في Nuvio:</p><pre style="direction:ltr">${SITE_URL}/manifest.json</pre><p>آخر تحديث: ${new Date().toISOString()}</p></body>`);
-write("status.json", { built: new Date().toISOString(), catalogs: manifest.catalogs.length, pages, titles: ids.size, metasBuilt: metas, lookups: xrefs, version: manifest.version });
+write("status.json", { sizeMB: Math.round(siteBytes / 1048576), built: new Date().toISOString(), catalogs: manifest.catalogs.length, pages, titles: ids.size, metasBuilt: metas, lookups: xrefs, version: manifest.version });
 await addon.close();
 addon.db.close();
 log("done");

@@ -61,6 +61,7 @@ jobs:
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
           STATIC_MINUTES: ${{ github.event.inputs.minutes || '320' }}
           MAX_PAGES: "20"
+          GENRE_PAGES: "6"
           CONCURRENCY: "8"
         run: node --no-warnings scripts/static/build.mjs
 
