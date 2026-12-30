@@ -35,6 +35,24 @@ const PAGE = 50;
 // GitHub Pages sites should stay under 1 GB.
 const GENRE_PAGES = Number(process.env.GENRE_PAGES) || 6;
 const BUDGET = (Number(process.env.SITE_BUDGET_MB) || 900) * 1048576;
+// This manifest claims only cbx_<numeric-id>. External IMDb/TMDB IDs are
+// handled by their metadata providers; retaining their duplicate meta files
+// wastes most of the Pages budget. Remove obsolete/non-owned files before
+// measuring the site and deciding how many current title pages fit.
+function pruneUnclaimedMetaFiles() {
+  for (const type of ["movie", "series"]) {
+    const dir = path.join(SITE_DIR, "meta", type);
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^cbx_\d+\.json$/.test(name)) {
+        const file = path.join(dir, name);
+        if (fs.statSync(file).isFile()) fs.unlinkSync(file);
+      }
+    }
+  }
+}
+pruneUnclaimedMetaFiles();
+
 let siteBytes = 0;
 (function measure(dir) {
   if (!fs.existsSync(dir)) return;
@@ -47,7 +65,7 @@ const overBudget = () => siteBytes > BUDGET;
 const META_TTL_DAYS = { movie: 10, series: 2 };
 const ADMIN = crypto.randomBytes(16).toString("hex");
 const STATE_FILE = path.join(path.dirname(DB_FILE), "static-state.json");
-// Catalogs that need a live server (free text search, per-title similar lists).
+// Catalogs that need query-time computation (free text search, per-title similar lists).
 const DYNAMIC_CATALOGS = new Set(["cbx-search", "cbx-similar"]);
 
 const log = (...a) => console.log(`[${((Date.now() - START) / 60e3).toFixed(1)}m]`, ...a);
@@ -205,27 +223,48 @@ log(`catalog pages: ${pages} (failed ${failed}), titles: ${ids.size}`);
 await addon.drain();
 
 // ---------- 3. title pages ----------
+// Only cbx_<id> is claimed by this static addon (see manifest.idPrefixes).
+// Catalogs often expose the verified IMDb/TMDB ID instead, so resolve that ID
+// through the local identity registry and build the CBX page directly. This
+// avoids publishing duplicate tt/tmdb files that Nuvio will never request.
+const claimRows = addon.db.prepare("SELECT scheme, ext, type, cbx FROM claims").all();
+const claimById = new Map();
+for (const row of claimRows) claimById.set(`${row.scheme}/${row.ext}/${row.type}`, Number(row.cbx));
+const requiredMeta = new Map();
+for (const item of ids.values()) {
+  let cbx = 0;
+  let match = /^cbx_(\d+)$/.exec(String(item.id));
+  if (match) cbx = Number(match[1]);
+  else if (/^tt\d+$/.test(String(item.id))) {
+    cbx = claimById.get(`imdb/${item.id}/${item.type}`) || 0;
+  } else if (/^tmdb:\d+$/.test(String(item.id))) {
+    const scheme = item.type === "movie" ? "tmdb:movie" : "tmdb:tv";
+    cbx = claimById.get(`${scheme}/${String(item.id).slice(5)}/${item.type}`) || 0;
+  }
+  if (cbx > 0) {
+    const id = `cbx_${cbx}`;
+    requiredMeta.set(`${item.type}/${id}`, { type: item.type, id });
+  }
+}
 const now = Date.now();
-const metaList = [...ids.values()]
+const metaList = [...requiredMeta.values()]
   .map((t) => ({ ...t, age: now - (state.metas[`${t.type}/${t.id}`] || 0) }))
   .filter((t) => t.age > META_TTL_DAYS[t.type === "series" ? "series" : "movie"] * 86400e3 || !fs.existsSync(path.join(SITE_DIR, `meta/${t.type}/${t.id}.json`)))
   .sort((a, b) => b.age - a.age);
-log(`title pages to build: ${metaList.length}`);
-let metas = 0;
+log(`title pages to build: ${metaList.length} (CBX-owned IDs only; mapped from ${ids.size} catalog IDs)`);
+const metaStats = { built: 0, notFound: 0, failed: 0, skippedBudget: 0 };
 await pool(metaList, async (t) => {
-  if (timeLeft() < META_RESERVE || overBudget()) return;
-  const r = await getJson(`/meta/${t.type}/${encodeURIComponent(t.id)}.json`, { timeout: 120000 });
-  if (r.status !== 200 || !r.body?.meta) return;
-  const text = publish(r.text);
-  write(`meta/${t.type}/${t.id}.json`, text);
-  // Same page under the CinemaBox id too ("continue watching" saved with it).
-  const cbx = r.body.meta.cinemaboxId;
-  if (cbx && `cbx_${cbx}` !== t.id) write(`meta/${t.type}/cbx_${cbx}.json`, text);
+  if (timeLeft() < META_RESERVE || overBudget()) { metaStats.skippedBudget++; return; }
+  const r = await getJson(`/meta/${t.type}/${encodeURIComponent(t.id)}.json`, { timeout: 120000, tries: 5 });
+  if (r.status === 404) { metaStats.notFound++; return; }
+  if (r.status !== 200 || !r.body?.meta) { metaStats.failed++; return; }
+  const body = { ...r.body, meta: { ...r.body.meta, id: t.id } };
+  write(`meta/${t.type}/${t.id}.json`, publish(JSON.stringify(body)));
   state.metas[`${t.type}/${t.id}`] = Date.now();
-  if (++metas % 500 === 0) { saveState(); log(`title pages: ${metas}`); }
-}, CONCURRENCY * 2);
+  if (++metaStats.built % 250 === 0) { saveState(); log(`title pages: ${metaStats.built}`); }
+}, Number(process.env.META_CONCURRENCY) || Math.min(CONCURRENCY, 8));
 saveState();
-log(`title pages built: ${metas}`);
+log(`title pages built: ${metaStats.built}; not found: ${metaStats.notFound}; failed: ${metaStats.failed}; skipped by time/size budget: ${metaStats.skippedBudget}`);
 
 // ---------- 4. lookups for the playback plugin ----------
 let xrefs = 0;
@@ -253,7 +292,7 @@ try {
 write(".nojekyll", "");
 write("404.json", { err: "not found" });
 write("index.html", `<!doctype html><meta charset="utf-8"><title>CinemaBox Library</title><body style="font-family:sans-serif;max-width:640px;margin:40px auto;direction:rtl"><h1>CinemaBox Library</h1><p>رابط الإضافة في Nuvio:</p><pre style="direction:ltr">${SITE_URL}/manifest.json</pre><p>آخر تحديث: ${new Date().toISOString()}</p></body>`);
-write("status.json", { sizeMB: Math.round(siteBytes / 1048576), built: new Date().toISOString(), catalogs: manifest.catalogs.length, pages, titles: ids.size, metasBuilt: metas, lookups: xrefs, version: manifest.version });
+write("status.json", { sizeMB: Math.round(siteBytes / 1048576), built: new Date().toISOString(), catalogs: manifest.catalogs.length, pages, titles: ids.size, cbxMetaTargets: requiredMeta.size, metasBuilt: metaStats.built, metaNotFound: metaStats.notFound, metaFailed: metaStats.failed, metaSkippedBudget: metaStats.skippedBudget, lookups: xrefs, version: manifest.version });
 await addon.close();
 addon.db.close();
 log("done");

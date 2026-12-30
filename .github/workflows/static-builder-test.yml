@@ -1,0 +1,29 @@
+name: Static builder checks
+
+on:
+  pull_request:
+    paths:
+      - "scripts/static/**"
+      - "src/**"
+      - "migrations/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/static-site.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts || npm install --ignore-scripts
+      - name: Check static builder syntax
+        run: node --check scripts/static/build.mjs
+      - name: Run project tests
+        run: npm test
