@@ -212,87 +212,114 @@ export async function directWorldSlice(client, def, skip, ctx) {
   const key = String(def.key || "").split("/").pop().replace(/^(movie|series)-/, "");
   const section = WORLD_SECTIONS[def.type]?.find((x) => x.key === key);
   if (!section) return { raw: [], cards: new Map(), complete: true };
-  // CinemaBox genre search misses many recently added titles (GENRE_GAP in config.js).
-  // Keep genre lists for older titles, but let details override membership for the
-  // current category page so new titles are placed in their real sections.
+
+  // CinemaBox can mix MOVIE and SERIES inside a category page. Therefore the
+  // Nuvio skip is a position in the filtered section, not a source-page offset.
+  // Walk source pages in order, classify each page, then slice the completed
+  // logical section. This also keeps sparse genre shelves from ending early.
   const upstreamPageSize = 400;
-  const page = Math.floor(Math.max(0, Number(skip) || 0) / upstreamPageSize) + 1;
-  const offset = Math.max(0, Number(skip) || 0) % upstreamPageSize;
+  const start = Math.max(0, Number(skip) || 0);
+  const target = start + PAGE_SIZE;
   const genres = section.key === "more"
     ? worldGenres(def.type)
     : [...new Set(WORLD_SECTIONS[def.type].filter((row) => row.rank <= section.rank).flatMap((row) => row.genres))];
-  const categoryPromise = client.search({
-    type: upstreamType(def.type),
-    categoryId: WORLD_CATEGORY[def.type],
-    page,
-    pageSize: upstreamPageSize,
-    sort: "release_date",
-  }).catch(() => null);
-  const genrePages = [];
-  for (let i = 0; i < genres.length; i += 5) {
-    const batch = await Promise.all(genres.slice(i, i + 5).map((genre) => client.search({
+  const collected = [];
+  const seen = new Set();
+  const cards = new Map();
+  let complete = true;
+
+  for (let page = 1; page <= 1500 && collected.length < target; page++) {
+    const categoryPromise = client.search({
       type: upstreamType(def.type),
       categoryId: WORLD_CATEGORY[def.type],
-      genre,
       page,
       pageSize: upstreamPageSize,
       sort: "release_date",
-    }).catch(() => null)));
-    genrePages.push(...batch);
-  }
-  const [category] = await Promise.all([categoryPromise]);
-  const categoryItems = resultsOf(category).filter(ofType(def.type));
-  const rawById = new Map();
-  const order = [];
-  for (const item of categoryItems) {
-    const id = Number(item.id);
-    if (!Number.isInteger(id) || id <= 0) continue;
-    order.push(id);
-    rawById.set(id, item);
-  }
-  const genreIds = {};
-  let complete = Boolean(category && Array.isArray(category.results));
-  for (let i = 0; i < genrePages.length; i++) {
-    const body = genrePages[i];
-    if (!body || !Array.isArray(body.results)) {
+    }).catch(() => null);
+    const genrePages = [];
+    for (let i = 0; i < genres.length; i += 5) {
+      const batch = await Promise.all(genres.slice(i, i + 5).map((genre) => client.search({
+        type: upstreamType(def.type),
+        categoryId: WORLD_CATEGORY[def.type],
+        genre,
+        page,
+        pageSize: upstreamPageSize,
+        sort: "release_date",
+      }).catch(() => null)));
+      genrePages.push(...batch);
+    }
+    const category = await categoryPromise;
+    if (!category || !Array.isArray(category.results)) {
       complete = false;
-      continue;
+      break;
     }
-    const genre = genres[i];
-    genreIds[genre] = new Set();
-    for (const item of resultsOf(body).filter(ofType(def.type))) {
-      const id = Number(item.id);
-      if (!Number.isInteger(id) || id <= 0) continue;
-      genreIds[genre].add(id);
-      if (!rawById.has(id)) rawById.set(id, item);
-    }
-  }
-  const cards = new Map();
-  if (ctx?.fanout && categoryItems.length) {
-    // 100 at a time = five cached card-batch calls in flight, avoiding a burst
-    // of hundreds of detail requests while still covering the whole source page.
-    for (let i = 0; i < categoryItems.length; i += 100) {
-      const got = await cardsFor(client, categoryItems.slice(i, i + 100), ctx);
-      for (const [id, card] of got.cards) cards.set(Number(id), card);
-      if (!got.complete) complete = false;
-    }
-    // Correct every recent category item using its detail genres. The genre
-    // endpoints remain a fallback for older titles outside this category page.
+
+    const categoryItems = resultsOf(category).filter(ofType(def.type));
+    const rawById = new Map();
+    const order = [];
     for (const item of categoryItems) {
       const id = Number(item.id);
-      const card = cards.get(id);
-      if (!card) continue;
-      for (const genre of genres) {
-        if (!genreIds[genre]) genreIds[genre] = new Set();
-        if (cardHasGenre(card, genre)) genreIds[genre].add(id);
-        else genreIds[genre].delete(id);
+      if (!Number.isInteger(id) || id <= 0 || rawById.has(id)) continue;
+      order.push(id);
+      rawById.set(id, item);
+    }
+
+    const genreIds = {};
+    for (let i = 0; i < genrePages.length; i++) {
+      const body = genrePages[i];
+      if (!body || !Array.isArray(body.results)) {
+        complete = false;
+        continue;
+      }
+      const genre = genres[i];
+      genreIds[genre] = new Set();
+      for (const item of resultsOf(body).filter(ofType(def.type))) {
+        const id = Number(item.id);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        genreIds[genre].add(id);
+        if (!rawById.has(id)) rawById.set(id, item);
       }
     }
+
+    if (ctx?.fanout && categoryItems.length) {
+      for (let i = 0; i < categoryItems.length; i += 100) {
+        const got = await cardsFor(client, categoryItems.slice(i, i + 100), ctx);
+        for (const [id, card] of got.cards) cards.set(Number(id), card);
+        if (!got.complete) complete = false;
+      }
+      // CinemaBox's genre endpoint misses many recent titles. Details override
+      // membership for every item on this category page.
+      for (const item of categoryItems) {
+        const id = Number(item.id);
+        const card = cards.get(id);
+        if (!card) continue;
+        for (const genre of genres) {
+          if (!genreIds[genre]) genreIds[genre] = new Set();
+          if (cardHasGenre(card, genre)) genreIds[genre].add(id);
+          else genreIds[genre].delete(id);
+        }
+      }
+    }
+
+    const assigned = assignWorld(def.type, order, genreIds);
+    for (const id of assigned[key] || []) {
+      const numeric = Number(id);
+      if (seen.has(numeric)) continue;
+      const raw = rawById.get(numeric);
+      if (!raw) continue;
+      seen.add(numeric);
+      collected.push(raw);
+    }
+
+    const totalPages = Number(category.pagination?.total_pages);
+    if (Number.isFinite(totalPages) && totalPages >= 0) {
+      if (totalPages === 0 || page >= totalPages) break;
+    } else if (category.results.length < upstreamPageSize || category.results.length === 0) {
+      break;
+    }
   }
-  const assigned = assignWorld(def.type, order, genreIds);
-  const raw = (assigned[key] || []).slice(offset, offset + 50)
-    .map((id) => rawById.get(Number(id))).filter(Boolean);
-  return { raw, cards, complete };
+
+  return { raw: collected.slice(start, target), cards, complete };
 }
 // ---- indexed lists -----------------------------------------------------------
 // Category / genre / latest lists (and the year filter) are served from the
