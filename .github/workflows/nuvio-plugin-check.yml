@@ -1,0 +1,25 @@
+name: Nuvio Catalog Plugin Check
+
+on:
+  push:
+    branches: [feature/nuvio-catalog-plugin]
+  pull_request:
+    paths:
+      - "nuvio-plugin/**"
+      - ".github/workflows/nuvio-plugin-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check plugin JavaScript syntax
+        run: node --check nuvio-plugin/cinemabox.js
+      - name: Validate plugin manifest
+        run: node -e "const m=require('./nuvio-plugin/manifest.json'); if (!m.name || !m.version || !Array.isArray(m.catalogs) || !m.catalogs.length) process.exit(1); for (const c of m.catalogs) if (!c.id || !c.type || !c.filename) process.exit(1)"

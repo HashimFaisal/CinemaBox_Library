@@ -1,0 +1,68 @@
+{
+  "name": "CinemaBox Catalog",
+  "version": "1.0.0",
+  "description": "CinemaBox movie and series catalogs loaded directly from CinemaBox API hosts.",
+  "author": "HashimFaisal",
+  "catalogs": [
+    {
+      "id": "latest-movies",
+      "name": "🎬 أحدث الأفلام",
+      "type": "movie",
+      "filename": "cinemabox.js",
+      "description": "Latest movies",
+      "supportedPlatforms": [
+        "android"
+      ]
+    },
+    {
+      "id": "latest-series",
+      "name": "📺 أحدث المسلسلات",
+      "type": "series",
+      "filename": "cinemabox.js",
+      "description": "Latest series",
+      "supportedPlatforms": [
+        "android"
+      ]
+    },
+    {
+      "id": "most-viewed-movies",
+      "name": "⭐ الأكثر مشاهدة - أفلام",
+      "type": "movie",
+      "filename": "cinemabox.js",
+      "description": "Most viewed movies",
+      "supportedPlatforms": [
+        "android"
+      ]
+    },
+    {
+      "id": "most-viewed-series",
+      "name": "⭐ الأكثر مشاهدة - مسلسلات",
+      "type": "series",
+      "filename": "cinemabox.js",
+      "description": "Most viewed series",
+      "supportedPlatforms": [
+        "android"
+      ]
+    },
+    {
+      "id": "action-movies",
+      "name": "⚡ أفلام أكشن",
+      "type": "movie",
+      "filename": "cinemabox.js",
+      "description": "Action movies",
+      "supportedPlatforms": [
+        "android"
+      ]
+    },
+    {
+      "id": "action-series",
+      "name": "⚡ مسلسلات أكشن",
+      "type": "series",
+      "filename": "cinemabox.js",
+      "description": "Action series",
+      "supportedPlatforms": [
+        "android"
+      ]
+    }
+  ]
+}
