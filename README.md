@@ -5,10 +5,12 @@
 **رابط التثبيت:**
 
 ```
-https://cinemabox-library.pages.dev/manifest.json
+https://hashimfaisal.github.io/CinemaBox_Library/manifest.json
 ```
 
 في Nuvio: الإعدادات ← الإضافات ← إضافة رابط ← ألصق الرابط.
+
+> الرابط حسّاس لحالة الأحرف: اكتب `CinemaBox_Library` كما هي تماماً وبدون `/` بعد `manifest.json`، وإلا يرجع خطأ 404. رابط Cloudflare القديم (`cinemabox-library.pages.dev`) متوقّف.
 
 ## ما الذي توفره (الإصدار 3.47.10)
 

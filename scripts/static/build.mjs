@@ -148,8 +148,11 @@ const tkey = (t) => `${t.c.type}/${t.c.id}/${t.genre ?? ""}`;
 tasks.sort((a, b) => (state.catalogs[tkey(a)] || 0) - (state.catalogs[tkey(b)] || 0));
 log(`catalog options: ${tasks.length}`);
 
-const pagePath = (c, genre, skip) => {
-  const extra = [genre != null ? `genre=${genre}` : null, skip > 0 ? `skip=${skip}` : null].filter(Boolean).join("&");
+// Nuvio asks for the next page with skip = number of titles it already shows,
+// and some clients ask for the first page as skip=0, so the first page is
+// published under both names.
+const pagePath = (c, genre, skip, explicitZero = false) => {
+  const extra = [genre != null ? `genre=${genre}` : null, skip > 0 || explicitZero ? `skip=${skip}` : null].filter(Boolean).join("&");
   return `catalog/${c.type}/${c.id}${extra ? `/${extra}` : ""}.json`;
 };
 const urlPath = (c, genre, skip) => {
@@ -162,7 +165,9 @@ await pool(tasks, async (task) => {
   const { c, genre } = task;
   if (timeLeft() < CAT_RESERVE) return;
   const shown = new Set();
-  for (let p = 0; p < (genre != null ? GENRE_PAGES : MAX_PAGES) && timeLeft() > CAT_RESERVE && !(p > 0 && overBudget()); p++) {
+  let published = 0, more = false, p = 0;
+  const maxPages = genre != null ? GENRE_PAGES : MAX_PAGES;
+  for (p = 0; p < maxPages && timeLeft() > CAT_RESERVE && !(p > 0 && overBudget()); p++) {
     const skip = p * PAGE;
     let r = await getJson(urlPath(c, genre, skip));
     // A row still being completed in the background answers a partial page: wait and ask again.
@@ -170,13 +175,22 @@ await pool(tasks, async (task) => {
       await addon.drain(20000); await new Promise((s) => setTimeout(s, 2000));
       r = await getJson(urlPath(c, genre, skip));
     }
-    if (r.status !== 200) { if (r.status !== 404) failed++; break; }
+    if (r.status !== 200) { if (r.status !== 404) failed++; more = false; break; }
     const metas = (r.body.metas || []).filter((m) => m && !shown.has(m.id));
     for (const m of metas) { shown.add(m.id); ids.set(`${m.type}/${m.id}`, { type: m.type, id: m.id }); }
-    write(pagePath(c, genre, skip), publish(JSON.stringify({ ...r.body, metas })));
+    // File name = titles already published, which is the skip Nuvio sends
+    // (duplicates removed above would otherwise shift it off the 50 grid).
+    const text = publish(JSON.stringify({ ...r.body, metas }));
+    write(pagePath(c, genre, published), text);
+    if (published === 0) write(pagePath(c, genre, 0, true), text);
+    published += metas.length;
     pages++;
-    if ((r.body.metas || []).length < PAGE) break;
+    more = (r.body.metas || []).length >= PAGE;
+    if (!more) break;
   }
+  // A full last page at the page limit makes Nuvio ask for one more: answer an
+  // empty page, not a 404 (runs cut short by time keep earlier builds' pages).
+  if (more && p >= maxPages) write(pagePath(c, genre, published), JSON.stringify({ metas: [] }));
   if (timeLeft() > CAT_RESERVE) { state.catalogs[tkey(task)] = Date.now(); if (pages % 50 === 0) saveState(); }
 });
 saveState();
