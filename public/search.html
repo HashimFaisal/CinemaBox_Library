@@ -50,11 +50,11 @@
   S.add({
     ar: {
       title: "بحث", ph: "أفلام، مسلسلات، ممثلون...", hint: "بالعربية أو الإنجليزية، أو برقم IMDb مثل tt0111161.",
-      people: "الممثلون وصنّاع العمل", popular: "الأكثر رواجاً الآن", resultsFor: (q) => `نتائج «${q}»`, none: "لا توجد نتائج. جرّب اسماً آخر.", failed: "تعذر البحث، حاول مرة أخرى.", count: (n) => `${n} عمل`,
+      people: "الممثلون وصنّاع العمل", popular: "الأكثر رواجاً الآن", resultsFor: (q) => `نتائج «${q}»`, none: "لا توجد نتائج. جرّب اسماً آخر.", failed: "تعذر البحث، حاول مرة أخرى.", count: (n) => `${n} عمل`, more: "تحميل المزيد",
     },
     en: {
       title: "Search", ph: "Movies, series, people...", hint: "In Arabic or English, or by IMDb id like tt0111161.",
-      people: "Cast and crew", popular: "Trending now", resultsFor: (q) => `Results for «${q}»`, none: "No results. Try another name.", failed: "Could not search, try again.", count: (n) => `${n} titles`,
+      people: "Cast and crew", popular: "Trending now", resultsFor: (q) => `Results for «${q}»`, none: "No results. Try another name.", failed: "Could not search, try again.", count: (n) => `${n} titles`, more: "Load more",
     },
   });
   const EN_SEG = "cfg_eyJsbiI6ImVuIn0";
@@ -68,6 +68,32 @@
   const skel = (n = 12) => el("div", { class: "posters" }, Array.from({ length: n }, () => el("div", { class: "skel" })));
   const setTitle = (a) => { document.getElementById("resTitle").textContent = a; };
 
+  const API_BASES = ["https://pucinema.albox.co/api/v4", "https://cinema.albox.co/api/v4"];
+  let currentQuery = "", currentPage = 1, loading = false, hasMore = false;
+  const more = el("button", { class: "btn", type: "button", text: t("more") });
+  more.hidden = true;
+  results.after(more);
+  const mapItem = (raw) => {
+    const type = String(raw?.type || "").toUpperCase() === "SERIES" ? "series" : "movie";
+    const id = Number(raw?.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || !raw?.title) return null;
+    const style = raw.style || {};
+    const rating = Number(raw.rating?.value ?? raw.rating);
+    return { id: `cbx_${id}`, type, name: String(raw.title), poster: style.image || raw.image || "", background: style.background_image || "", releaseInfo: raw.year ? String(raw.year) : "", imdbRating: Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : "", genres: Array.isArray(raw.genres) ? raw.genres : [] };
+  };
+  async function liveSearch(q, page = 1) {
+    const params = new URLSearchParams({ page_size: "50", page_number: String(page), q });
+    let last;
+    for (const base of API_BASES) {
+      try {
+        const res = await fetch(`${base}/search?${params}`, { headers: { Accept: "application/json", "Accept-Language": S.lang === "en" ? "en" : "ar" } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = await res.json();
+        return { metas: (Array.isArray(body.results) ? body.results : []).map(mapItem).filter(Boolean), page: Number(body.pagination?.current_page || page), total: Number(body.pagination?.total_pages || page) };
+      } catch (e) { last = e; }
+    }
+    throw last || new Error("search_failed");
+  }
   async function catalog(id, extra) {
     const res = await fetch(`${prefix()}/catalog/movie/${id}${extra ? `/${extra}` : ""}.json`);
     if (!res.ok) throw new Error(String(res.status));
@@ -76,41 +102,38 @@
   }
   async function popular() {
     const my = ++token;
-    peopleSec.hidden = true;
+    currentQuery = ""; more.hidden = true; peopleSec.hidden = true;
     setTitle(t("popular"));
     results.replaceChildren(skel());
     try {
       const metas = await catalog("trending-movies");
       if (my !== token) return;
       results.replaceChildren(el("div", { class: "posters" }, metas.slice(0, 30).map((m) => S.poster(m))));
-    } catch { if (my === token) results.replaceChildren(); }
-  }
-  async function people(q, my) {
-    try {
-      const res = await fetch(`/api/people.json?q=${encodeURIComponent(q)}&lang=${S.lang}`);
-      const body = await res.json();
-      if (my !== token) return;
-      const list = ((body && body.people) || []).slice(0, 20);
-      peopleSec.hidden = !list.length;
-      document.getElementById("people").replaceChildren(...list.map((p) => el("a", { class: "pc", href: `/person.html?id=${p.id}` },
-        (() => { const i = el("img", { src: p.photo || "/logo.png", alt: p.name, loading: "lazy" }); i.onerror = () => { i.src = "/logo.png"; }; return i; })(),
-        el("b", { dir: "auto", text: p.name }), el("span", { dir: "auto", text: (p.known || []).slice(0, 1).join("") }))));
-    } catch { if (my === token) peopleSec.hidden = true; }
-  }
-  async function search(q) {
-    const my = ++token;
-    history.replaceState(null, "", q ? `/search?q=${encodeURIComponent(q)}` : "/search");
-    if (!q) return popular();
-    setTitle(t("resultsFor", q));
-    results.replaceChildren(skel());
-    people(q, my);
-    try {
-      const metas = await catalog("cbx-search", `search=${encodeURIComponent(q)}`);
-      if (my !== token) return;
-      setTitle(t("resultsFor", q));
-      results.replaceChildren(metas.length ? el("div", { class: "posters" }, metas.map((m) => S.poster(m, { typeLabel: true }))) : el("div", { class: "empty", text: t("none") }));
     } catch { if (my === token) results.replaceChildren(el("div", { class: "empty", text: t("failed") })); }
   }
+  async function search(q, append = false) {
+    if (loading) return;
+    const my = append ? token : ++token;
+    currentQuery = q;
+    if (!q) return popular();
+    if (!append) { currentPage = 1; hasMore = false; peopleSec.hidden = true; setTitle(t("resultsFor", q)); results.replaceChildren(skel()); more.hidden = true; }
+    loading = true; more.disabled = true;
+    try {
+      const result = await liveSearch(q, append ? currentPage + 1 : 1);
+      if (my !== token || q !== currentQuery) return;
+      currentPage = result.page; hasMore = currentPage < result.total;
+      const cards = el("div", { class: "posters" }, result.metas.map((m) => S.poster(m, { typeLabel: true })));
+      if (append) {
+        const old = results.querySelector(".posters");
+        if (old) old.append(...[...cards.children]);
+        else results.replaceChildren(cards);
+      } else results.replaceChildren(result.metas.length ? cards : el("div", { class: "empty", text: t("none") }));
+      more.hidden = !hasMore;
+    } catch {
+      if (my === token) { if (!append) results.replaceChildren(el("div", { class: "empty", text: t("failed") })); more.hidden = true; }
+    } finally { loading = false; more.disabled = false; }
+  }
+  more.addEventListener("click", () => search(currentQuery, true));
   // Results while typing (a short pause first), Enter at once.
   input.addEventListener("input", () => { clearTimeout(timer); const q = input.value.trim(); timer = setTimeout(() => search(q), q.length < 2 ? 0 : 450); });
   document.getElementById("form").onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); input.blur(); search(input.value.trim()); };
