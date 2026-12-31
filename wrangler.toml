@@ -9,3 +9,9 @@ compatibility_flags = ["global_fetch_strictly_public"]
 [[kv_namespaces]]
 binding = "CBX_SEARCH_CACHE"
 id = "3bd3ff34b2494205afe3a723993792d8"
+
+# Global identity registry and prebuilt movie/series metadata store.
+[[d1_databases]]
+binding = "CBX_IDS"
+database_name = "cinemabox-library-ids"
+database_id = "914e0a7c-5d87-45e1-a3b9-8941ea2c08dd"
