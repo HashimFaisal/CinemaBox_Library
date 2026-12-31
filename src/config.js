@@ -39,7 +39,7 @@ export function edgeCacheKey(url) {
     const raw = querySearch !== null
       ? querySearch
       : decodeURIComponent(pathParts[searchIndex].slice(pathParts[searchIndex].indexOf("=") + 1).replace(/\.json$/i, ""));
-    const normalized = String(raw).normalize("NFKC").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const normalized = String(raw).normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
     if (searchIndex >= 0) pathParts[searchIndex] = "search=__cbx_shared__" + (pathParts[searchIndex].toLowerCase().endsWith(".json") ? ".json" : "");
     key.pathname = pathParts.join("/");
     key.searchParams.set("__cbx_search", normalized);
