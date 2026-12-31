@@ -1,0 +1,16 @@
+[build]
+  publish = "netlify-public"
+
+[[edge_functions]]
+  function = "addon"
+  path = "/manifest.json"
+
+[[edge_functions]]
+  function = "addon"
+  path = "/catalog/movie/cbx-search/*"
+
+[[redirects]]
+  from = "/*"
+  to = "https://hashimfaisal.github.io/CinemaBox_Library/:splat"
+  status = 200
+  force = true
