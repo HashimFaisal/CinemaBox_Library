@@ -169,16 +169,51 @@ export function scheduleRefresh(id, run, ctx) {
   return true;
 }
 
+const searchInflight = new Map();
+const searchKvKey = (key) => `cbx:search:v1:${encodeURIComponent(new URL(key.url).pathname + new URL(key.url).search)}`;
+
+async function restoreSharedSearch(key, env, cache) {
+  if (!env?.CBX_SEARCH_CACHE || typeof env.CBX_SEARCH_CACHE.get !== "function") return null;
+  try {
+    const saved = await env.CBX_SEARCH_CACHE.get(searchKvKey(key), "json");
+    if (!saved || saved.status !== 200 || typeof saved.body !== "string" || !saved.headers) return null;
+    const response = new Response(saved.body, { status: 200, headers: saved.headers });
+    if (cache) await cache.put(key, response.clone()).catch(() => {});
+    return response;
+  } catch {
+    return null;
+  }
+}
+
+async function persistSharedSearch(key, response, env, ctx) {
+  if (!env?.CBX_SEARCH_CACHE || typeof env.CBX_SEARCH_CACHE.put !== "function" || !cacheable(response)) return;
+  const ttl = sharedMaxAge(response);
+  if (ttl < 60) return;
+  const task = (async () => {
+    try {
+      const saved = {
+        status: response.status,
+        body: await response.clone().text(),
+        headers: Object.fromEntries(response.headers.entries()),
+      };
+      await env.CBX_SEARCH_CACHE.put(searchKvKey(key), JSON.stringify(saved), { expirationTtl: Math.max(60, ttl) });
+    } catch {
+      // KV is an optional global layer; the per-colo Cache API remains usable.
+    }
+  })();
+  if (ctx?.waitUntil) ctx.waitUntil(task);
+  else await task;
+}
+
 export async function cachedHandle(request, env, ctx, cache = request.method === "GET" && typeof caches !== "undefined" && !request.headers.has("X-CBX-Admin") ? caches.default : null) {
   // Admin calls (backfill, meta sync) always reach the addon and are not kept.
   const key = cache ? edgeCacheKey(request.url) : null;
+  const search = isSearch(request.url) && request.method === "GET" && !request.headers.has("X-CBX-Admin");
   if (cache) {
     try {
       const hit = await cache.match(key);
       if (hit) {
         const id = key.url;
-        // Saver mode (quota.js): no early rebuild, the copy is rebuilt when it
-        // expires. Checked only for a due catalog (memoized per isolate).
         if (isCatalog(request.url) && dueForRefresh(hit) && !(await saverMode(env))) {
           scheduleRefresh(id, () => build(request.clone(), env, ctx, cache, key), ctx);
         }
@@ -186,6 +221,23 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
       }
     } catch {
       // Cache API unavailable on this host; continue without it.
+    }
+  }
+  if (search && key && env?.CBX_SEARCH_CACHE) {
+    const shared = await restoreSharedSearch(key, env, cache);
+    if (shared) return shared;
+    const id = key.url;
+    if (searchInflight.has(id)) return (await searchInflight.get(id)).clone();
+    const task = (async () => {
+      const response = await buildOrLastGood(request, env, ctx, cache, key);
+      await persistSharedSearch(key, response, env, ctx);
+      return response;
+    })();
+    searchInflight.set(id, task);
+    try {
+      return await task;
+    } finally {
+      searchInflight.delete(id);
     }
   }
   return buildOrLastGood(request, env, ctx, cache, key);

@@ -28,6 +28,23 @@ export const ID_PREFIX = "cbx_";
 // never serves responses cached by the previous one (manifest, catalogs, metas).
 export function edgeCacheKey(url) {
   const key = new URL(url);
+  // Search cache identity is independent of letter case and repeated whitespace.
+  // Keep the catalog, media type and pagination offset in the key.
+  const pathParts = key.pathname.split("/");
+  const searchIndex = pathParts.findIndex((part) => {
+    try { return /^search=/i.test(decodeURIComponent(part)); } catch { return /^search=/i.test(part); }
+  });
+  const querySearch = key.searchParams.get("search");
+  if (searchIndex >= 0 || querySearch !== null) {
+    const raw = querySearch !== null
+      ? querySearch
+      : decodeURIComponent(pathParts[searchIndex].slice(pathParts[searchIndex].indexOf("=") + 1).replace(/\.json$/i, ""));
+    const normalized = String(raw).normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+    if (searchIndex >= 0) pathParts[searchIndex] = "search=__cbx_shared__" + (pathParts[searchIndex].toLowerCase().endsWith(".json") ? ".json" : "");
+    key.pathname = pathParts.join("/");
+    key.searchParams.set("__cbx_search", normalized);
+    key.searchParams.delete("search");
+  }
   // Catalog and meta answers depend on the user's settings only through the
   // hidden sections (below); the rest only changes the manifest (userconfig.js).
   const cfg = /^\/cfg_[A-Za-z0-9_-]+(\/.*)$/.exec(key.pathname);

@@ -4,3 +4,8 @@ pages_build_output_dir = "./public"
 # Lets the meta handler call this addon's own internal endpoints (/_cbx/...) so
 # long series are loaded over several invocations (subrequest limit per invocation).
 compatibility_flags = ["global_fetch_strictly_public"]
+
+# Global search-result cache shared across Cloudflare data centers.
+[[kv_namespaces]]
+binding = "CBX_SEARCH_CACHE"
+id = "3bd3ff34b2494205afe3a723993792d8"
