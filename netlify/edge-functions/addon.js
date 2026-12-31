@@ -51,8 +51,14 @@ export function withSearchCatalog(manifest) {
 
 export function isSearchRequest(url) {
   const parsed = url instanceof URL ? url : new URL(url);
-  return parsed.pathname.startsWith("/catalog/movie/cbx-search/")
-    && (/\/search=[^/]+\.json$/i.test(parsed.pathname) || parsed.searchParams.has("search"));
+  if (!parsed.pathname.startsWith("/catalog/movie/cbx-search/")) return false;
+  return parsed.pathname.split("/").some((segment) => {
+    try {
+      return /^search=.+$/i.test(decodeURIComponent(segment));
+    } catch {
+      return /^search=.+$/i.test(segment);
+    }
+  }) || parsed.searchParams.has("search");
 }
 
 async function manifestResponse(request) {
