@@ -223,7 +223,7 @@ export async function cachedHandle(request, env, ctx, cache = request.method ===
       // Cache API unavailable on this host; continue without it.
     }
   }
-  if (search && env?.CBX_SEARCH_CACHE) {
+  if (search && key && env?.CBX_SEARCH_CACHE) {
     const shared = await restoreSharedSearch(key, env, cache);
     if (shared) return shared;
     const id = key.url;
