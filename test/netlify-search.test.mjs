@@ -28,6 +28,6 @@ test("manifest search catalog insertion is idempotent", () => {
 
 test("only the unified search route is handled dynamically", () => {
   assert.equal(isSearchRequest("https://library.example/catalog/movie/cbx-search/search=silo.json"), true);
-  assert.equal(isSearchRequest("https://library.example/catalog/movie/cbx-search/search=the%20office/skip=50.json"), false);
+  assert.equal(isSearchRequest("https://library.example/catalog/movie/cbx-search/search=the%20office/skip=50.json"), true);
   assert.equal(isSearchRequest("https://library.example/catalog/movie/cbx-trending/skip=50.json"), false);
 });
